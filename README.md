@@ -983,12 +983,13 @@ reimplementan) las cinco anteriores:
    contratos que vencen este mes. Dedup por índice único parcial sobre
    `(owner_id, description)` (la descripción incluye la fecha) + traza en
    `audit_log`. El cron diario se creó en `dry_run:true` (`20261129000002`),
-   se revisó el dry-run contra producción (1 candidata `5-2`, 1 omitida
-   `3-0` sin `ownerMap`) y, con OK explícito del dueño, se aplicó
-   `20261129000003` y se ejecutó una vez en vivo: 1 `owner_task` creada
-   (Pardo Jorge, vence 30/11/2026, `assigned_to=NULL`) y 1 auditoría
-   `alq_contract_task`; 0 duplicados. `3-0` sigue omitida hasta que se cargue
-   su propietario en el módulo. `assigned_to` se deja NULL si
+   se revisó el dry-run contra producción, se aplicó `20261129000003` con OK
+   explícito y se ejecutó en vivo: **2 `owner_tasks`** (`5-2` y `3-0`, ambas
+   con vencimiento 30/11/2026, prioridad alta y recordatorio 24 h) y 2
+   auditorías `alq_contract_task`; 0 omitidas y 0 duplicados. Para `3-0` no
+   había propietario en el CRM: se creó `Grimaut Patricia` (el nombre que ya
+   figuraba en el módulo) tras guardar un snapshot de respaldo del estado, y
+   se registró la auditoría `alq_owner_map`. `assigned_to` se deja NULL si
    `owners.agent_id` no existe (nunca se inventa un agente).
 2. **P3 — alta de lead sin duplicados.** El formulario del admin normaliza
    email y teléfono (reutiliza `window.BH_CRM.normalizeArPhone`) y busca en
