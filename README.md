@@ -1031,6 +1031,27 @@ se tocó: usa `vault.decrypted_secrets(name='ml_sync_secret')`, un secret
 distinto (576 corridas `succeeded` en 48 h). Las filas viejas de
 `cron.job_run_details` con el literal no se borraron sin OK del dueño.
 
+**Fix de FK en `crm-operacion-proactiva` (29/11/2026, migración
+`20261129000004`).** El jobid 46 falló el 28/11 a las 14:30 UTC con
+`supervision_alerts_assigned_to_fkey`: `supervision_alerts.assigned_to` apunta a
+`auth.users.id`, pero `crm_alertas_a_tareas()` escribía un `agents.id` — la
+conversión de alertas en tareas no producía ninguna tarea y abrió la alerta
+`cron_failed` `058d1dc4…`. La migración mapea `agents.profile_id` antes de
+escribir (fallback al `super_admin` activo) y corrige el join del nombre de
+agente en `crm_escalar_tareas_vencidas()`; `lead_tasks.assigned_to` sigue siendo
+`agents.id` (ese INSERT nunca estuvo roto). Misma firma, sin sobrecargas, mismos
+permisos (`service_role` sí, `anon`/`authenticated` no). Verificado en producción:
+dry-run `5` escaladas / `13` convertidas (idéntico al baseline), las 13 alertas
+mapean a un `profile_id` válido, y un `BEGIN … ROLLBACK` con las dos RPCs reales
+escribió 11 + 13 + 13 filas **dentro** de la transacción con 0 filas
+persistentes al terminar (0 tareas `[alert:…]`, 0 escaladas, 13 alertas abiertas
+sin cambios). La conversión real NO se ejecutó manualmente: queda para la
+próxima corrida del cron (`30 14 * * *`) y la alerta de fallo se auto-resuelve
+cuando esa corrida sea `succeeded`. Guard: `tests/crm-alertas-tareas-fk.spec.js`
+(5 tests) + normalización de EOL en `tests/alquileres-contract-reminder.spec.js`
+(el guard buscaba `\n` y el archivo se descarga con CRLF en Windows: fallaba
+por el salto de línea, no por la edge function).
+
 **Correcciones de datos autorizadas (27/11/2026).** `agents.email` de Facundo
 corregido a `hfacundo45@gmail.com`. El reparto automático ya no tenía huérfanos
 accionables (los 5 leads vivos sin dueño están en `cerrado_perdido` = terminal).

@@ -12,7 +12,10 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-const fn = read('supabase/functions/alquileres-contract-reminder/index.ts');
+// Normalizar EOL: el archivo se checkout con CRLF en Windows y los guards
+// buscan secuencias con '\n'; sin esto el test falla por el salto de línea,
+// no por el código (bug de guard, no de la edge function).
+const fn = read('supabase/functions/alquileres-contract-reminder/index.ts').replace(/\r\n/g, '\n');
 const cron = read('supabase/migrations/20261129000002_alquileres_contract_tasks.sql');
 const enable = read('supabase/migrations/20261129000003_alquileres_contract_tasks_enable.sql');
 const deployYml = read('.github/workflows/deploy.yml');
