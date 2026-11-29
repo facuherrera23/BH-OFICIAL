@@ -13,6 +13,21 @@
 const { test, expect } = require('@playwright/test');
 const { boot, VIDEO } = require('./helpers/yt-harness');
 
+/* El panel interpreta el datetime-local como hora LOCAL del navegador y lo
+   convierte a ISO con Z. Fijamos ART en el browser del test y armamos el
+   valor con las partes ART para que el runner (UTC en CI) no corra el reloj
+   3 horas: la comparación es contra el instante absoluto, no contra el string. */
+const TZ_ARGENTINA = 'America/Argentina/Buenos_Aires';
+function inputArgentina(d) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ_ARGENTINA, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(d).filter((x) => x.type !== 'literal').map((x) => [x.type, x.value])
+  );
+  return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
+}
+
 test.describe('BH_YT.core — núcleo compartido', () => {
   test('utils: escapa HTML, normaliza y recorta', async ({ page }) => {
     await boot(page);
@@ -280,6 +295,8 @@ test.describe('BH_YT.publish — pre-flight, cola y reanudación', () => {
 });
 
 test.describe('Integración en el panel de Contenido', () => {
+  test.use({ timezoneId: TZ_ARGENTINA });
+
   test('la validación en vivo muestra los avisos del formulario', async ({ page }) => {
     await boot(page);
     await page.click('#contenidoSubTabs button[data-sub="create"]');
@@ -403,12 +420,12 @@ test.describe('Integración en el panel de Contenido', () => {
     await page.fill('#ytTitle', 'Video programado');
     await page.setInputFiles('#ytFile', { name: 'video.mp4', mimeType: 'video/mp4', buffer: Buffer.from('contenido') });
     const cuando = new Date(Date.now() + 3 * 86400000);
-    await page.fill('#ytPublishAt', cuando.toISOString().slice(0, 16));
+    await page.fill('#ytPublishAt', inputArgentina(cuando));
     await page.click('#ytPublishBtn');
     await expect.poll(() => h.requests.filter((r) => r.fn === 'publish' && r.body.action === 'init').length).toBeGreaterThan(0);
     const init = h.requests.find((r) => r.fn === 'publish' && r.body.action === 'init');
     expect(init.body.publish_at).toMatch(/Z$/);
-    expect(Math.abs(new Date(init.body.publish_at).getTime() - new Date(cuando.toISOString().slice(0, 16)).getTime())).toBeLessThan(60000);
+    expect(Math.abs(new Date(init.body.publish_at).getTime() - cuando.getTime())).toBeLessThan(60000);
   });
 
   test('el buscador del Studio también matchea la descripción', async ({ page }) => {

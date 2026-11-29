@@ -5,15 +5,26 @@ const { test, expect } = require('@playwright/test');
 
 const URL_AVISO = 'https://clasificados.lavoz.com.ar/avisos/inmuebles/terreno/5680772/terreno-de-prueba';
 
-/* 'YYYY-MM-DD' con las partes locales (igual que el panel). */
-function fechaLocal(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return y + '-' + m + '-' + day;
+/* 'YYYY-MM-DD' en hora Argentina (ART), que es la zona que usa el panel:
+   el `max` del input se calcula con las partes locales del navegador y la
+   validación contra el server usa el fin del día con offset -03:00. En el CI
+   el runner corre en UTC: usar las partes del runner hacía que el día 399
+   quedara 3 hs por encima del límite y el confirm nunca se disparaba. */
+const TZ_ARGENTINA = 'America/Argentina/Buenos_Aires';
+function fechaArgentina(d) {
+  const partes = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ_ARGENTINA, year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(d).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value])
+  );
+  return partes.year + '-' + partes.month + '-' + partes.day;
 }
 
 test.describe('La Voz — marcar publicado guarda el link', () => {
+  // El empleador siempre opera en ART; fijarlo también en el navegador del
+  // test evita que un runner en UTC cambie la fecha del día por unas horas.
+  test.use({ timezoneId: TZ_ARGENTINA });
+
   test('el click envía confirm con property_id + ad_url + dias/plan y cierra el modal', async ({ page }) => {
     const errores = [];
     page.on('pageerror', (e) => errores.push(String(e)));
@@ -120,9 +131,7 @@ test.describe('La Voz — marcar publicado guarda el link', () => {
     await page.evaluate(() => window.adminApp.lavozPrepare('prop-1'));
     await expect(page.locator('#lavozAdUrl')).toBeVisible();
 
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-    const limite = fechaLocal(new Date(hoy.getTime() + 399 * 86400000));
+    const limite = fechaArgentina(new Date(Date.now() + 399 * 86400000));
     await expect(page.locator('#lavozVenceEl')).toHaveAttribute('max', limite);
 
     await page.locator('#lavozAdUrl').fill(URL_AVISO);
