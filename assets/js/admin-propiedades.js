@@ -46,6 +46,102 @@
   let _propZipMap = {};
   let _zipDownloading = false;
 
+  /* P9 (2026-11-29) — Salud del inventario (SOLO LECTURA).
+     Tres señales medidas contra producción, no inventadas:
+       · publicadas SIN video de tour público,
+       · publicadas SIN coordenadas (lat/lng),
+       · divergencia entre ml_listings.ml_status y property_ml_meta.status.
+     Todo se calcula con los datos que ya trae el listado + 2 queries chicas
+     en paralelo; NUNCA escribe ni toca la publicación. */
+  let _propHealth = null;
+
+  function propHealthSig(v) {
+    return String(v == null ? '' : v).trim().toLowerCase();
+  }
+
+  async function loadPropHealth(client) {
+    var out = { publicadas: 0, sin_video: [], sin_coords: [], ml_divergentes: [], error: null };
+    try {
+      /* El inventario publicado es la fuente: se lee con select explícito y
+         sin recorte de filas (los KPIs no pueden truncarse en silencio). */
+      var res = await client.from('properties')
+        .select('id, property_code, latitude, longitude')
+        .eq('is_published', true).is('deleted_at', null);
+      if (res.error) throw res.error;
+      var publicadas = res.data || [];
+      out.publicadas = publicadas.length;
+      var ids = publicadas.map(function (p) { return p.id; });
+      var byId = {};
+      publicadas.forEach(function (p) { byId[p.id] = p; });
+
+      /* Video REAL: la privacidad publicada vive en metrics.youtube_privacy
+         (o en content.privacy para filas viejas). Sin dato = NO público. */
+      var resultados = await Promise.all([
+        client.from('ml_listings').select('property_id, ml_status')
+          .in('property_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']),
+        client.from('property_ml_meta').select('property_id, status')
+          .in('property_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']),
+      ]);
+      resultados.forEach(function (r) { if (r && r.error) throw r.error; });
+
+      /* El mapa de tours ya lo cargó loadPropVideoMap; si no hay propiedad con
+         video en ese map, no hace falta mirar la privacy. Para las que sí,
+         confirmamos que el video sea público (fail closed). */
+      var conVideo = Object.keys(_propVideoMap || {});
+      var privadas = {};
+      if (conVideo.length) {
+        var pv = await client.from('social_posts')
+          .select('property_id, content, metrics')
+          .eq('platform', 'youtube').eq('status', 'published')
+          .in('property_id', conVideo);
+        if (pv.error) throw pv.error;
+        (pv.data || []).forEach(function (v) {
+          var m = v.metrics || {};
+          var c = v.content || {};
+          var priv = propHealthSig(m.youtube_privacy || c.privacy);
+          if (priv === 'public') privadas[v.property_id] = true;
+        });
+      }
+      publicadas.forEach(function (p) {
+        if (!privadas[p.id]) out.sin_video.push(p.property_code || p.id);
+        if (p.latitude == null || p.longitude == null || p.latitude === '' || p.longitude === '') {
+          out.sin_coords.push(p.property_code || p.id);
+        }
+      });
+
+      var mlStatus = {};
+      var metaStatus = {};
+      (resultados[0].data || []).forEach(function (l) { if (l.property_id) mlStatus[l.property_id] = propHealthSig(l.ml_status); });
+      (resultados[1].data || []).forEach(function (l) { if (l.property_id) metaStatus[l.property_id] = propHealthSig(l.status); });
+      Object.keys(mlStatus).forEach(function (id) {
+        if (!byId[id]) return;
+        var a = mlStatus[id], b = metaStatus[id] || '';
+        if (a && b && a !== b) {
+          out.ml_divergentes.push({
+            code: byId[id].property_code || id,
+            listing: a,
+            meta: b,
+          });
+        }
+      });
+      _propHealth = out;
+      return out;
+    } catch (err) {
+      logWarn('Propiedades: no se pudo calcular la salud del inventario', err);
+      out.error = err && err.message ? err.message : String(err);
+      _propHealth = out;
+      return out;
+    }
+  }
+
+  function renderPropHealth(h) {
+    var body = $('#propHealthBody');
+    if (!body) return;
+    if (!h || h.error) { body.textContent = 'No disponible'; return; }
+    body.textContent = h.publicadas + ' publicadas · ' + h.sin_video.length + ' sin tour · '
+      + h.sin_coords.length + ' sin coordenadas · ' + h.ml_divergentes.length + ' divergencias ML';
+  }
+
   async function loadPropVideoMap(client) {
     const map = {};
     try {
@@ -186,6 +282,12 @@
 
       /* Videos de YouTube publicados por propiedad (botón "ver tour"). */
       await loadPropVideoMap(client);
+
+      /* P9: se calcula sobre TODAS las publicadas (independiente de la página
+         y filtros visibles) y en paralelo al render, sin bloquear la tabla. */
+      loadPropHealth(client).then(renderPropHealth).catch(function (err) {
+        logWarn('Propiedades: no se pudo renderizar la salud', err);
+      });
 
       const data = propsRes.data;
       const error = propsRes.error;
@@ -2019,6 +2121,41 @@
       body.innerHTML = '<div class="wa-campaign-empty"><i class="fas fa-triangle-exclamation"></i><span>Error: ' + esc(err.message) + '</span></div>';
     }
   }
+
+  /* P9: el panel es solo lectura. Los listeners se registran una vez y el
+     detalle se arma con esc() antes de innerHTML. */
+  function propHealthDetailHtml(h) {
+    if (!h || h.error) return '<p>No se pudo calcular: ' + esc(h && h.error ? h.error : 'sin datos') + '</p>';
+    function lista(titulo, items, fmt) {
+      if (!items || !items.length) return '';
+      var filas = items.slice(0, 40).map(function (x) { return '<li>' + esc(fmt(x)) + '</li>'; }).join('');
+      return '<p><strong>' + esc(titulo) + ' (' + items.length + ')</strong></p><ul>' + filas + '</ul>'
+        + (items.length > 40 ? '<p class="prop-health-muted">…y ' + (items.length - 40) + ' más</p>' : '');
+    }
+    return '<p>' + esc(String(h.publicadas)) + ' propiedades publicadas.</p>'
+      + lista('Sin video de tour público', h.sin_video, function (x) { return x; })
+      + lista('Sin coordenadas en la ficha', h.sin_coords, function (x) { return x; })
+      + lista('Estados ML divergentes', h.ml_divergentes, function (x) {
+        return x.code + ': ml_listings=' + x.listing + ' · property_ml_meta=' + x.meta;
+      })
+      + (!h.sin_video.length && !h.sin_coords.length && !h.ml_divergentes.length
+        ? '<p>Sin señales abiertas.</p>' : '');
+  }
+  on($('#propHealthDetailBtn'), 'click', function () {
+    var modal = $('#propHealthModal');
+    var body = $('#propHealthDetail');
+    if (!modal || !body) return;
+    body.innerHTML = propHealthDetailHtml(_propHealth);
+    if (typeof modal.showModal === 'function') modal.showModal();
+    else modal.classList.add('is-open');
+  });
+  on($('#propHealthModal'), 'click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('[data-close-modal]')) {
+      var modal = $('#propHealthModal');
+      if (modal && typeof modal.close === 'function') modal.close();
+      else if (modal) modal.classList.remove('is-open');
+    }
+  });
 
   window.__BH.loadProperties = loadProperties;
   if (!Object.prototype.hasOwnProperty.call(window, 'loadProperties')) Object.defineProperty(window, 'loadProperties', { get: () => loadProperties, set: (v) => { loadProperties = v; }, configurable: true });

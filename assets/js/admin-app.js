@@ -3048,6 +3048,43 @@ function esc(s) {
     }
   }
 
+  /* P3 (2026-11-29) — anti-duplicado del alta manual.
+     Antes sólo se comparaban los últimos 8 dígitos con un `ilike` sobre el
+     teléfono: fallaba con formateos distintos (00/54/9/15) y era ciego al
+     email. Acá se normaliza con LA MISMA función del CRM (BH_CRM) y se
+     comparan phone/whatsapp/email en memoria; la fusión NUNCA es automática:
+     el agente elige abrir el lead existente o recuperar uno borrado. */
+  function leadNormEmail(v) {
+    return String(v || '').trim().toLowerCase();
+  }
+  function leadNormPhone(v) {
+    var normalizar = window.BH_CRM && window.BH_CRM.normalizeArPhone;
+    if (typeof normalizar === 'function') return normalizar(v);
+    /* Fallback sólo si el CRM no cargó: mantiene la vieja clave de 8 dígitos
+       en vez de desactivar el chequeo. */
+    var d = String(v || '').replace(/\D/g, '');
+    return d.length >= 8 ? d.slice(-8) : null;
+  }
+  function leadDedupReason(lead, emailNorm, numeros) {
+    var motivos = [];
+    if (emailNorm && leadNormEmail(lead.email) === emailNorm) motivos.push('email');
+    if (numeros.length && numeros.some(function (n) {
+      return leadNormPhone(lead.phone) === n || leadNormPhone(lead.whatsapp) === n;
+    })) motivos.push('teléfono');
+    return motivos.join(' y ');
+  }
+  async function leadsParaDedup(borrados) {
+    var query = window.supabaseClient
+      .from('leads')
+      .select('id, full_name, phone, whatsapp, email, stage, deleted_at')
+      .order('created_at', { ascending: false })
+      .limit(1000);
+    query = borrados ? query.not('deleted_at', 'is', 'null') : query.is('deleted_at', null);
+    var r = await query;
+    if (r && r.error) throw r.error;
+    return (r && r.data) || [];
+  }
+
   on($('#leadForm'), 'submit', async (e) => {
     e.preventDefault();
     if (_submittingLead) return;
@@ -3095,65 +3132,61 @@ function esc(s) {
 
       // ── ANTI-DUPLICADO: sólo si NO estamos editando
       if (!editingLeadId) {
+        var emailNorm = leadNormEmail(validated.email);
+        var numerosNorm = [leadNormPhone(validated.phone), leadNormPhone(validated.whatsapp)]
+          .filter(function (n) { return !!n; })
+          .filter(function (n, i, arr) { return arr.indexOf(n) === i; });
 
-      var phone = (validated.phone || '').trim();
-      var whatsappNum = (validated.whatsapp || '').trim();
-      var phoneDigits = phone.replace(/\D/g, '');
-      var wnumDigits = whatsappNum.replace(/\D/g, '');
-
-      if (phoneDigits.length >= 6 || wnumDigits.length >= 6) {
-        var existing = null;
-        var last8Reverse = p => p.slice(-8); // últimos 8 dígitos como clave
-        try {
-          var ds = [];
-          if (phoneDigits.length >= 6) ds.push('phone.ilike.%' + last8Reverse(phoneDigits) + '%');
-          if (wnumDigits.length >= 6 && wnumDigits !== phoneDigits) ds.push('whatsapp.ilike.%' + last8Reverse(wnumDigits) + '%');
-          if (ds.length) {
-            var r = await window.supabaseClient
-              .from('leads')
-              .select('id, full_name, phone, whatsapp, stage, deleted_at')
-              .or(ds.join(','))
-              .is('deleted_at', null)
-              .limit(1);
-            if (r && r.error) throw r.error;
-            if (r && r.data && r.data.length) existing = r.data[0];
+        if (emailNorm || numerosNorm.length) {
+          var activos = [];
+          var borrados = [];
+          try {
+            activos = await leadsParaDedup(false);
+            borrados = await leadsParaDedup(true);
+          } catch (qerr) {
+            /* Si falla el check (red/RLS) NO bloqueamos el alta: es una red
+               de seguridad, no el camino principal. */
+            console.warn('[dup-check]', qerr.message);
           }
-        } catch (qerr) {
-          // si falla el check (red/RLS) no bloquear al usuario — seguir
-          console.warn('[dup-check]', qerr.message);
-        }
 
-        if (existing) {
-          var lbl = existing.full_name || existing.phone || existing.whatsapp || existing.id;
-          var stageLbl = existing.stage || 'nuevo';
-          var okOpen = confirm('Prospecto ya existente: ' + lbl + ' (estado: ' + stageLbl + ').\n\n¿Ir al pipeline existente?');
-          if (okOpen) {
-            closeModal('leadModal');
-            if (window.BH_CRM && window.BH_CRM.open) { window.BH_CRM.open(existing.id); } else { window.location.hash = '#tab-leads'; }
+          var existente = activos.find(function (l) { return !!leadDedupReason(l, emailNorm, numerosNorm); });
+          if (existente) {
+            var motivo = leadDedupReason(existente, emailNorm, numerosNorm);
+            var lbl = existente.full_name || existente.phone || existente.whatsapp || existente.id;
+            var ir = await showConfirmDialog({
+              title: 'Prospecto ya existente',
+              message: lbl + ' (estado: ' + (existente.stage || 'nuevo') + ') coincide por ' + motivo + '.\n\n¿Ir al pipeline existente en vez de crear otro lead?',
+              confirmText: 'Ir al existente',
+              cancelText: 'Crear igual',
+            });
+            if (ir) {
+              closeModal('leadModal');
+              if (window.BH_CRM && window.BH_CRM.open) { window.BH_CRM.open(existente.id); }
+              else { window.location.hash = '#tab-leads'; }
+              /* Elegir "Ir al existente" NO crea otro lead. */
+              _submittingLead = false;
+              restoreBtn(btn);
+              return;
+            }
+            /* "Crear igual" sigue con el INSERT: el criterio lo decide el
+               agente, nunca fusionamos automáticamente. */
           }
-          _submittingLead = false;
-          restoreBtn(btn);
-          return;
-        }
 
-        // y opción recuperar registro blando-eliminado
-        try {
-          var r2 = await window.supabaseClient
-            .from('leads')
-            .select('id, full_name, phone, stage')
-            .or(ds.join(','))
-            .not('deleted_at', 'is', 'null')
-            .order('deleted_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (r2 && !r2.error && r2.data) {
-            var recuperar = confirm('Este contacto existe pero fue eliminado antes (' + (r2.data.full_name || r2.data.phone || '') + ').\n\n¿Recuperar al nuevo (quita el borrado) o crear uno nuevo?\n\nAceptar = Recuperar · Cancelar = Crear nuevo lead');
+          var previo = borrados.find(function (l) { return !!leadDedupReason(l, emailNorm, numerosNorm); });
+          if (previo) {
+            var motivoPrevio = leadDedupReason(previo, emailNorm, numerosNorm);
+            var recuperar = await showConfirmDialog({
+              title: 'Contacto en la papelera',
+              message: 'Este contacto coincide por ' + motivoPrevio + ' pero estaba eliminado (' + (previo.full_name || previo.phone || '') + ').\n\nAceptar = recuperarlo y actualizarlo · Cancelar = crear un lead nuevo.',
+              confirmText: 'Recuperar',
+              cancelText: 'Crear nuevo',
+            });
             if (recuperar) {
               await mutate('leads', async () => {
-                const { error } = await window.supabaseClient.from('leads').update({ deleted_at: null, ...data }).eq('id', r2.data.id);
+                const { error } = await window.supabaseClient.from('leads').update({ deleted_at: null, ...data }).eq('id', previo.id);
                 if (error) throw error;
               });
-              await linkLeadProperty(r2.data.id, data.property_id);
+              await linkLeadProperty(previo.id, data.property_id);
               showToast('Lead recuperado y actualizado', 'success');
               closeModal('leadModal');
               loadCRM();
@@ -3163,10 +3196,7 @@ function esc(s) {
               return;
             }
           }
-        } catch (_) { logError('Lead dedup check failed (non-blocking):', _); }
-      }
-
-
+        }
       }
       let savedLeadId = editingLeadId;
       if (editingLeadId) {

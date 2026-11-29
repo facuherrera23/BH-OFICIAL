@@ -2242,27 +2242,38 @@ function computePropertyMatches(lead, allProps, linkedPropIds) {
 
     var score = 0;
     var reasons = [];
+    /* P6: desglose numérico por criterio. Es el MISMO cálculo de arriba,
+       guardado aparte para que el panel pueda explicar el score sin tener que
+       adivinarlo ni repetir la lógica en el render. */
+    var breakdown = [];
     /* Zona: exacta 30, parcial 20 */
     if (zone && p.zone) {
       var pz = (p.zone || '').toLowerCase().trim();
-      if (pz === zone) { score += 30; reasons.push('Zona exacta'); }
-      else if (pz.indexOf(zone) !== -1 || zone.indexOf(pz) !== -1) { score += 20; reasons.push('Zona cercana'); }
+      if (pz === zone) { score += 30; reasons.push('Zona exacta'); breakdown.push('Zona +30'); }
+      else if (pz.indexOf(zone) !== -1 || zone.indexOf(pz) !== -1) { score += 20; reasons.push('Zona cercana'); breakdown.push('Zona +20'); }
     }
     /* Presupuesto: dentro 30, hasta 20% sobre 15 */
     if (budget && p.price_usd) {
       var price = Number(p.price_usd);
-      if (price <= budget) { score += 30; reasons.push('En presupuesto'); }
-      else if (price <= budget * 1.2) { score += 15; reasons.push('Cerca del presupuesto'); }
+      if (price <= budget) { score += 30; reasons.push('En presupuesto'); breakdown.push('Presupuesto +30'); }
+      else if (price <= budget * 1.2) { score += 15; reasons.push('Cerca del presupuesto'); breakdown.push('Presupuesto +15'); }
     }
     /* Tipo: 20 */
-    if (type && p.property_type && p.property_type === type) { score += 20; reasons.push('Tipo correcto'); }
+    if (type && p.property_type && p.property_type === type) { score += 20; reasons.push('Tipo correcto'); breakdown.push('Tipo +20'); }
     /* Ambientes: ±1 → 20 */
-    if (rooms && p.rooms && Math.abs(p.rooms - rooms) <= 1) { score += 20; reasons.push('Ambientes'); }
+    if (rooms && p.rooms && Math.abs(p.rooms - rooms) <= 1) { score += 20; reasons.push('Ambientes'); breakdown.push('Ambientes +20'); }
 
     if (score >= 20) {
+      /* Qué preferencia del lead NO sumó puntos (para explicar el match). */
+      var faltan = [];
+      if (zone && !breakdown.some(function (b) { return b.indexOf('Zona ') === 0; })) faltan.push('zona');
+      if (budget && !breakdown.some(function (b) { return b.indexOf('Presupuesto ') === 0; })) faltan.push('presupuesto');
+      if (type && !breakdown.some(function (b) { return b.indexOf('Tipo ') === 0; })) faltan.push('tipo');
+      if (rooms && !breakdown.some(function (b) { return b.indexOf('Ambientes ') === 0; })) faltan.push('ambientes');
       matches.push({ id: p.id, code: p.property_code, title: p.title, zone: p.zone,
         price_usd: p.price_usd, price_currency: p.price_currency,
-        image: (p.image_urls || [])[0] || null, score: score, reasons: reasons });
+        image: (p.image_urls || [])[0] || null, score: score, reasons: reasons,
+        breakdown: breakdown, faltan: faltan });
     }
   });
   return matches.sort(function(a, b) { return b.score - a.score; }).slice(0, 5);
@@ -2290,7 +2301,8 @@ function renderPropSuggestions(matches) {
         '<span class="crm-suggest-code">' + esc(m.code || '—') + '</span>' +
         '<span class="crm-suggest-title">' + esc(m.title || '') + '</span>' +
         '<span class="crm-suggest-meta">' + esc(price) + (m.zone ? ' · ' + esc(m.zone) : '') + '</span>' +
-        '<span class="crm-suggest-reasons">' + m.reasons.map(esc).join(' · ') + '</span>' +
+        '<span class="crm-suggest-reasons">' + (m.breakdown && m.breakdown.length ? m.breakdown.map(esc).join(' · ') : m.reasons.map(esc).join(' · ')) + ' = ' + m.score + ' pts</span>' +
+        (m.faltan && m.faltan.length ? '<span class="crm-suggest-faltan">Sin coincidencia: ' + esc(m.faltan.join(', ')) + '</span>' : '') +
       '</div>' +
       matchScoreBadge(m.score) +
       '<button type="button" class="crm-suggest-link" data-suggest-link="' + esc(m.id) + '" title="Vincular esta propiedad al lead"><i class="fas fa-link"></i></button>' +
@@ -5167,7 +5179,7 @@ async function openDuplicados() {
 /* markLeadContacted se publica porque admin-crm-tasks.js (que carga ANTES
    que este archivo) lo necesita al completar una tarea: es el punto único
    que registra contacto, cierra la tarea de SLA y recalcula el followup. */
-window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
+window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
 
 /* --- Generación de token portal desde CRM (en modo propietarios) --- */
 (function () {

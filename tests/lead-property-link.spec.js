@@ -73,7 +73,7 @@ test.describe('Alta de lead — vínculo con propiedad desde el formulario', () 
     // 1 declaración + 2 llamadas: recuperar (early-return) y el path común
     // compartido por alta y edición.
     expect(calls).toBeGreaterThanOrEqual(3);
-    expect(appSrc).toContain('await linkLeadProperty(r2.data.id, data.property_id)');
+    expect(appSrc).toContain('await linkLeadProperty(previo.id, data.property_id)');
     expect(appSrc).toContain('await linkLeadProperty(savedLeadId, data.property_id)');
   });
 

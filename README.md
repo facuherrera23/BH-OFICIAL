@@ -972,6 +972,41 @@ Guards: `tests/crm-agente-mejoras.spec.js` (Capa A) y
 preselección por etapa y el handoff completo contra Supabase falso). La firma
 de `leads_duplicados()` y los estados de `lead_tasks` se verificaron en vivo.
 
+**Cuatro mejoras de agente — lote del 29/11/2026.** Complementan (no
+reimplementan) las cinco anteriores:
+
+1. **P2 — vencimientos de contrato → tareas (PREPARADO, no habilitado).**
+   Edge `alquileres-contract-reminder` (verify_jwt OFF, `x-sync-secret`) lee el
+   estado del módulo, deriva la clave de propietario con
+   `regexp_split_to_array(cod,'[^0-9a-zA-Z]+')[1]` (la misma que `own()` del
+   core) y calcula la ventana ART `0..3` meses — **incluye `d=0`**, los
+   contratos que vencen este mes.Dedup por índice único parcial sobre
+   `(owner_id, description, due_date)` + traza en `audit_log`. El cron diario
+   quedó creado con **`dry_run:true`** (`20261129000002`); el commit que lo
+   habilita es aparte (`20261129000003`) y NO se aplica sin revisar el dry-run
+   y obtener OK explícito. `assigned_to` se deja NULL si `owners.agent_id` no
+   existe (nunca se inventa un agente).
+2. **P3 — alta de lead sin duplicados.** El formulario del admin normaliza
+   email y teléfono (reutiliza `window.BH_CRM.normalizeArPhone`) y busca en
+   leads activos y borrados. Ante coincidencia ofrece **Ir al existente /
+   Crear igual** y **Recuperar / Crear nuevo** con `showConfirmDialog`: nunca
+   fusiona automáticamente. El chequeo es best-effort (un error de red no
+   bloquea el alta).
+3. **P6 — matchmaking explicable.** `computePropertyMatches()` devuelve
+   `breakdown` (`Zona +30`, `Presupuesto +30`, `Tipo +20`, `Ambientes +20`) y
+   `faltan`; el panel muestra el desglose y “Sin coincidencia: …”.
+4. **P9 — salud del inventario (solo lectura).** Panel en Propiedades con
+   tres señales medidas: videos de tour públicos faltantes (privacidad real
+   de `metrics->>'youtube_privacy'` / `content->>'privacy'`; sin dato = no
+   público), coordenadas faltantes (`latitude`/`longitude`) y divergencias
+   `ml_listings.ml_status` ↔ `property_ml_meta.status`. Calcula sobre TODAS las
+   publicadas (sin `.limit()`), con `esc()` y sin escrituras.
+
+Guards: `tests/mejoras-agente-20261129.spec.js` (9 tests),
+`tests/alquileres-contract-reminder.spec.js` y `tests/functions-deploy.spec.js`.
+El bloque P2 se desplegó con el CI pero NO se habilitó en producción: queda
+pendiente la corrida `{"dry_run":true}` y el OK del dueño.
+
 **Guardián de crons y secretos en runtime (28/11/2026).** El cron de retención
 (jobid 36) falló 27 veces entre el 23 y el 28/11 con
 `function ... is not unique` y `pg_cron` seguía reportando `1 row`: nadie lo vio. La RPC
