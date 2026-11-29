@@ -975,17 +975,21 @@ de `leads_duplicados()` y los estados de `lead_tasks` se verificaron en vivo.
 **Cuatro mejoras de agente — lote del 29/11/2026.** Complementan (no
 reimplementan) las cinco anteriores:
 
-1. **P2 — vencimientos de contrato → tareas (PREPARADO, no habilitado).**
+1. **P2 — vencimientos de contrato → tareas (HABILITADO 29/11/2026).**
    Edge `alquileres-contract-reminder` (verify_jwt OFF, `x-sync-secret`) lee el
    estado del módulo, deriva la clave de propietario con
    `regexp_split_to_array(cod,'[^0-9a-zA-Z]+')[1]` (la misma que `own()` del
    core) y calcula la ventana ART `0..3` meses — **incluye `d=0`**, los
-   contratos que vencen este mes.Dedup por índice único parcial sobre
-   `(owner_id, description, due_date)` + traza en `audit_log`. El cron diario
-   quedó creado con **`dry_run:true`** (`20261129000002`); el commit que lo
-   habilita es aparte (`20261129000003`) y NO se aplica sin revisar el dry-run
-   y obtener OK explícito. `assigned_to` se deja NULL si `owners.agent_id` no
-   existe (nunca se inventa un agente).
+   contratos que vencen este mes. Dedup por índice único parcial sobre
+   `(owner_id, description)` (la descripción incluye la fecha) + traza en
+   `audit_log`. El cron diario se creó en `dry_run:true` (`20261129000002`),
+   se revisó el dry-run contra producción (1 candidata `5-2`, 1 omitida
+   `3-0` sin `ownerMap`) y, con OK explícito del dueño, se aplicó
+   `20261129000003` y se ejecutó una vez en vivo: 1 `owner_task` creada
+   (Pardo Jorge, vence 30/11/2026, `assigned_to=NULL`) y 1 auditoría
+   `alq_contract_task`; 0 duplicados. `3-0` sigue omitida hasta que se cargue
+   su propietario en el módulo. `assigned_to` se deja NULL si
+   `owners.agent_id` no existe (nunca se inventa un agente).
 2. **P3 — alta de lead sin duplicados.** El formulario del admin normaliza
    email y teléfono (reutiliza `window.BH_CRM.normalizeArPhone`) y busca en
    leads activos y borrados. Ante coincidencia ofrece **Ir al existente /
@@ -1004,8 +1008,8 @@ reimplementan) las cinco anteriores:
 
 Guards: `tests/mejoras-agente-20261129.spec.js` (9 tests),
 `tests/alquileres-contract-reminder.spec.js` y `tests/functions-deploy.spec.js`.
-El bloque P2 se desplegó con el CI pero NO se habilitó en producción: queda
-pendiente la corrida `{"dry_run":true}` y el OK del dueño.
+El bloque P2 se desplegó con el CI y quedó HABILITADO en producción tras
+revisar el dry-run y obtener OK del dueño (29/11/2026).
 
 **Guardián de crons y secretos en runtime (28/11/2026).** El cron de retención
 (jobid 36) falló 27 veces entre el 23 y el 28/11 con
