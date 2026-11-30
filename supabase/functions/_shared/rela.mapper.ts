@@ -55,6 +55,7 @@ export interface RelaPayload {
     nombreDeContacto?: string;
     emailDeContacto?: string;
     telefonoDeContacto?: string;
+    emailAsesor?: string;
   };
   publicacion: { tipoDePublicacion: string };
   titulo: string;
@@ -63,7 +64,8 @@ export interface RelaPayload {
   localizacion: {
     idUbicacion: string;
     direccion?: string;
-    muestraMapa: string;          // 'EXACTO' | 'APROXIMADO' | 'NO_MOSTRAR'
+    codigoPostal?: string;
+    muestraMapa: string;          // 'EXACTO' | 'APROXIMADO' | 'NO' (catálogo /v1/mapa/visibilidad)
   };
   precios: Array<{ operacion: string; monto: string; moneda: string }>;
   caracteristicas: Array<{ id: string; valor: string }>;
@@ -276,6 +278,7 @@ export function mapPropertyToRela(p: BhProperty, cfg: RelaConfig): RelaPayload {
       nombreDeContacto: cfg.contactoNombre || undefined,
       emailDeContacto: cfg.contactoEmail || undefined,
       telefonoDeContacto: cfg.contactoTelefono || undefined,
+      emailAsesor: cfg.contactoEmail || undefined,
     },
     publicacion: { tipoDePublicacion: cfg.plan as string },
     titulo: (p.title as string).slice(0, 80),
@@ -286,7 +289,13 @@ export function mapPropertyToRela(p: BhProperty, cfg: RelaConfig): RelaPayload {
     localizacion: {
       idUbicacion: ubId,
       direccion: p.address || undefined,
-      muestraMapa: 'NO_MOSTRAR',
+      codigoPostal: '',
+      // 'NO_MOSTRAR' NO existe en el catálogo /v1/mapa/visibilidad (los
+      // valores reales son NO | EXACTO | APROXIMADO). Mandarlo hizo que
+      // TODA alta en producción rebotara con ERR-0500 "aviso_invalido"
+      // (entity: posting). 'EXACTO' es además lo que RELA guarda y devuelve
+      // en los 19 avisos vivos de la cuenta.
+      muestraMapa: 'EXACTO',
     },
     precios: [
       {

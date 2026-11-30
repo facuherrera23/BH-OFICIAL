@@ -15,12 +15,18 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const FN = path.join(ROOT, 'supabase', 'functions', 'rela-proxy', 'index.ts');
 const MAPPER = path.join(ROOT, 'supabase', 'functions', '_shared', 'rela.mapper.ts');
+const SHARED = path.join(ROOT, 'supabase', 'functions', '_shared', 'rela.ts');
+const SYNC = path.join(ROOT, 'supabase', 'functions', 'rela-sync', 'index.ts');
 const MIG = path.join(ROOT, 'supabase', 'migrations', '20261107000001_rela_preflight_no_publicables.sql');
+const MIG_PREVIEW = path.join(ROOT, 'supabase', 'migrations', '20261130000002_rela_sync_preview_no_import.sql');
 const PORTALES = path.join(ROOT, 'assets', 'js', 'admin-portales.js');
 
 const fnSrc = fs.readFileSync(FN, 'utf8');
 const mapperSrc = fs.readFileSync(MAPPER, 'utf8');
+const sharedSrc = fs.readFileSync(SHARED, 'utf8');
+const syncSrc = fs.readFileSync(SYNC, 'utf8');
 const migSrc = fs.readFileSync(MIG, 'utf8');
+const migPreviewSrc = fs.readFileSync(MIG_PREVIEW, 'utf8');
 const portalesSrc = fs.readFileSync(PORTALES, 'utf8');
 
 test.describe('RELA — preflight de avisos', () => {
@@ -80,5 +86,159 @@ test.describe('RELA — preflight de avisos', () => {
     expect(portalesSrc).toContain('bloqueados');
     // Y el tile de propiedades vendidas (fuera de cola).
     expect(portalesSrc).toContain('not_publishable');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Payload y resolución del aviso remoto (30/11/2026).
+//
+// El rechazo en producción (ERR-0500 "aviso_invalido / entity: posting") NO
+// era del mapper: era que en la cuenta real hay avisos que entraron por el
+// panel/import XML de RELA, con `codigoAviso` numérico o null, y nuestro
+// código de propiedad vive en `claveInterna`. Un PUT a `/avisos/{nuestro
+// codigo}` no actualiza nada: RELA no lo encuentra y trata de crear otro.
+//
+// Además el mapper mandaba `muestraMapa: 'NO_MOSTRAR'`, que NO está en el
+// catálogo /v1/mapa/visibilidad (NO | EXACTO | APROXIMADO) y hacía fallar
+// TODA alta. Estos guards son el contrato con la API real.
+// ---------------------------------------------------------------------------
+test.describe('RELA — payload y resolución del aviso remoto', () => {
+  test('las DOS copias del mapper mandan muestraMapa EXACTO', () => {
+    expect(mapperSrc).toContain("muestraMapa: 'EXACTO'");
+    expect(fnSrc).toContain("muestraMapa: 'EXACTO'");
+    // El valor inválido no puede volver (ni como valor de código).
+    expect(mapperSrc).not.toContain("muestraMapa: 'NO_MOSTRAR'");
+    expect(fnSrc).not.toContain("muestraMapa: 'NO_MOSTRAR'");
+  });
+
+  test('las DOS copias del mapper mandan codigoPostal y emailAsesor', () => {
+    for (const src of [mapperSrc, fnSrc]) {
+      expect(src).toContain("codigoPostal: ''");
+      expect(src).toContain('emailAsesor: cfg.contactoEmail');
+    }
+  });
+
+  test('el mapper NO manda latitud/longitud (RELA las calcula)', () => {
+    for (const src of [mapperSrc, fnSrc]) {
+      expect(src).not.toContain('latitud:');
+      expect(src).not.toContain('longitud:');
+    }
+  });
+
+  test('la fn resuelve el aviso real (claveInterna) antes de escribir', () => {
+    expect(fnSrc).toContain('async function resolveAvisoRemoto');
+    // El resumen online es la fuente para encontrar avisos importados.
+    expect(fnSrc).toContain('/avisos/online/resumen');
+    expect(fnSrc).toContain('claveInterna');
+    // Y el endpoint oficial de asociación (§9) para adoptarlos al CRM.
+    expect(fnSrc).toContain('/asociar/');
+    // El PUT tiene que ir contra el código RESUELTO, no contra el nuestro
+    // a ciegas (era lo que creaba avisos paralelos y moría con ERR-0500).
+    expect(fnSrc).toContain('avisos/${enc(remoto.codigo)}');
+    expect(fnSrc).toContain('resolveAvisoRemoto(client, cfgRow.codigo_inmobiliaria, payload.codigoAviso');
+  });
+
+  test('el PUT no pisa el codigoAviso de un aviso que ya tiene otro código', () => {
+    expect(fnSrc).toContain("remoto.origen === 'codigo_remoto'");
+    expect(fnSrc).toContain('{ ...payload, codigoAviso: remoto.codigo }');
+  });
+
+  test('el probe temporal de diagnóstico ya no está en la función', () => {
+    expect(fnSrc).not.toContain('__probe_get');
+    expect(fnSrc).not.toContain('PROBE TEMPORAL');
+  });
+});
+
+test.describe('RELA — resolución del aviso real (resolver)', () => {
+  // Las DOS copias del resolver (inline en la fn + _shared/rela.ts) tienen que
+  // decidir IGUAL. Si diverge, la fn y el cron cuentan avisos distintos y el
+  // panel muestra estados que no existen.
+  const inline = fnSrc.slice(fnSrc.indexOf('async function resolveAvisoRemoto'));
+  const canon = sharedSrc.slice(sharedSrc.indexOf('export async function resolveAviso'));
+
+  test('las DOS copias existen', () => {
+    expect(inline.length).toBeGreaterThan(200);
+    expect(canon.length).toBeGreaterThan(200);
+  });
+
+  test('el resumen online se consulta ANTES del GET por nuestro código', () => {
+    // Si el GET va primero, el `online` se pierde: el aviso se marca OFFLINE
+    // aunque esté publicado (y el panel lo muestra como caído).
+    for (const src of [inline, canon]) {
+      const iResumen = src.indexOf('listOnlineAvisos');
+      const iGet = src.indexOf('avisos/${enc(codigoPropiedad)}');
+      expect(iResumen).toBeGreaterThan(-1);
+      expect(iGet).toBeGreaterThan(-1);
+      expect(iResumen).toBeLessThan(iGet);
+    }
+  });
+
+  test('el resumen se trae UNA vez por corrida (opts.online)', () => {
+    // 13 avisos × 1 GET pesado = rate-limit de RELA: la última llamada
+    // moría y abortaba la cobertura (los avisos online quedaban "pendientes").
+    for (const src of [inline, canon]) {
+      expect(src).toContain('opts.online ?? await listOnlineAvisos');
+    }
+    expect(syncSrc).toContain('online = await listOnlineAvisos');
+    expect(syncSrc).toContain('{ asociar: false, online }');
+  });
+
+  test('un aviso que existe pero NO está online NO se reporta como nuevo', () => {
+    // Si se reportara 'nuevo', el panel publicaría un aviso paralelo sobre el
+    // mismo código (duplicado + créditos gastados).
+    // La copia inline usa `estado` y la canónica `online`: misma semántica.
+    expect(inline).toMatch(/estado: 'OFFLINE'[\s\S]{0,60}origen: 'asociado'/);
+    expect(canon).toMatch(/online: false[\s\S]{0,60}origen: 'asociado'/);
+  });
+
+  test('el online/offline sale del resumen, no del `estado` de RELA', () => {
+    // `aviso.estado` devuelve 'PROCESADO' tanto para un aviso online como
+    // para uno sin publicación → con eso el panel nunca ve ONLINE.
+    expect(syncSrc).toContain('remoto.online');
+    expect(syncSrc).toContain("'ONLINE'");
+    expect(syncSrc).toContain("'OFFLINE'");
+    expect(fnSrc).toContain("remoto.estado === 'ONLINE'");
+    expect(fnSrc).toContain("'PUBLISHED'");
+  });
+
+  test('un aviso ONLINE limpia su last_error viejo', () => {
+    // El panel mostraba "ERR-0500..." en avisos que estaban publicados (el
+    // error venía del GET por nuestro código, que RELA responde 500).
+    // OJO: se limpia con `remoto.online`, NO con `status === 'PUBLISHED'`:
+    // un aviso online con el payload desactualizado queda UPDATE_PENDING y
+    // su error viejo también hay que borrarlo.
+    expect(syncSrc).toContain('...(remoto.online ? { last_error: null } : {})');
+    expect(fnSrc).toContain("remoto.estado === 'ONLINE' ? { last_error: null }");
+  });
+
+  test('un UPDATE_PENDING no se pisa a PUBLISHED', () => {
+    // El aviso está online pero el payload local cambió: hay que re-publicar.
+    // Si el reconcile/cobertura lo pasan a PUBLISHED, ese trabajo pendiente
+    // desaparece del panel.
+    expect(syncSrc).toContain("existing.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED'");
+    expect(fnSrc).toContain("l.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED'");
+  });
+
+  test('la cobertura alinea los avisos online que no tienen fila local', () => {
+    // Sin esto, un aviso publicado por el panel/import XML queda PENDING en
+    // el CRM → el dueño puede publicar un duplicado.
+    expect(syncSrc).toContain('COBERTURA');
+    expect(syncSrc).toContain("'creada'");
+    expect(syncSrc).toContain("'alineada'");
+  });
+});
+
+test.describe('RELA — el polling de contactos NO importa leads (sin emails)', () => {
+  test('la migración pone preview:true en el cron', () => {
+    expect(migPreviewSrc).toContain('"preview": true');
+    expect(migPreviewSrc).toContain('rela-contacts-poll');
+  });
+
+  test('la función relay preview no escribe leads', () => {
+    // El polling con preview clasifica pero no inserta en `leads` → no
+    // dispara el trigger `notify_new_lead` → no llega ningún email.
+    const leads = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-leads.ts'), 'utf8');
+    expect(leads).toContain('if (preview) {');
+    expect(leads).toContain('continue;');
   });
 });

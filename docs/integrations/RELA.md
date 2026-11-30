@@ -37,6 +37,12 @@
 
 ## Estado 2026-11-22 — API caída, monitor propio y salida a producción preparada
 
+> ⚠️ **HISTÓRICO**: esta sección describía el estado del 22/11. **El 30/11 la
+> producción quedó ACTIVADA y verificada** (ver la sección "Estado 2026-11-30"
+> al final del doc). `dry_run=false`, `environment='production'`,
+> `base_url=https://api-zp-open.navent.com`. El checklist de abajo ya se
+> ejecutó por completo.
+
 - **API sandbox: HTTP 521 otra vez** (verificado con `net.http_get` a `/` y en
   `rela_config.last_error` a las 10:10 UTC). El host de **producción**
   (`https://api-zp-open.navent.com`) sí responde 200 en `/`, pero el token de
@@ -528,7 +534,32 @@ para las pruebas**: la sandbox volvió y es espejo de producción.
   nuevo al ticket.
 - Config BH pendiente: `contacto_telefono` (RELA lo exige; hoy `null`).
 
-### Pendientes (en orden — actualizado 2026-11-19)
+### Pendientes (en orden — actualizado 2026-11-30)
+
+> Los puntos 1, 2, 4 y 5 de la lista original están **cerrados** (ver el
+> "Estado 2026-11-30" al final del doc). Queda lo siguiente:
+>
+> 1. **Borrar los 5 avisos de prueba** que se crearon durante el diagnóstico
+>    (todos OFFLINE, sin créditos consumidos): `60838444` (HS-P0002),
+>    `60838490` (HS-P0003), `60842445` (DA-P0002), `60843145` (DA-P0009),
+>    `60843206` (DA-P0001). **Requiere OK explícito del dueño** (es un DELETE).
+> 2. **Republicar DA-P0001 y DA-P0009**: sus avisos quedaron a medio crear
+>    (`publicacion:null`, `precios:[]` → `ERR-0500 aviso_invalido`) y un PUT no
+>    recrea el posting. Hay que dar de baja esos 2 y volver a publicar (1 crédito
+>    SIMPLE cada uno) — **requiere OK explícito**.
+> 3. **Re-publicar los 13 avisos `UPDATE_PENDING`** con el payload nuevo
+>    (gratis: es un update de aviso existente, no consume créditos). Se puede
+>    hacer desde el panel (RELA → botón de republicar) property por property.
+> 4. **Permiso de administración de la integración** para
+>    `GET/PUT /v1/configuracion/callbacks` (hoy responde 500 "Access is denied").
+>    **NO BLOQUEANTE para captar leads**: el polling `/mensajes` funciona (en
+>    modo `preview`, sin importar leads ni disparar emails).
+> 5. **Callbacks**: `RELA_CALLBACK_SECRET` quedó seteado con un valor que no
+>    está guardado en ningún lado (se rotó 2 veces). Si se retoma el registro de
+>    callbacks hay que definir uno conocido y configurarlo en QuintoAndar.
+
+<details>
+<summary>Lista original (2026-11-19) — contexto histórico</summary>
 
 1. ~~**QuintoAndar destrabe el binding**~~ **✅ RESUELTO**: `GET /v1/inmobiliarias`
    → 200 `total:1`, `/disponibilidad` → 200 con 13 créditos (ver Estado
@@ -574,6 +605,8 @@ para las pruebas**: la sandbox volvió y es espejo de producción.
 6. **Apagar DRY-RUN** recién con los 27 listos confirmados y 1 aviso de prueba
    publicado a mano.
 
+</details>
+
 ### Panel: estado reconciliado y refresco automático (2026-11-24)
 
 - Las filas `BLOCKED` quedaron **reconciliadas sin borrar nada**: la cola pasó a
@@ -611,6 +644,131 @@ Texto completo (copiar y pegar): **[`RELA-EMAIL-QUINTOANDAR.md`](./RELA-EMAIL-QU
   `integracion@ar.quintoandar.com`.
 - Asunto (exacto, no cambiar): **SP-61526 Fwd: Solicitud de información para integración con Zonaprop**
 - Firma: **Facundo Herrera Orquera** (responsable de integración).
+
+---
+
+## Estado 2026-11-30 — RELA en PRODUCCIÓN: publicar y actualizar funciona (causa raíz del ERR-0500 resuelta)
+
+### Qué estaba roto (la causa raíz real)
+
+El alta moría con `ERR-0500 … clave error: aviso_invalido (entity: posting)` y
+el update con `ERR-0400`. **No era el payload**: era que **nuestro
+`codigoAviso` no estaba asociado al aviso real**.
+
+Los avisos de la cuenta_REL A no se crearon por nuestra API: entraron por el
+panel de RELA o por el **import XML de RELA**. Por eso:
+
+- 7 avisos tienen `codigoAviso` **numérico** (`2460006`, `2460008`, `2460042`,
+  `2460046`, `2460053`, `2460069`, `2460094`) y 12 lo tienen **null**;
+- nuestro código de propiedad vive en **`claveInterna`** (o en `claveReferencia`),
+  no en `codigoAviso`.
+
+Un `PUT /avisos/{nuestro_codigo}` en ese caso no actualizaba nada: RELA no
+encontraba ese código, intentaba crear uno nuevo y el alta del posting moría
+con "aviso inválido / elegí el tipo de transacción".
+
+### El flujo correcto: resolver → asociar → PUT
+
+1. **Resolver**: `GET /v1/inmobiliarias/{cod}/avisos/online/resumen` es la
+   fuente de verdad. Trae `claveInterna` (nuestro código), `codigoAviso` (el
+   código REAL) e `idAvisoNavplat`.
+   - si el `codigoAviso` remoto es numérico → se actualiza por ESE código y no
+     se toca la identidad del aviso (`origen='codigo_remoto'`);
+   - si el aviso no tiene código (`codigoAviso: null`) → se **asocia** con
+     `PUT /avisos/{nuestro_codigo}/asociar/{idAviso}` (endpoint oficial §9) y a
+     partir de ahí se escribe con nuestro código.
+2. **Asociar** (sólo si el aviso existe y todavía no tiene código).
+3. **PUT** contra el código **resuelto**, nunca a ciegas.
+
+Implementado en **dos copias que tienen que quedar en paridad**:
+`resolveAviso()` en `_shared/rela.ts` (lo usa `rela-sync`) y
+`resolveAvisoRemoto()` inline en `rela-proxy/index.ts`. El guard
+`tests/rela-preflight.spec.js` falla si divergen.
+
+### Contrato del payload (verificado contra producción)
+
+| Campo | Valor | Por qué |
+|---|---|---|
+| `localizacion.muestraMapa` | `'EXACTO'` | **`'NO_MOSTRAR'` NO EXISTE** en el catálogo `/v1/mapa/visibilidad` (los valores reales son `NO|EXACTO|APROXIMADO`). Con `NO_MOSTRAR` el aviso quedaba OFFLINE. |
+| `localizacion.codigoPostal` | `''` | RELA lo devuelve vacío en los avisos vivos. |
+| `publicador.emailAsesor` | `cfg.contactoEmail` | El alta que funcionó lo llevaba; sin él el aviso no se publica. |
+| `localizacion.latitud/longitud` | **no se mandan** | RELA las calcula desde `idUbicacion` (el centroide del barrio). Las nuestras difieren. |
+| `multimedia.imagenes[].titulo` | **no se manda** | Con `titulo`, el update devuelve OFFLINE. RELA guarda `titulo: ""`. |
+| `multimedia.planos` | **no se mandan** | Sólo genera `WARN-0207`. |
+| características secundarias | no se mandan | Sólo genera `WARN-0205`. |
+
+### Verificaciones reales (contra producción, con el token de `rela_tokens`)
+
+- **Alta**: `DA-P0011` → 200, `estado: ONLINE`, `idAviso: 60843295`,
+  `errors: []`, 16 fotos de Cloudinary, `publicacion.tipoDePublicacion: SIMPLE`.
+- **Update**: `DA-P0011` con el payload nuevo → 200, `ONLINE`, **mismo**
+  `idAviso` (no crea duplicado), `errors: []`. Un cambio real de precio se
+  aplicó y se revirtió (14000 → 14500 → 14000, verificado por GET).
+- **Alta de un aviso importado**: `DA-P0003` (idAviso 60592137) → tras asociar,
+  el GET por nuestro código pasó de 403 a 200 y el update quedó ONLINE.
+- **El update NO consume créditos**: sólo el alta (aviso inexistente) pide
+  crédito (`origen === 'nuevo'`).
+
+### Reconciliación (`rela-sync`)
+
+- El cron `rela-contacts-poll` (jobid 41, cada 10 min) llama a `rela-sync`.
+- `rela-sync` hace 3 cosas: (1) **reconcilia** los avisos de `rela_listings`
+  contra el resumen online; (2) **cobertura**: alinea (o crea) las filas de
+  los avisos que ya están online en RELA pero no tienen fila local — sin esto
+  el dueño ve "pendiente" y puede publicar un duplicado; (3) **polling** de
+  contactos.
+- **El resumen online se trae UNA vez por corrida** (`opts.online`). Antes cada
+  aviso repetía el GET del mismo payload (13 GET pesados) y las últimas
+  llamadas morían por rate-limit: la cobertura se abortaba entera.
+- **El online/offline sale del resumen, no de `aviso.estado`**: ese campo
+  devuelve `'PROCESADO'` tanto para un aviso online como para uno sin
+  publicación → con él el panel nunca ve `ONLINE`.
+- Un aviso que existe pero **no** está online se reporta `origen='asociado'`
+  (NO `'nuevo'`): si fuera `'nuevo'`, el panel publicaría un aviso paralelo
+  sobre el mismo código.
+- Un aviso online con el payload local desactualizado queda `UPDATE_PENDING`
+  (el reconcile y la cobertura **no** lo pisan a `PUBLISHED`).
+
+### Estado real (verificado el 30/11/2026)
+
+| Estado | Filas | Significado |
+|---|---|---|
+| `PUBLISHED` / `ONLINE` | 7 | online y con el payload sincronizado |
+| `UPDATE_PENDING` / `ONLINE` | 13 | online pero con el payload viejo → re-publicar (gratis) |
+| `PENDING` | 13 | en la cola, sin publicar |
+| `BLOCKED` | 13 | propiedades vendidas (fuera de cola, no son errores) |
+
+En RELA hay **20 avisos online**; `rela_listings` los refleja 1:1. Antes de
+este trabajo, 13 filas `PUBLISHED` guardaban ids del **sandbox**
+(60775723-60775733) y un `last_error` "RELA GET … → 500".
+
+### Sin emails (decisión del dueño)
+
+El polling de contactos pasó a `preview: true`
+(migración `20261130000002_rela_sync_preview_no_import.sql`): sigue leyendo y
+clasificando, pero **no importa leads** → no dispara el trigger
+`notify_new_lead` → **no llega ningún email**. Para reactivarlo, volver a
+correr esa migración con `"preview": false`.
+
+Además, `RELA_BASE_URL` **no estaba seteado** → `rela-sync` estaba muerto
+(el `last_sync_at` de `rela_config` quedó congelado el 27/11). Ahora está en
+`https://api-zp-open.navent.com`.
+
+### Migraciones de este lote
+
+- `20261130000001_rela_produccion_config.sql` → activa producción
+  (`environment='production'`, `base_url`, `dry_run=false`, contacto).
+- `20261130000002_rela_sync_preview_no_import.sql` → el polling no importa
+  leads (sin emails).
+
+### Deploy
+
+`rela-proxy` va con **`verify_jwt: true`** (autenticado, como el resto del
+panel) y `rela-sync` con **`verify_jwt: false`** (lo llama el cron con
+`x-sync-secret`). Ojo: la CLI **sin** `--no-verify-jwt` NO resetea el flag
+remoto — se verificó con `list_edge_functions` después de cada deploy
+(`rela-proxy` v76 `verify_jwt=true`, `rela-sync` v71 `verify_jwt=false`).
+
 
 ---
 

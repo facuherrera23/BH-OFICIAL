@@ -279,6 +279,76 @@ export function makeRelaClient(
   return new RelaClient(supabase, env, correlationId);
 }
 
+// ---------------- Resolución del aviso REAL ----------------
+// En producción los avisos de Bienenhaus pueden haber entrado por el panel o
+// por el import XML de RELA: entonces su `codigoAviso` es NUMÉRICO (2460006…)
+// o viene null, y nuestro código de propiedad vive en `claveInterna`.
+// Un PUT a `/avisos/{nuestro_codigo}` en ese caso NO actualiza nada: RELA no
+// encuentra ese código, intenta crear uno nuevo y el alta del posting falla
+// con ERR-0500 "aviso_invalido" (entity: posting).
+//
+// (Espejo de la copia inline en rela-proxy/index.ts — mantener en paralelo.)
+export type AvisoRemoto = {
+  codigo: string;          // código con el que hay que pegarle a RELA
+  idAviso: number | null;  // idAvisoNavplat (si lo conocemos)
+  online: boolean;         // ¿está en el resumen de avisos online?
+  origen: 'asociado' | 'codigo_remoto' | 'sin_asociar' | 'nuevo';
+};
+
+export async function listOnlineAvisos(
+  client: RelaClient,
+  codigoInmobiliaria: string,
+): Promise<Array<Record<string, unknown>>> {
+  const data = await client.request<unknown>('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/online/resumen`);
+  if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
+  const content = (data as { content?: unknown } | null)?.content;
+  return Array.isArray(content) ? content as Array<Record<string, unknown>> : [];
+}
+
+export async function resolveAviso(
+  client: RelaClient,
+  codigoInmobiliaria: string,
+  codigoPropiedad: string,
+  opts: { asociar: boolean; online?: Array<Record<string, unknown>> },
+): Promise<AvisoRemoto> {
+  /* El resumen de avisos ONLINE es la fuente de verdad: trae `claveInterna`
+     (= nuestro código de propiedad), `codigoAviso` (el código REAL con el que
+     hay que escribir en RELA) e `idAvisoNavplat`. Se consulta UNA vez por
+     corrida y se pasa en `opts.online`: antes cada aviso repetía el GET del
+     resumen (13 avisos = 13 GET pesados) y la última llamada moría por
+     rate-limit, abortando la cobertura de avisos. */
+  const online = opts.online ?? await listOnlineAvisos(client, codigoInmobiliaria);
+
+  // 1) ¿está online con nuestro código como claveInterna?
+  const hit = online.find((x) => String(x.claveInterna ?? '').trim() === codigoPropiedad);
+  if (hit) {
+    const codigoRemoto = hit.codigoAviso ? String(hit.codigoAviso) : null;
+    const idAviso = hit.idAvisoNavplat != null ? Number(hit.idAvisoNavplat) : null;
+    if (codigoRemoto && codigoRemoto !== codigoPropiedad) {
+      // Aviso importado con código propio de RELA: se actualiza por ESE
+      // código y no se toca su identidad.
+      return { codigo: codigoRemoto, idAviso, online: true, origen: 'codigo_remoto' };
+    }
+    if (idAviso && opts.asociar) {
+      await client.asociarAviso(codigoInmobiliaria, codigoPropiedad, idAviso);
+      return { codigo: codigoPropiedad, idAviso, online: true, origen: 'asociado' };
+    }
+    return { codigo: codigoPropiedad, idAviso, online: true, origen: 'sin_asociar' };
+  }
+
+  // 2) no está en el resumen: puede existir igual (publicación caída o dada
+  //    de baja). El GET directo lo confirma → NO es 'nuevo' (si lo fuera, el
+  //    panel publicaría un aviso paralelo sobre el mismo código).
+  try {
+    const av = await client.request<Record<string, unknown>>('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}`);
+    if (av && av.idAviso) {
+      return { codigo: codigoPropiedad, idAviso: Number(av.idAviso), online: false, origen: 'asociado' };
+    }
+  } catch { /* 403/404: no existe con nuestro código */ }
+
+  return { codigo: codigoPropiedad, idAviso: null, online: false, origen: 'nuevo' };
+}
+
 function enc(s: string): string { return encodeURIComponent(s); }
 function sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
 

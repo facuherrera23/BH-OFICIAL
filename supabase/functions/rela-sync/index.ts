@@ -13,7 +13,7 @@
 // ============================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { loadRelaEnv, RelaClient } from '../_shared/rela.ts';
+import { loadRelaEnv, RelaClient, listOnlineAvisos, resolveAviso } from '../_shared/rela.ts';
 import { BhProperty, hashPayload, mapPropertyToRela, validateForRela } from '../_shared/rela.mapper.ts';
 import { pullRelaContacts } from '../_shared/rela-leads.ts';
 
@@ -98,13 +98,46 @@ Deno.serve(async (req: Request) => {
 
   const results: Array<Record<string, unknown>> = [];
 
+  /* El resumen de avisos ONLINE se trae UNA vez por corrida y se comparte
+     entre el loop de avisos y la cobertura. Antes cada aviso repetía el GET
+     del mismo payload (13 GET pesados) y las últimas llamadas morían por
+     rate-limit: la cobertura se abortaba entera y los avisos online sin
+     fila local quedaban "pendientes" (riesgo de publicar un duplicado). */
+  let online: Array<Record<string, unknown>> = [];
+  let onlineError: string | null = null;
+  try {
+    online = await listOnlineAvisos(client, cfgRow.codigo_inmobiliaria);
+  } catch (err) {
+    onlineError = (err as Error).message;
+  }
+
   for (const l of listings) {
     const entry: Record<string, unknown> = { codigo_aviso: l.codigo_aviso };
     try {
-      // 1) Estado remoto
-      const aviso = (await client.getAviso(cfgRow.codigo_inmobiliaria, l.codigo_aviso)) as Record<string, unknown>;
-      const remoteStatus: string | null = (aviso?.estado as string) ?? null;
+      // 1) Estado remoto. El aviso puede estar con el código de RELA
+      //    (numérico) y no con el nuestro: se resuelve por claveInterna.
+      //    `online` sale del resumen de avisos online (fuente de verdad).
+      const remoto = await resolveAviso(client, cfgRow.codigo_inmobiliaria, String(l.codigo_aviso), { asociar: false, online });
+      entry.origen = remoto.origen;
+      entry.remote_codigo = remoto.codigo;
+
+      let aviso: Record<string, unknown> | null = null;
+      if (remoto.origen === 'asociado' || remoto.origen === 'codigo_remoto') {
+        aviso = (await client.getAviso(cfgRow.codigo_inmobiliaria, remoto.codigo)) as Record<string, unknown>;
+      } else if (remoto.origen === 'sin_asociar' && remoto.idAviso) {
+        // Sin codigoAviso propio: se consulta por idAvisoNavplat.
+        try {
+          aviso = (await client.getAviso(cfgRow.codigo_inmobiliaria, String(remoto.idAviso))) as Record<string, unknown>;
+        } catch { /* sin detalle: alcanza con el resumen */ }
+      }
+      /* OJO: el `estado` que devuelve el GET de RELA es 'PROCESADO' tanto para
+         un aviso online como para uno sin publicación (publicacion:null). La
+         fuente de verdad de "está online" es el resumen de avisos online. */
+      const remoteStatus: string | null = remoto.online
+        ? 'ONLINE'
+        : (remoto.origen === 'nuevo' ? null : 'OFFLINE');
       entry.remote_status = remoteStatus;
+      entry.remote_estado_api = (aviso?.estado as string) ?? null;
 
       // 2) Drift local → relist si cambió el payload
       const { data: prop } = await supabase
@@ -115,21 +148,10 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       let newStatus: string | null = null;
-      if (remoteStatus === 'OFFLINE') {
-        newStatus = 'UNPUBLISHED';
-      } else if (prop && remoteStatus === 'ONLINE') {
-        const errors = validateForRela(prop as BhProperty, {
-          codigoInmobiliaria: cfgRow.codigo_inmobiliaria,
-          plan: cfgRow.plan_default,
-          contactoNombre: cfgRow.contacto_nombre,
-          contactoEmail: cfgRow.contacto_email,
-          contactoTelefono: cfgRow.contacto_telefono,
-          catalogMapping: cfgRow.catalog_mapping,
-          tipoPropiedadMap: cfgRow.tipo_propiedad_map,
-          ubicacionMap: cfgRow.ubicacion_map,
-        });
-        if (errors.length === 0) {
-          const hash = hashPayload(mapPropertyToRela(prop as BhProperty, {
+      if (remoto.online) {
+        newStatus = 'PUBLISHED';
+        if (prop) {
+          const errors = validateForRela(prop as BhProperty, {
             codigoInmobiliaria: cfgRow.codigo_inmobiliaria,
             plan: cfgRow.plan_default,
             contactoNombre: cfgRow.contacto_nombre,
@@ -138,16 +160,44 @@ Deno.serve(async (req: Request) => {
             catalogMapping: cfgRow.catalog_mapping,
             tipoPropiedadMap: cfgRow.tipo_propiedad_map,
             ubicacionMap: cfgRow.ubicacion_map,
-          }));
-          entry.payload_changed = hash !== l.payload_hash;
-          if (hash !== l.payload_hash && l.status === 'PUBLISHED') newStatus = 'UPDATE_PENDING';
+          });
+          if (errors.length === 0) {
+            const hash = hashPayload(mapPropertyToRela(prop as BhProperty, {
+              codigoInmobiliaria: cfgRow.codigo_inmobiliaria,
+              plan: cfgRow.plan_default,
+              contactoNombre: cfgRow.contacto_nombre,
+              contactoEmail: cfgRow.contacto_email,
+              contactoTelefono: cfgRow.contacto_telefono,
+              catalogMapping: cfgRow.catalog_mapping,
+              tipoPropiedadMap: cfgRow.tipo_propiedad_map,
+              ubicacionMap: cfgRow.ubicacion_map,
+            }));
+            entry.payload_changed = hash !== l.payload_hash;
+            if (hash !== l.payload_hash && l.status === 'PUBLISHED') newStatus = 'UPDATE_PENDING';
+          }
         }
+      } else if (remoto.origen !== 'nuevo') {
+        // El aviso existe pero NO está online (publicación caída o dada de baja).
+        newStatus = 'UNPUBLISHED';
+      } else {
+        // No existe en RELA: vuelve a la cola de publicación.
+        newStatus = 'PENDING';
       }
 
       await supabase.from('rela_listings').update({
+        codigo_aviso: remoto.codigo,
+        id_aviso_navplat: remoto.idAviso ?? (aviso?.idAviso as number) ?? null,
         remote_status: remoteStatus,
         remote_snapshot: aviso,
         last_sync_at: new Date().toISOString(),
+        // Si el aviso está ONLINE y no hubo error, se borra el `last_error`
+        // viejo: si no, el panel muestra "ERR-0500..." en avisos que están
+        // publicados (el error venía del GET por nuestro código, que RELA
+        // responde 500 cuando el aviso real tiene otro código).
+        // OJO: se limpia con `remoto.online` y NO con `newStatus ===
+        // 'PUBLISHED'`: un aviso online con el payload desactualizado queda
+        // UPDATE_PENDING y su error viejo también hay que borrarlo.
+        ...(remoto.online ? { last_error: null } : {}),
         ...(newStatus ? { status: newStatus } : {}),
       }).eq('id', l.id);
     } catch (err) {
@@ -155,6 +205,59 @@ Deno.serve(async (req: Request) => {
       await supabase.from('rela_listings').update({ last_error: (err as Error).message }).eq('id', l.id);
     }
     results.push(entry);
+  }
+
+  /* COBERTURA: los avisos que YA están online en RELA pero no tienen fila en
+     `rela_listings` (entrados por el panel o el import XML de RELA). Sin la
+     fila, el panel los muestra como "pendientes" y el dueño puede publicar un
+     duplicado. Se crean las filas faltantes y se alinean las que existen. */
+  const cobertura: Array<Record<string, unknown>> = [];
+  try {
+    const onlineAvisos = online;
+    const claves = Array.from(new Set(onlineAvisos.map((x) => String(x.claveInterna ?? '').trim()).filter(Boolean)));
+    if (claves.length) {
+      const { data: props } = await supabase
+        .from('properties')
+        .select('id, property_code')
+        .in('property_code', claves)
+        .is('deleted_at', null);
+      for (const p of props ?? []) {
+        const hit = onlineAvisos.find((x) => String(x.claveInterna ?? '').trim() === p.property_code);
+        if (!hit) continue;
+        const codigo = hit.codigoAviso ? String(hit.codigoAviso) : String(p.property_code);
+        const idAviso = hit.idAvisoNavplat != null ? Number(hit.idAvisoNavplat) : null;
+        const { data: existing } = await supabase.from('rela_listings').select('id, codigo_aviso, status').eq('property_id', p.id).maybeSingle();
+        if (existing) {
+          /* La cobertura NO pisa un UPDATE_PENDING: el aviso está online pero
+             el payload local cambió (hay que re-publicar con el mapper
+             nuevo). Pasarlo a PUBLISHED escondería ese trabajo pendiente. */
+          const statusFinal = existing.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED';
+          if (existing.codigo_aviso !== codigo || existing.status !== statusFinal) {
+            await supabase.from('rela_listings').update({
+              codigo_aviso: codigo, id_aviso_navplat: idAviso,
+              remote_status: 'ONLINE', status: statusFinal, last_sync_at: new Date().toISOString(),
+              ...(existing.status !== 'UPDATE_PENDING' ? { last_error: null } : {}),
+            }).eq('property_id', p.id);
+            cobertura.push({ property_code: p.property_code, codigo_aviso: codigo, status: statusFinal, accion: 'alineada' });
+          }
+          continue;
+        }
+        // Fila nueva: se trae el aviso completo para el snapshot.
+        let aviso: Record<string, unknown> | null = null;
+        try {
+          aviso = (await client.getAviso(cfgRow.codigo_inmobiliaria, codigo)) as Record<string, unknown>;
+        } catch { /* sin codigoAviso no hay detalle por código */ }
+        const { data: ins } = await supabase.from('rela_listings').insert({
+          property_id: p.id, codigo_aviso: codigo, status: 'PUBLISHED', remote_status: 'ONLINE',
+          id_aviso_navplat: idAviso, plan: cfgRow.plan_default,
+          published_at: new Date().toISOString(), last_sync_at: new Date().toISOString(),
+          remote_snapshot: aviso ?? hit,
+        }).select('id').maybeSingle();
+        cobertura.push({ property_code: p.property_code, codigo_aviso: codigo, id_aviso_navplat: idAviso, accion: ins ? 'creada' : 'error' });
+      }
+    }
+  } catch (err) {
+    cobertura.push({ error: (err as Error).message });
   }
 
   await supabase.from('rela_config').update({
@@ -169,6 +272,9 @@ Deno.serve(async (req: Request) => {
       : { contacts }),
     processed: results.length,
     results,
+    cobertura,
+    online_avisos: online.length,
+    ...(onlineError ? { online_error: onlineError } : {}),
     ...(cfgRow.dry_run ? { skipped: 'DRY_RUN: avisos no reconciliados (contactos sí importados)' } : {}),
   });
 });

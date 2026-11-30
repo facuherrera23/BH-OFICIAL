@@ -228,6 +228,7 @@ function mapPropertyToRela(p: BhProperty, cfg: RelaCfg) {
       nombreDeContacto: cfg.contactoNombre || undefined,
       emailDeContacto: cfg.contactoEmail || undefined,
       telefonoDeContacto: cfg.contactoTelefono || undefined,
+      emailAsesor: cfg.contactoEmail || undefined,
     },
     publicacion: { tipoDePublicacion: cfg.plan as string },
     titulo: (p.title as string).slice(0, 80),
@@ -235,7 +236,7 @@ function mapPropertyToRela(p: BhProperty, cfg: RelaCfg) {
     tipoDePropiedad: (typeEntry.idSubTipo || typeEntry.idSubtipo)
       ? { idTipo: typeEntry.idTipo, idSubTipo: (typeEntry.idSubTipo ?? typeEntry.idSubtipo) as string }
       : { idTipo: typeEntry.idTipo },
-    localizacion: { idUbicacion: ubId, direccion: p.address || undefined, muestraMapa: 'NO_MOSTRAR' },
+    localizacion: { idUbicacion: ubId, direccion: p.address || undefined, codigoPostal: '', muestraMapa: 'EXACTO' },
     precios: [{ operacion: p.status === 'alquiler' ? 'ALQUILER' : 'VENTA', monto: String(p.price_usd), moneda: p.price_currency as string }],
     caracteristicas,
     multimedia: imagenes.length ? { imagenes } : {},
@@ -254,6 +255,76 @@ function hashPayload(payload: unknown): string {
   let h1 = 5381; let h2 = 52711;
   for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = (h1 * 33) ^ c; h2 = (h2 * 31) ^ c; }
   return ((h1 >>> 0).toString(16) + (h2 >>> 0).toString(16)).padStart(16, '0');
+}
+
+// ---------------- Resolución del aviso REAL en RELA ----------------
+// En producción los avisos de Bienenhaus pueden haber entrado por el panel o
+// por el import XML de RELA: entonces su `codigoAviso` es NUMÉRICO (2460006…)
+// o viene null, y nuestro código de propiedad vive en `claveInterna`.
+// Un PUT a `/avisos/{nuestro_codigo}` en ese caso NO actualiza nada: RELA no
+// encuentra ese código, intenta crear uno nuevo y el alta del posting falla
+// con ERR-0500 "aviso_invalido" (entity: posting). Por eso el alta daba error
+// y el update clavaba ERR-0400.
+//
+// Antes de escribir resolvemos contra qué aviso real hablamos:
+//   1) GET /avisos/{nuestro_codigo}            → ya está asociado a nuestro CRM
+//   2) /avisos/online/resumen por claveInterna → existe con OTRO código:
+//        · codigoAviso propio  → se usa ese código (no se toca nada del aviso)
+//        · codigoAviso null    → se ASOCIA (endpoint oficial §9 "Asociar
+//          inmobiliarias") y pasa a llevar nuestro código
+//   3) no aparece            → es un alta nueva.
+type AvisoRemoto = {
+  codigo: string;          // código con el que hay que pegarle a RELA
+  idAviso: number | null;  // idAvisoNavplat (si lo conocemos)
+  estado: string | null;   // 'ONLINE' | 'OFFLINE' | null
+  origen: 'asociado' | 'codigo_remoto' | 'sin_asociar' | 'nuevo';
+};
+
+async function listOnlineAvisos(client: RelaClient, codigoInmobiliaria: string): Promise<Array<Record<string, unknown>>> {
+  const data = await client.request('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/online/resumen`);
+  if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
+  const content = (data as { content?: unknown } | null)?.content;
+  return Array.isArray(content) ? content as Array<Record<string, unknown>> : [];
+}
+
+async function resolveAvisoRemoto(
+  client: RelaClient,
+  codigoInmobiliaria: string,
+  codigoPropiedad: string,
+  opts: { asociar: boolean; online?: Array<Record<string, unknown>> },
+): Promise<AvisoRemoto> {
+  /* Espejo de `_shared/rela.ts` → resolveAviso (guard de drift en
+     tests/rela-preflight.spec.js). El resumen de avisos ONLINE es la fuente
+     de verdad y se trae UNA vez por corrida (`opts.online`). */
+  const online = opts.online ?? await listOnlineAvisos(client, codigoInmobiliaria);
+
+  // 1) ¿está online con nuestro código como claveInterna?
+  const hit = online.find((x) => String(x.claveInterna ?? '').trim() === codigoPropiedad);
+  if (hit) {
+    const codigoRemoto = hit.codigoAviso ? String(hit.codigoAviso) : null;
+    const idAviso = hit.idAvisoNavplat != null ? Number(hit.idAvisoNavplat) : null;
+    if (codigoRemoto && codigoRemoto !== codigoPropiedad) {
+      // Aviso importado con código propio de RELA: se actualiza por ESE
+      // código y no se toca su identidad.
+      return { codigo: codigoRemoto, idAviso, estado: 'ONLINE', origen: 'codigo_remoto' };
+    }
+    if (idAviso && opts.asociar) {
+      await client.request('PUT', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}/asociar/${enc(String(idAviso))}`);
+      return { codigo: codigoPropiedad, idAviso, estado: 'ONLINE', origen: 'asociado' };
+    }
+    return { codigo: codigoPropiedad, idAviso, estado: 'ONLINE', origen: 'sin_asociar' };
+  }
+
+  // 2) no está en el resumen: puede existir igual (publicación caída o dada
+  //    de baja) → NO es 'nuevo'.
+  try {
+    const av = await client.request('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}`) as Record<string, unknown>;
+    if (av && av.idAviso) {
+      return { codigo: codigoPropiedad, idAviso: Number(av.idAviso), estado: 'OFFLINE', origen: 'asociado' };
+    }
+  } catch { /* 403/404: no existe con nuestro código */ }
+
+  return { codigo: codigoPropiedad, idAviso: null, estado: null, origen: 'nuevo' };
 }
 
 // ---------------- Config / data loaders ----------------
@@ -497,7 +568,15 @@ async function handleRequest(req: Request): Promise<Response> {
 
       const client = makeClient(supabase, cfgRow);
 
-      if (!existing || existing.status === 'PENDING' || action === 'publish') {
+      // Resolver contra qué aviso REAL de RELA escribimos (ver
+      // resolveAvisoRemoto). Si el aviso existe con otro código (importado
+      // por RELA) o todavía no está asociado a nuestro CRM, el PUT tiene que
+      // ir contra ese aviso: mandar nuestro código a ciegas creaba un aviso
+      // paralelo y el posting moría con ERR-0500.
+      const remoto = await resolveAvisoRemoto(client, cfgRow.codigo_inmobiliaria, payload.codigoAviso, { asociar: true });
+
+      // Sólo hace falta crédito cuando el aviso NO existe todavía.
+      if (remoto.origen === 'nuevo' || !existing || existing.status === 'PENDING') {
         const disp = (await client.request('GET', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/disponibilidad`)) as { disponibles?: Array<{ planDePublicacion: string; cantidadDisponible: number }> } | null;
         const plan = (disp?.disponibles || []).find((d) => d.planDePublicacion === cfg.plan);
         if (plan && Number(plan.cantidadDisponible) <= 0) {
@@ -506,18 +585,23 @@ async function handleRequest(req: Request): Promise<Response> {
       }
 
       await supabase.from('rela_listings').upsert({
-        property_id: propertyId, codigo_aviso: payload.codigoAviso,
+        property_id: propertyId, codigo_aviso: remoto.codigo,
         status: action === 'publish' ? 'SYNCING' : 'UPDATING',
         plan: cfg.plan, payload_hash: payloadHash, last_sync_at: new Date().toISOString(),
       }, { onConflict: 'property_id' });
 
       try {
-        const resp = (await client.request('PUT', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(payload.codigoAviso)}`, payload)) as Record<string, unknown> | Array<Record<string, unknown>>;
+        // Si el aviso tiene un código propio de RELA, ese código manda: el
+        // `codigoAviso` del body tiene que coincidir con el de la URL.
+        const remotePayload = remoto.origen === 'codigo_remoto'
+          ? { ...payload, codigoAviso: remoto.codigo }
+          : payload;
+        const resp = (await client.request('PUT', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(remoto.codigo)}`, remotePayload)) as Record<string, unknown> | Array<Record<string, unknown>>;
         const arr = (Array.isArray(resp) ? resp[0] : resp) as Record<string, unknown> | undefined;
         const relaErrors = (arr?.errors as unknown[]) || [];
         const warnings = (arr?.warnings as unknown[]) || [];
         const remoteStatus = (arr?.estado as string) || null;
-        const idAviso = (arr?.idAviso as number) ?? null;
+        const idAviso = (arr?.idAviso as number) ?? remoto.idAviso;
         const failed = relaErrors.length > 0 || arr?.error === true;
         const published = !failed && remoteStatus === 'ONLINE';
 
@@ -531,11 +615,11 @@ async function handleRequest(req: Request): Promise<Response> {
         await supabase.from('rela_listings').update(update).eq('property_id', propertyId);
 
         await audit(supabase, action === 'publish' ? 'rela_publish' : 'rela_update', {
-          property_id: propertyId, codigo_aviso: payload.codigoAviso,
+          property_id: propertyId, codigo_aviso: remoto.codigo, aviso_origen: remoto.origen,
           outcome: failed ? 'error' : remoteStatus, warnings: warnings.length, correlationId,
         }, failed ? 'error' : 'success');
 
-        return json({ ok: !failed, codigo_aviso: payload.codigoAviso, remote_status: remoteStatus, id_aviso: idAviso, errors: relaErrors, warnings }, failed ? 422 : 200);
+        return json({ ok: !failed, codigo_aviso: remoto.codigo, codigo_propiedad: payload.codigoAviso, aviso_origen: remoto.origen, remote_status: remoteStatus, id_aviso: idAviso, errors: relaErrors, warnings }, failed ? 422 : 200);
       } catch (err) {
         const message = err instanceof RelaError ? err.message : (err as Error).message;
         await supabase.from('rela_listings').update({ status: 'ERROR', last_error: message, last_sync_at: new Date().toISOString() }).eq('property_id', propertyId);
@@ -556,7 +640,10 @@ async function handleRequest(req: Request): Promise<Response> {
 
       const client = makeClient(supabase, cfgRow);
       try {
-        const resp = (await client.request('DELETE', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(listing.codigo_aviso)}`)) as Record<string, unknown>[] | Record<string, unknown>;
+        // El aviso puede estar con el código de RELA (numérico) y no con el
+        // nuestro: se resuelve por claveInterna antes de dar de baja.
+        const remoto = await resolveAvisoRemoto(client, cfgRow.codigo_inmobiliaria, String(listing.codigo_aviso), { asociar: true });
+        const resp = (await client.request('DELETE', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(remoto.codigo)}`)) as Record<string, unknown>[] | Record<string, unknown>;
         const arr = (Array.isArray(resp) ? resp[0] : resp) as Record<string, unknown> | undefined;
         const relaErrors = (arr?.errors as unknown[]) || [];
         const failed = relaErrors.length > 0 || arr?.error === true;
@@ -570,8 +657,8 @@ async function handleRequest(req: Request): Promise<Response> {
           last_sync_at: new Date().toISOString(),
         }).eq('property_id', propertyId);
 
-        await audit(supabase, 'rela_unpublish', { property_id: propertyId, codigo_aviso: listing.codigo_aviso, outcome: failed ? 'error' : remoteStatus, correlationId }, failed ? 'error' : 'success');
-        return json({ ok: !failed, remote_status: remoteStatus, errors: relaErrors }, failed ? 422 : 200);
+        await audit(supabase, 'rela_unpublish', { property_id: propertyId, codigo_aviso: remoto.codigo, outcome: failed ? 'error' : remoteStatus, correlationId }, failed ? 'error' : 'success');
+        return json({ ok: !failed, codigo_aviso: remoto.codigo, remote_status: remoteStatus, errors: relaErrors }, failed ? 422 : 200);
       } catch (err) {
         const message = err instanceof RelaError ? err.message : (err as Error).message;
         await supabase.from('rela_listings').update({ status: 'ERROR', last_error: message }).eq('property_id', propertyId);
@@ -584,23 +671,56 @@ async function handleRequest(req: Request): Promise<Response> {
       if (!WRITE_ROLES.includes(profile.role)) return json({ error: 'Sin permiso' }, 403);
       const client = makeClient(supabase, cfgRow);
       const { data: listings } = await supabase.from('rela_listings').select('id, property_id, codigo_aviso, status').in('status', ['PUBLISHED', 'UPDATE_PENDING', 'ERROR', 'SYNCING']);
+      /* El resumen de avisos online se trae UNA vez para toda la corrida:
+         antes cada aviso repetía el GET (mismo payload) y RELA terminaba
+         rechazando las últimas llamadas por rate-limit. */
+      let online: Array<Record<string, unknown>> = [];
+      let onlineError: string | null = null;
+      try {
+        online = await listOnlineAvisos(client, cfgRow.codigo_inmobiliaria);
+      } catch (err) {
+        onlineError = (err as Error).message;
+      }
       const jobs = (listings || []).map(async (l) => {
         try {
-          const aviso = (await client.request('GET', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(l.codigo_aviso)}`)) as Record<string, unknown>;
+          // reconcile NO toca RELA: resuelve por claveInterna sin asociar.
+          const remoto = await resolveAvisoRemoto(client, cfgRow.codigo_inmobiliaria, String(l.codigo_aviso), { asociar: false, online });
+          if (remoto.origen === 'nuevo' || remoto.origen === 'sin_asociar') {
+            await supabase.from('rela_listings').update({
+              remote_status: remoto.estado, id_aviso_navplat: remoto.idAviso,
+              last_sync_at: new Date().toISOString(),
+              last_error: remoto.origen === 'nuevo' ? 'El aviso no existe en RELA (código ' + l.codigo_aviso + ')' : null,
+              status: remoto.origen === 'nuevo' ? 'PENDING' : l.status,
+            }).eq('id', l.id);
+            return { codigo_aviso: l.codigo_aviso, origen: remoto.origen, remote_status: remoto.estado } as Json;
+          }
+          const aviso = (await client.request('GET', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(remoto.codigo)}`)) as Record<string, unknown>;
+          /* OJO: `aviso.estado` devuelve 'PROCESADO' (el estado del aviso en
+             el backend), NO 'ONLINE'/'OFFLINE'. El online/offline real sale
+             del resumen (`remoto.estado`). */
           await supabase.from('rela_listings').update({
-            remote_status: (aviso?.estado as string) ?? null,
+            codigo_aviso: remoto.codigo,
+            remote_status: remoto.estado,
+            id_aviso_navplat: remoto.idAviso ?? (aviso?.idAviso as number) ?? null,
             remote_snapshot: aviso,
             last_sync_at: new Date().toISOString(),
-            status: aviso?.estado === 'ONLINE' ? 'PUBLISHED' : aviso?.estado === 'OFFLINE' ? 'UNPUBLISHED' : l.status,
+            // Aviso ONLINE y sin error → se borra el `last_error` viejo (el
+            // panel mostraba "ERR-0500..." en avisos que están publicados).
+            ...(remoto.estado === 'ONLINE' ? { last_error: null } : {}),
+            // Un UPDATE_PENDING no se pisa a PUBLISHED: el aviso está online
+            // pero el payload local cambió (falta re-publicar).
+            status: remoto.estado === 'ONLINE'
+              ? (l.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED')
+              : remoto.estado === 'OFFLINE' ? 'UNPUBLISHED' : l.status,
           }).eq('id', l.id);
-          return { codigo_aviso: l.codigo_aviso, remote_status: aviso?.estado } as Json;
+          return { codigo_aviso: remoto.codigo, origen: remoto.origen, remote_status: remoto.estado } as Json;
         } catch (err) {
           return { codigo_aviso: l.codigo_aviso, error: (err as Error).message } as Json;
         }
       });
       const results: Json[] = await Promise.all(jobs);
       await supabase.from('rela_config').update({ last_sync_at: new Date().toISOString() }).eq('id', true);
-      return json({ ok: true, reconciled: results });
+      return json({ ok: true, reconciled: results, online_avisos: online.length, ...(onlineError ? { online_error: onlineError } : {}) });
     }
 
     if (action === 'stock') {

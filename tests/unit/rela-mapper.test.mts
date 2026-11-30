@@ -185,6 +185,37 @@ test('mapPropertyToRela: urls no-http de fotos se descartan', () => {
   assert.equal(payload.multimedia.imagenes[0].urlImagenOriginal, 'https://ok/img.jpg');
 });
 
+// ---------------------------------------------------------------------------
+// Contrato con RELA PRODUCCIÓN (verificado el 30/11/2026 contra la API real).
+// Antes de esto, TODA alta en producción moría con ERR-0500
+// "aviso_invalido / entity: posting" (mensaje: "Elige el tipo de transaccion")
+// porque el mapper mandaba `muestraMapa: 'NO_MOSTRAR'`, que NO existe en el
+// catálogo /v1/mapa/visibilidad (los valores reales son NO | EXACTO |
+// APROXIMADO). El alta que sí funcionó usó EXACTO + codigoPostal + emailAsesor.
+// ---------------------------------------------------------------------------
+test('mapPropertyToRela: muestraMapa EXACTO (valor válido del catálogo RELA)', () => {
+  const payload = mapPropertyToRela(baseProperty, validConfig);
+  assert.equal(payload.localizacion.muestraMapa, 'EXACTO');
+});
+
+test('mapPropertyToRela: manda codigoPostal vacío (lo guarda RELA en AR)', () => {
+  const payload = mapPropertyToRela(baseProperty, validConfig);
+  assert.equal(payload.localizacion.codigoPostal, '');
+});
+
+test('mapPropertyToRela: publicador.emailAsesor = email de contacto configurado', () => {
+  const payload = mapPropertyToRela(baseProperty, validConfig);
+  assert.equal(payload.publicador.emailAsesor, 'agente@bienenhaus.com.ar');
+  assert.equal(payload.publicador.emailDeContacto, 'agente@bienenhaus.com.ar');
+});
+
+test('mapPropertyToRela: NO manda latitud/longitud (RELA las calcula del idUbicacion)', () => {
+  const payload = mapPropertyToRela(baseProperty, validConfig) as unknown as Record<string, unknown>;
+  const loc = payload.localizacion as Record<string, unknown>;
+  assert.equal('latitud' in loc, false);
+  assert.equal('longitud' in loc, false);
+});
+
 test('makeCodigoAviso: usa property_code, limita a 60, sin espacios', () => {
   assert.equal(makeCodigoAviso(baseProperty), 'BH-1042');
   assert.equal(makeCodigoAviso({ ...baseProperty, property_code: 'CODIGO CON ESPACIOS' }), 'CODIGO-CON-ESPACIOS');
