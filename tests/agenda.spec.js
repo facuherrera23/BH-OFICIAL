@@ -99,4 +99,21 @@ test.describe('Agenda/Visitas — la visita nace agendada (1/12)', () => {
     expect(mig).not.toMatch(/DELETE\s+FROM/i);
     expect(mig).not.toMatch(/DROP\s+TABLE/i);
   });
+
+  test('el agente que recibe un lead traspasado ve y gestiona sus visitas (RLS)', () => {
+    // El traspaso mueve lead + tareas pero NO las visitas: sin esta rama en la
+    // policy, el agente nuevo no veía las visitas del lead → el candado de
+    // encuestas lo bloqueaba con "sin visita completada" aunque existiera.
+    const mig = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '20261201000005_visits_rls_agente_del_lead.sql'), 'utf8');
+    expect(mig).toContain('DROP POLICY IF EXISTS visits_select');
+    expect(mig).toContain('DROP POLICY IF EXISTS visits_update');
+    // La rama nueva va en USING y WITH CHECK: SELECT USING + UPDATE USING +
+    // UPDATE WITH CHECK = 3.
+    expect((mig.match(/l\.assigned_to = \(SELECT a2\.id/g) || []).length).toBe(3);
+    // DELETE sigue super_admin-only (no se toca).
+    expect(mig).not.toContain('visits_delete');
+    expect(mig).not.toContain('visits_insert');
+    // auth.uid() envuelto en (SELECT ...) (lint auth_rls_initplan).
+    expect(mig).not.toMatch(/(?<!\()SELECT auth\.uid\(\)/);
+  });
 });
