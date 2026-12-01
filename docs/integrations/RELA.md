@@ -644,10 +644,14 @@ para las pruebas**: la sandbox volvió y es espejo de producción.
 ### Email listo para enviar a QuintoAndar
 
 Texto completo (copiar y pegar): **[`RELA-EMAIL-QUINTOANDAR.md`](./RELA-EMAIL-QUINTOANDAR.md)**
+→ **sección 1** = el email actual (pedido de **3 créditos SIMPLE**, con el
+contexto real de producción: 30 avisos online, integración funcionando).
+La sección 2 del archivo es el histórico del 9/11 (sandbox caída), sólo de
+contexto del hilo.
 
 - Responder en el hilo **SP-61526**: `jira@navent.atlassian.net`, copia
   `integracion@ar.quintoandar.com`.
-- Asunto (exacto, no cambiar): **SP-61526 Fwd: Solicitud de información para integración con Zonaprop**
+- Asunto (exacto, no cambiar): **SP-61526 Fwd: Solicitud de créditos SIMPLE para publicación de avisos**
 - Firma: **Facundo Herrera Orquera** (responsable de integración).
 
 ---
