@@ -2770,6 +2770,9 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
           var visitoEsta = (visits || []).some(function (v) { return v.property_id === p.property_id && v.status === 'completada'; });
           if (visitoEsta || sv) {
             svBtn += '<button type="button" class="btn-action" data-survey-action="send" data-prop-id="' + esc(p.property_id) + '" data-prop-title="' + esc(p.property_title || '') + '" title="' + (svResend ? 'Reenviar encuesta por WhatsApp' : 'Enviar encuesta de visita por WhatsApp') + '" style="color:#25d366; border-color:rgba(37,211,102,0.35);"><i class="fab fa-whatsapp"></i>' + (svResend ? ' Reenviar' : ' Encuesta') + '</button>';
+          } else {
+            /* En vez de desaparecer sin explicación: chip tenue con el motivo. */
+            svBtn += '<span title="Sin visita completada de esta propiedad para este lead: cerrá la visita (Fui) y recién ahí se puede enviar la encuesta." style="font-size:10px;color:var(--text-dim);display:inline-flex;align-items:center;gap:4px;opacity:.65;white-space:nowrap;"><i class="fas fa-clipboard-list" style="opacity:.6;"></i> Sin visita</span>';
           }
         }
         if (sv) {

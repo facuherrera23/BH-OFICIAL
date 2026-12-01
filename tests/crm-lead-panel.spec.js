@@ -195,6 +195,8 @@ test.describe('CRM — la encuesta requiere visita completada', () => {
     expect(bloque).toContain("v.status === 'completada'");
     // Reenviar sigue disponible si ya existía una encuesta activa (sv).
     expect(bloque).toContain('visitoEsta || sv');
+    // Y sin visita no desaparece sin explicación: chip tenue "Sin visita".
+    expect(crmSrc.slice(i, i + 800)).toContain('Sin visita');
   });
 
   test('el picker de Contacto no ofrece propiedades sin visita completada', () => {
