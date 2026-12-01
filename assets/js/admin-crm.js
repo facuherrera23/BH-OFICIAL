@@ -1713,7 +1713,7 @@ function contactSectionHtml(lead, firstProp, props) {
   return '<div class="crm-side-section"><h4 class="crm-side-section-title">Contacto</h4>' + row + '</div>';
 }
 
-function bindContactActions(panel, lead, firstProp, props) {
+function bindContactActions(panel, lead, firstProp, props, visits) {
   bindSiguientesAcciones(panel, lead);
   var handoffBtn = panel.querySelector('#crmHandoffBtn');
   if (handoffBtn && !handoffBtn.dataset.handoffBound) {
@@ -1812,10 +1812,20 @@ function bindContactActions(panel, lead, firstProp, props) {
   if (surveyBtn) {
     surveyBtn.addEventListener('click', function () {
       if (!props || !props.length) return;
-      if (props.length === 1) {
-        sendSurveyForProperty(lead, props[0].property_id, props[0].property_title, panel);
+      /* 1/12 (pedido del dueño): sólo se puede encuestar propiedades con
+         visita COMPLETADA — misma regla que aplica el funnel en
+         sendSurveyForProperty. El picker ya no ofrece las no visitadas. */
+      var visitadas = (props || []).filter(function (p) {
+        return (visits || []).some(function (v) { return v.property_id === p.property_id && v.status === 'completada'; });
+      });
+      if (!visitadas.length) {
+        toast('Ninguna propiedad vinculada tiene visita completada: cerrá una visita ("Fui") antes de encuestar.', 'error');
+        return;
+      }
+      if (visitadas.length === 1) {
+        sendSurveyForProperty(lead, visitadas[0].property_id, visitadas[0].property_title, panel);
       } else {
-        showSurveyPropertyPicker(lead, props, panel);
+        showSurveyPropertyPicker(lead, visitadas, panel);
       }
     });
   }
@@ -2051,6 +2061,21 @@ async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly) 
     try { popup = window.open('about:blank', '_blank'); } catch (_) { popup = null; }
   }
   try {
+    /* 1/12 (pedido del dueño): la encuesta sólo tiene sentido si el cliente YA
+       visitó la propiedad. Sin visita COMPLETADA (enum visit_status) de esta
+       propiedad para este lead, no se crea ni se envía nada. Si la consulta
+       falla (null) no bloqueamos por UX: el trigger de la DB aplica la misma
+       regla igual (migración 20261201000003). */
+    var visio = null;
+    try {
+      var vchk = await db().from('visits').select('id').eq('lead_id', lead.id).eq('property_id', propId).eq('status', 'completada').is('deleted_at', null).limit(1);
+      visio = vchk.error ? null : !!(vchk.data && vchk.data.length);
+    } catch (_) { visio = null; }
+    if (visio === false) {
+      if (popup) { try { popup.close(); } catch (_) {} }
+      toast('Esta propiedad no tiene visita completada para este lead: cerrá la visita ("Fui") antes de enviar la encuesta.', 'error');
+      return;
+    }
     var s = await ensureSurveyToken(lead.id, propId);
     if (s.finalized) {
       if (popup) { try { popup.close(); } catch (_) {} }
@@ -2738,7 +2763,14 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
         var svBtn = '';
         if (svState !== 'done') {
           var svResend = svState === 'sent' || svState === 'partial';
-          svBtn += '<button type="button" class="btn-action" data-survey-action="send" data-prop-id="' + esc(p.property_id) + '" data-prop-title="' + esc(p.property_title || '') + '" title="' + (svResend ? 'Reenviar encuesta por WhatsApp' : 'Enviar encuesta de visita por WhatsApp') + '" style="color:#25d366; border-color:rgba(37,211,102,0.35);"><i class="fab fa-whatsapp"></i>' + (svResend ? ' Reenviar' : ' Encuesta') + '</button>';
+          /* 1/12 (pedido del dueño): sin visita COMPLETADA de esta propiedad no
+             se ofrece "Encuesta" (sólo se ve "Reenviar" si ya existía una
+             encuesta activa). La regla dura igual la aplica el funnel
+             (sendSurveyForProperty) y el trigger de la DB. */
+          var visitoEsta = (visits || []).some(function (v) { return v.property_id === p.property_id && v.status === 'completada'; });
+          if (visitoEsta || sv) {
+            svBtn += '<button type="button" class="btn-action" data-survey-action="send" data-prop-id="' + esc(p.property_id) + '" data-prop-title="' + esc(p.property_title || '') + '" title="' + (svResend ? 'Reenviar encuesta por WhatsApp' : 'Enviar encuesta de visita por WhatsApp') + '" style="color:#25d366; border-color:rgba(37,211,102,0.35);"><i class="fab fa-whatsapp"></i>' + (svResend ? ' Reenviar' : ' Encuesta') + '</button>';
+          }
         }
         if (sv) {
           svBtn += '<button type="button" class="btn-action" data-survey-action="reset" data-prop-id="' + esc(p.property_id) + '" title="Archivar esta encuesta y generar una nueva (segunda visita)" style="color:#FFB800; border-color:rgba(255,184,0,0.35);"><i class="fas fa-rotate-left"></i></button>';
@@ -2797,7 +2829,7 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
       }
     });
   });
-  bindContactActions(panel, lead, (props && props[0]) || null, props);
+  bindContactActions(panel, lead, (props && props[0]) || null, props, visits);
   bindSurveyActions(panel, lead, surveys);
   bindLeadTaskForm(panel, lead);
   bindAgendaActions(panel, lead.id);

@@ -166,3 +166,53 @@ test.describe('CRM — el panel del lead abre (guard de ReferenceError)', () => 
     expect(Number(m[1]), 'el overlay del traspaso tiene que quedar por encima de --z-modal (100000)').toBeGreaterThan(100000);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Encuestas de visita: requieren visita COMPLETADA (1/12, pedido del dueño:
+// "¿cómo vas a responder una encuesta de algo que no viste?"). Tres capas:
+// funnel (sendSurveyForProperty) → UI (botones) → DB (trigger). El label del
+// enum visit_status es 'completada' (verificado con enum_range; NO inventar).
+// ---------------------------------------------------------------------------
+test.describe('CRM — la encuesta requiere visita completada', () => {
+  test('el funnel valida la visita completada ANTES de crear el token', () => {
+    const iFn = crmSrc.indexOf('async function sendSurveyForProperty(');
+    expect(iFn).toBeGreaterThan(-1);
+    const fn = crmSrc.slice(iFn, crmSrc.indexOf('\n/* Actualiza el estado del chip', iFn));
+    const iCheck = fn.indexOf(".eq('status', 'completada')");
+    const iToken = fn.indexOf('ensureSurveyToken(');
+    expect(iCheck, 'el funnel consulta visitas completadas').toBeGreaterThan(-1);
+    expect(iToken).toBeGreaterThan(iCheck);
+    // Si no hay visita, NO se crea nada y NO se abre WhatsApp (popup cerrado).
+    expect(fn).toContain('Esta propiedad no tiene visita completada');
+    expect(fn).toContain('popup.close()');
+  });
+
+  test('el botón "Encuesta" por propiedad sólo se muestra con visita completada (o encuesta activa)', () => {
+    // El render del botón lleva data-prop-id; el selector de updateSurveyChip no.
+    const i = crmSrc.indexOf('data-survey-action="send" data-prop-id=');
+    expect(i, 'el render del botón Encuesta existe').toBeGreaterThan(-1);
+    const bloque = crmSrc.slice(crmSrc.lastIndexOf('var svBtn = \'\';', i), i);
+    expect(bloque).toContain("v.status === 'completada'");
+    // Reenviar sigue disponible si ya existía una encuesta activa (sv).
+    expect(bloque).toContain('visitoEsta || sv');
+  });
+
+  test('el picker de Contacto no ofrece propiedades sin visita completada', () => {
+    expect(crmSrc).toContain('function bindContactActions(panel, lead, firstProp, props, visits)');
+    const i = crmSrc.indexOf('var visitadas = (props || []).filter');
+    expect(i, 'el handler de crmSurveyBtn filtra por visita completada').toBeGreaterThan(-1);
+    expect(crmSrc.slice(i, i + 400)).toContain("v.status === 'completada'");
+    expect(crmSrc).toContain('Ninguna propiedad vinculada tiene visita completada');
+  });
+
+  test('la DB aplica la regla igual (trigger BEFORE INSERT en la migración)', () => {
+    const mig = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '20261201000003_survey_requiere_visita_completada.sql'), 'utf8');
+    expect(mig).toContain('CREATE TRIGGER trg_visit_surveys_completed_visit');
+    expect(mig).toContain("v.status = 'completada'");
+    expect(mig).toContain('SET search_path = \'\'');
+    // Convención del repo: sin EXECUTE público en funciones nuevas.
+    expect(mig).toContain('REVOKE ALL ON FUNCTION public.visit_surveys_require_completed_visit() FROM PUBLIC, anon, authenticated');
+    expect(mig).not.toMatch(/DELETE\s+FROM/i);
+    expect(mig).not.toMatch(/DROP\s+TABLE/i);
+  });
+});
