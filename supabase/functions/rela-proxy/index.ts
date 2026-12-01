@@ -278,6 +278,15 @@ type AvisoRemoto = {
   idAviso: number | null;  // idAvisoNavplat (si lo conocemos)
   estado: string | null;   // 'ONLINE' | 'OFFLINE' | null
   origen: 'asociado' | 'codigo_remoto' | 'sin_asociar' | 'nuevo';
+  /* AVISO FANTASMA (2026-12-01): GET 200 pero `publicacion` vacía y el aviso
+     arrastra `ERR-0301` ("no esta online"). Son postings que NUNCA llegaron a
+     publicarse y quedaron a medio crear: un PUT sobre ellos REVIVE el posting
+     pero consume 1 crédito (medido: DA-P0001/DA-P0009) y a veces RELA lo
+     rechaza con un ERR-0500 engañoso ("Elige el tipo de transaccion") aunque
+     el payload sea correcto (HS-P0003). Por eso se marca: el alta/update lo
+     trata como creación para el pre-check de créditos y el panel muestra el
+     motivo real en vez de "Error 422". */
+  zombie?: boolean;
 };
 
 async function listOnlineAvisos(client: RelaClient, codigoInmobiliaria: string): Promise<Array<Record<string, unknown>>> {
@@ -343,13 +352,20 @@ async function resolveAvisoRemoto(
     if (av && typeof av === 'object') {
       let idAviso = av.idAviso != null ? Number(av.idAviso) : null;
       let online = false;
+      /* Un aviso con GET 200 pero `publicacion` vacía puede ser:
+         a) una publicación recién creada que todavía no propagó al resumen, o
+         b) un AVISO FANTASMA (nunca se publicó; arrastra ERR-0301).
+         El discriminante es el error del status: sólo (b) lo trae. */
+      let zombie = false;
       try {
         const st = await client.request('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}/status`) as Record<string, unknown>;
         if (st?.idAvisoNavplat != null) idAviso = Number(st.idAvisoNavplat);
         const pub = String((st?.publicacion as string) || '').toUpperCase();
         online = !!pub && pub !== 'OFFLINE' && pub !== 'NULL' && pub !== 'UNDEFINED';
+        const errores = Array.isArray(st?.errores) ? st.errores as Array<Record<string, unknown>> : [];
+        zombie = !online && errores.some((e) => String(e?.messageCode || '').toUpperCase() === 'ERR-0301');
       } catch { /* sin status: se asume que no está online */ }
-      return { codigo: codigoPropiedad, idAviso, estado: online ? 'ONLINE' : 'OFFLINE', origen: 'asociado' };
+      return { codigo: codigoPropiedad, idAviso, estado: online ? 'ONLINE' : 'OFFLINE', origen: 'asociado', zombie };
     }
   } catch (err) {
     /* Sólo un 404 (no existe con nuestro código) o un 403 (existe pero no se
@@ -688,12 +704,21 @@ async function handleRequest(req: Request): Promise<Response> {
          aviso existe (origen 'asociado'/'codigo_remoto') y la fila local
          quedó vieja (PENDING), el update es una publicación en firme y no
          debe depender de que queden créditos (con 0 créditos, el botón
-         "Actualizar" se negaba a tocar un aviso vivo). */
-      if (remoto.origen === 'nuevo') {
+         "Actualizar" se negaba a tocar un aviso vivo).
+         OJO con el AVISO FANTASMA (`remoto.zombie`): un PUT sobre él REVIVE
+         el posting y consume 1 crédito igual que un alta (medido el 1/12 con
+         DA-P0001/DA-P0009) → también tiene que pasar por el pre-check. Antes
+         no lo hacía (era 'asociado') y con 0 créditos RELA contestaba un
+         ERR-0500 engañoso ("Elige el tipo de transaccion") que parecía un
+         problema de payload. */
+      if (remoto.origen === 'nuevo' || remoto.zombie) {
         const disp = (await client.request('GET', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/disponibilidad`)) as { disponibles?: Array<{ planDePublicacion: string; cantidadDisponible: number }> } | null;
         const plan = (disp?.disponibles || []).find((d) => d.planDePublicacion === cfg.plan);
         if (plan && Number(plan.cantidadDisponible) <= 0) {
-          throw new RelaError(`Sin créditos RELA para el plan ${cfg.plan} (ERR-0502)`, 422, disp, false);
+          const motivo = remoto.zombie
+            ? `Sin créditos RELA para el plan ${cfg.plan} (ERR-0502). Este aviso está en RELA como "fantasma" (ERR-0301, nunca se publicó): revivirlo consume 1 crédito.`
+            : `Sin créditos RELA para el plan ${cfg.plan} (ERR-0502)`;
+          throw new RelaError(motivo, 422, disp, false);
         }
       }
 
@@ -727,10 +752,20 @@ async function handleRequest(req: Request): Promise<Response> {
         const failed = relaErrors.length > 0 || arr?.error === true;
         const published = !failed && remoteStatus === 'ONLINE';
 
+        /* El motivo REAL del rechazo tiene que llegar al panel. Antes el 422
+           sólo traía `errors` (sin `error`), así que `relaApiCall` mostraba
+           "Error 422" y el ERR-0500 de RELA quedaba escondido en la tabla. */
+        const errorText = (relaErrors as Array<{ messageCode?: string; messageText?: string }>)
+          .map((e) => `${e.messageCode}: ${e.messageText}`)
+          .join(' | ');
+        const errorDetalle = failed && remoto.zombie
+          ? `Aviso fantasma en RELA (ERR-0301: nunca estuvo online): RELA rechazó la publicación. Si vuelve a fallar, hay que borrarlo desde el panel de ZonaProp.${errorText ? ' ' + errorText : ''}`
+          : errorText;
+
         const update: Json = {
           status: failed ? 'ERROR' : published ? 'PUBLISHED' : 'UPDATE_PENDING',
           remote_status: remoteStatus, id_aviso_navplat: idAviso, last_warnings: warnings,
-          last_error: failed ? (relaErrors as Array<{ messageCode?: string; messageText?: string }>).map((e) => `${e.messageCode}: ${e.messageText}`).join(' | ') : null,
+          last_error: failed ? errorDetalle : null,
           last_sync_at: new Date().toISOString(), remote_snapshot: arr,
         };
         if (published && !existing?.published_at) update.published_at = new Date().toISOString();
@@ -740,15 +775,22 @@ async function handleRequest(req: Request): Promise<Response> {
 
         await audit(supabase, action === 'publish' ? 'rela_publish' : 'rela_update', {
           property_id: propertyId, codigo_aviso: remoto.codigo, aviso_origen: remoto.origen,
+          aviso_zombie: !!remoto.zombie,
           outcome: failed ? 'error' : remoteStatus, warnings: warnings.length, correlationId,
         }, failed ? 'error' : 'success');
 
-        return json({ ok: !failed, codigo_aviso: remoto.codigo, codigo_propiedad: payload.codigoAviso, aviso_origen: remoto.origen, remote_status: remoteStatus, id_aviso: idAviso, errors: relaErrors, warnings }, failed ? 422 : 200);
+        return json({ ok: !failed, error: failed ? errorDetalle : undefined, codigo_aviso: remoto.codigo, codigo_propiedad: payload.codigoAviso, aviso_origen: remoto.origen, aviso_zombie: !!remoto.zombie, remote_status: remoteStatus, id_aviso: idAviso, errors: relaErrors, warnings }, failed ? 422 : 200);
       } catch (err) {
-        const message = err instanceof RelaError ? err.message : (err as Error).message;
+        const base = err instanceof RelaError ? err.message : (err as Error).message;
+        /* Si el aviso es un FANTASMA (ERR-0301), el error crudo de RELA
+           (p. ej. ERR-0500 "Elige el tipo de transaccion") no dice nada útil:
+           se anexa la causa real y la salida (borrarlo desde ZonaProp). */
+        const message = remoto.zombie
+          ? `${base} · Aviso fantasma en RELA (ERR-0301: nunca estuvo online): si el error persiste, borralo desde el panel de ZonaProp.`
+          : base;
         await supabase.from('rela_listings').update({ status: 'ERROR', last_error: message, last_sync_at: new Date().toISOString() }).eq('property_id', propertyId);
-        await audit(supabase, `rela_${action}_error`, { property_id: propertyId, error: message, correlationId }, 'error');
-        return json({ ok: false, error: message }, err instanceof RelaError && err.status ? err.status : 502);
+        await audit(supabase, `rela_${action}_error`, { property_id: propertyId, error: message, aviso_zombie: !!remoto.zombie, correlationId }, 'error');
+        return json({ ok: false, error: message, aviso_zombie: !!remoto.zombie }, err instanceof RelaError && err.status ? err.status : 502);
       }
     }
 

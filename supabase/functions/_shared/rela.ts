@@ -293,6 +293,11 @@ export type AvisoRemoto = {
   idAviso: number | null;  // idAvisoNavplat (si lo conocemos)
   online: boolean;         // ¿está en el resumen de avisos online?
   origen: 'asociado' | 'codigo_remoto' | 'sin_asociar' | 'nuevo';
+  /* AVISO FANTASMA (2026-12-01): GET 200 pero `publicacion` vacía + ERR-0301
+     ("no esta online"). Son postings que nunca llegaron a publicarse: un PUT
+     los revive pero consume 1 crédito y a veces RELA lo rechaza con un
+     ERR-0500 engañoso. Ver notas en rela-proxy/index.ts. */
+  zombie?: boolean;
 };
 
 export async function listOnlineAvisos(
@@ -365,13 +370,19 @@ export async function resolveAviso(
     if (av && typeof av === 'object') {
       let idAviso = av.idAviso != null ? Number(av.idAviso) : null;
       let online = false;
+      /* `publicacion` vacía + ERR-0301 = aviso fantasma (nunca se publicó).
+         Sólo `publicacion` vacía NO alcanza: puede ser una publicación recién
+         creada que todavía no propagó al resumen. */
+      let zombie = false;
       try {
         const st = await client.request<Record<string, unknown>>('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}/status`);
         if (st?.idAvisoNavplat != null) idAviso = Number(st.idAvisoNavplat);
         const pub = String((st?.publicacion as string) || '').toUpperCase();
         online = !!pub && pub !== 'OFFLINE' && pub !== 'NULL' && pub !== 'UNDEFINED';
+        const errores = Array.isArray(st?.errores) ? st.errores as Array<Record<string, unknown>> : [];
+        zombie = !online && errores.some((e) => String(e?.messageCode || '').toUpperCase() === 'ERR-0301');
       } catch { /* sin status: se asume que no está online */ }
-      return { codigo: codigoPropiedad, idAviso, online, origen: 'asociado' };
+      return { codigo: codigoPropiedad, idAviso, online, origen: 'asociado', zombie };
     }
   } catch (err) {
     /* Sólo un 404 (no existe con nuestro código) o un 403 (existe pero no se

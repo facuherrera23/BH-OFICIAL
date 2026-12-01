@@ -1110,7 +1110,10 @@ try {
       } else if (result.skipped) {
         showToast('RELA: ' + (result.reason || 'sin cambios'), 'info');
       } else {
-        showToast(`RELA OK: ${result.remote_status || 'procesado'}${result.warnings?.length ? ' (warnings: ' + result.warnings.length + ')' : ''}`, 'success');
+        // Un aviso "fantasma" (ERR-0301) que RELA acepta se revive con el
+        // mismo idAviso y consume 1 crédito: el dueño tiene que saberlo.
+        const zombie = result.aviso_zombie ? ' · aviso fantasma revivido (1 crédito)' : '';
+        showToast(`RELA OK: ${result.remote_status || 'procesado'}${result.warnings?.length ? ' (warnings: ' + result.warnings.length + ')' : ''}${zombie}`, 'success');
       }
       loadProperties();
     } catch (err) {
@@ -1137,6 +1140,24 @@ try {
     const L = status?.listings || {};
     const dot = (ok) => `<span style="width:8px;height:8px;border-radius:50%;background:${ok ? '#4ade80' : '#f87171'};display:inline-block;box-shadow:0 0 6px ${ok ? '#4ade80' : '#f87171'};"></span>`;
     const fmtDate = (iso) => iso ? new Date(iso).toLocaleString('es-AR') : '—';
+    /* P2.3 (2026-12-01): los avisos EN COLA no se veían en ninguna tile del
+       panel. El dueño leía "30 publicados / 0 errores / 13 vendidas" y no
+       había forma de saber que 3 propiedades estaban listas esperando
+       crédito. El conteo sale de la tabla (preciso) porque `listings.pending`
+       de la RPC también suma UPDATE_PENDING, que está ONLINE y no es una
+       espera de publicación. */
+    let pendientes = [];
+    let pendientesOk = false;
+    try {
+      const { data: pdata, error: perr } = await window.supabaseClient
+        .from('rela_listings')
+        .select('codigo_aviso, last_sync_at, last_error')
+        .eq('status', 'PENDING')
+        .order('last_sync_at', { ascending: true });
+      if (perr) logError('rela pending', perr);
+      else { pendientes = pdata || []; pendientesOk = true; }
+    } catch (err) { logError('rela pending', err); }
+    const pendCount = pendientesOk ? pendientes.length : (L.pending ?? 0);
     /* P0-5 (27/11/2026): el ambiente de RELA tiene que quedar a la vista.
        En sandbox los "11 publicados" NO son avisos reales en ZonaProp: hace
        falta el pack de créditos (SP-61526, QuintoAndar) + credenciales de
@@ -1186,6 +1207,10 @@ try {
             <div style="font-size:13px; color:#fff; margin-top:4px;">${L.published ?? 0}</div>
           </div>
           <div style="background:rgba(255,255,255,0.03); border-radius:10px; padding:12px;">
+            <div style="font-size:11px; color:var(--text-dim);">Pendientes de publicar</div>
+            <div style="font-size:13px; color:${pendCount > 0 ? 'var(--warning)' : '#fff'}; margin-top:4px;">${pendCount}</div>
+          </div>
+          <div style="background:rgba(255,255,255,0.03); border-radius:10px; padding:12px;">
             <div style="font-size:11px; color:var(--text-dim);">Errores / Bloqueados</div>
             <div style="font-size:13px; color:${(L.errors || L.blocked) ? 'var(--danger)' : '#fff'}; margin-top:4px;">${(L.errors ?? 0)} / ${(L.blocked ?? 0)}</div>
           </div>
@@ -1198,6 +1223,11 @@ try {
             <div style="font-size:13px; color:#fff; margin-top:4px;">${dot(!!status?.callbacks_enabled)} ${status?.callbacks_enabled ? 'Activos' : 'Sin configurar'}</div>
           </div>
         </div>
+        ${pendCount > 0 ? `
+          <div style="margin-top:12px; padding:12px 14px; border-radius:10px; background:rgba(255,184,0,.08); border:1px solid rgba(255,184,0,.28); font-size:12px; color:var(--text-secondary); line-height:1.5;">
+            <strong style="color:var(--warning);"><i class="fas fa-hourglass-half"></i> ${pendCount} aviso(s) en cola sin publicar</strong>${pendientes.length ? ': ' + pendientes.map(function (p) { return '<code style="color:#fff;">' + esc(p.codigo_aviso || '—') + '</code>'; }).join(' · ') : ''}
+            <div style="margin-top:6px; font-size:11px; color:var(--text-dim);">ZonaProp cobra 1 crédito por aviso nuevo: si el saldo está en 0, estos avisos se publican al apretar "Publicar" en la propiedad cuando haya crédito. No se pierden.</div>
+          </div>` : ''}
         ${status?.last_error ? `<div style="margin-top:12px; font-size:12px; color:var(--danger);">Último error: ${esc(status.last_error)}</div>` : ''}
         <div id="relaPreflightResult" style="margin-top:12px;"></div>
         <div id="relaContactsResult" style="margin-top:12px;"></div>

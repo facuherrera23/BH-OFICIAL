@@ -91,6 +91,16 @@ test.describe('RELA — preflight de avisos', () => {
     // Y el tile de propiedades vendidas (fuera de cola).
     expect(portalesSrc).toContain('not_publishable');
   });
+
+  test('el panel muestra los avisos PENDIENTES (en cola, sin crédito)', () => {
+    // P2.3 (2026-12-01): el dueño leía "30 publicados / 0 errores" y no había
+    // forma de ver que 3 propiedades estaban listas esperando crédito. El
+    // conteo sale de rela_listings (preciso) y cae a listings.pending si la
+    // query falla.
+    expect(portalesSrc).toContain('Pendientes de publicar');
+    expect(portalesSrc).toContain(".eq('status', 'PENDING')");
+    expect(portalesSrc).toContain('L.pending');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -195,6 +205,20 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     expect(canon).toMatch(/online: false[\s\S]{0,60}origen: 'asociado'/);
   });
 
+  test('el AVISO FANTASMA (ERR-0301) se detecta y NO se confunde con uno nuevo', () => {
+    // Medido el 1/12: HS-P0003 tenía un posting con GET 200 pero
+    // `publicacion: null` + ERR-0301 ("no esta online"). Nunca se publicó,
+    // pero un PUT lo REVIVE consumiendo 1 crédito (DA-P0001/DA-P0009) y a
+    // veces RELA lo rechaza con un ERR-0500 engañoso. El resolver tiene que
+    // marcarlo `zombie` y mantenerlo 'asociado' (nunca 'nuevo': eso crearía
+    // un aviso paralelo).
+    for (const src of [inline, canon]) {
+      expect(src).toContain("=== 'ERR-0301'");
+      expect(src).toContain('zombie');
+      expect(src).not.toMatch(/zombie[\s\S]{0,80}origen: 'nuevo'/);
+    }
+  });
+
   test('un aviso que existe pero cuyo GET no trae idAviso NO se toma por nuevo', () => {
     // El cuerpo del aviso de RELA NO trae `idAviso` (trae `codigoAviso`).
     // Mirar sólo `av.idAviso` daba "no existe" → el sync volvía a PENDING un
@@ -224,8 +248,12 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     // Con 0 créditos, el botón "Actualizar" se negaba a tocar un aviso vivo
     // porque la fila local había quedado en PENDING. La condición es la
     // RESOLUCIÓN del aviso, no el estado de la fila.
-    expect(fnSrc).toContain("if (remoto.origen === 'nuevo') {");
+    // OJO: el aviso fantasma TAMBIÉN consume crédito al revivirlo (medido el
+    // 1/12 con DA-P0001/DA-P0009) → entra al pre-check por `remoto.zombie`.
+    expect(fnSrc).toContain("if (remoto.origen === 'nuevo' || remoto.zombie) {");
     expect(fnSrc).not.toContain("existing.status === 'PENDING') {");
+    // El motivo del rechazo tiene que distinguir un fantasma de un alta.
+    expect(fnSrc).toContain('revivirlo consume 1 crédito');
   });
 
   test('el online/offline sale del resumen, no del `estado` de RELA', () => {
