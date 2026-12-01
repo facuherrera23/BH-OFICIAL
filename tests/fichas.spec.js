@@ -45,6 +45,15 @@ test.describe('Fichas indexables + sitemap', () => {
     await page.goto('/index.html');
     const console = trackConsoleErrors(page);
     await expect(page.locator('#propertyGrid [data-property-id]').first()).toBeVisible({ timeout: 20000 });
+    /* 2026-12-01: el grid se pinta al terminar loadProperties, pero la rotación
+       de WhatsApp se aplica al final de loadLandingData (después de CMS/equipo/
+       stats) → sin esperar la señal se leía el número canónico del HTML estático
+       y el test flakeaba (~1 de 3 corridas, sobre todo en CI). */
+    await page.waitForFunction(
+      () => document.documentElement.dataset.bhLandingReady === '1',
+      null,
+      { timeout: 20000 }
+    );
 
     const state = await page.evaluate(() => {
       /* 2026-10-26: los links contextuales llevan ?text= pre-cargado (con %21/%20

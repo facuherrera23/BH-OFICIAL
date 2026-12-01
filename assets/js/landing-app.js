@@ -1654,6 +1654,12 @@ function renderSocialLinks(social) {
     }
     initLazyLoading();
     openPropertyFromHash();
+    /* 2026-12-01: señal de "landing lista" (catálogo pintado + rotación de
+       teléfono aplicada). El grid aparece cuando termina loadProperties, pero
+       la rotación se aplica recién acá (después de CMS/equipo/stats): leer los
+       links en ese hueco da el número canónico del HTML estático. El test de
+       fichas espera esta marca en vez de correr esa carrera. */
+    document.documentElement.dataset.bhLandingReady = '1';
   }
 
   function openPropertyFromHash() {
