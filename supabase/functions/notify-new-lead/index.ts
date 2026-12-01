@@ -41,6 +41,27 @@ Deno.serve(async (req: Request) => {
     .maybeSingle();
   if (error || !lead) return jsonResponse(404, { error: 'Lead no encontrado' }, req);
 
+  /* 2026-12-01: los leads de ZonaProp (RELA) NO generan email.
+     Decisión del dueño: "no quiero mandar mas correos si no es necesario".
+     Una consulta de ZonaProp deja nombre/teléfono y aviso de origen: el
+     lead entra al CRM para que el agente lo trabaje, pero el aviso por
+     correo es ruido (y llegaban en oleadas, uno por mensaje).
+     Se deja traza en `crm_envios` (estado 'omitido') para que el silencio
+     sea auditable y no parezca que el envío se rompió. */
+  const SIN_EMAIL_SOURCES = ['rela_zonaprop'];
+  const leadSource = String(lead.source ?? '');
+  if (SIN_EMAIL_SOURCES.includes(leadSource)) {
+    await registrarEnvio(supabase, {
+      origen: 'notify_new_lead',
+      estado: 'omitido',
+      lead_id: leadId,
+      asunto: `Nuevo lead: ${lead.full_name} (${leadSource})`,
+      error: 'sin email por origen (decisión del dueño)',
+      metadata: { lead_stage: lead.stage, lead_source: leadSource, omitido_por: 'source_sin_email' },
+    });
+    return jsonResponse(200, { skipped: 'sin email por origen', source: leadSource }, req);
+  }
+
   // Destinatarios: super_admins activos
   const { data: admins } = await supabase
     .from('profiles')

@@ -943,3 +943,106 @@ Snapshot del estado final (registro local, gitignored):
 
 ---
 
+## Estado 2026-12-01 — la captación vuelve a ser AUTOMÁTICA y SIN emails
+
+> Decisión del dueño: *"no quiero mandar mas correos si no es nicesario"* →
+> el silencio es del **email**, no de la captación. El lead entra al CRM
+> para que el agente lo trabaje; el aviso por correo es ruido.
+
+### El bug que tenía la captación dormida (formato de fecha)
+
+`rela-leads.ts` pide `/mensajes` con `fromDate`/`toDate`. La API de RELA
+**rechaza** el formato ISO con un 400 explícito:
+
+```
+La fecha ingresada 2026-11-29T08:58:38 no es valida.
+Formato esperado: yyyyMMdd HH:mm:ss ó yyyyMMdd
+```
+
+El helper `relaDateParam()` **ya usaba `yyyyMMdd`** (en ART), así que el
+polling funcionaba — el 400 era de los scripts de prueba, que mandaban ISO.
+Se dejó **guard** en `tests/rela-preflight.spec.js` para que nadie vuelva a
+mandar ISO.
+
+Medición real de la API (producción, `yyyyMMdd`):
+
+| Ventana | Mensajes | Contactos únicos |
+|---|---|---|
+| 2 días | 6 | 1 |
+| 7 días | 12 | 6 |
+| 30 días | 33 | 23 (los 23 ya estaban en el CRM) |
+
+Los 3 pendientes (fuera de la ventana de 2 días del cron) eran:
+
+| Fecha | Nombre | Teléfono | Aviso |
+|---|---|---|---|
+| 30/11 16:54 | Alejandro Stay | 543512440065 | DA-P0021 |
+| 26/11 14:22 | Mariano | 543513403634 | DA-P0023 |
+| 26/11 12:23 | Romi | 3516456570 | 2460008 (HS-P0004) |
+
+("Mariano" y "Grupo PF" comparten teléfono → se consolidan en un solo lead.)
+
+### El filtro de email (edge function `notify-new-lead` v63)
+
+El trigger `trg_leads_notify_insert` → `notify_new_lead()` → `net.http_post`
+a la edge function `notify-new-lead` (verify_jwt **off**, en `NO_VERIFY` del
+CI) → email por Brevo. El trigger dispara **para cualquier lead**, sin filtro
+por origen.
+
+Ahora la función omite el envío cuando el origen no genera correo:
+
+```ts
+const SIN_EMAIL_SOURCES = ['rela_zonaprop'];
+if (SIN_EMAIL_SOURCES.includes(leadSource)) {
+  await registrarEnvio(supabase, { origen: 'notify_new_lead', estado: 'omitido', ... });
+  return jsonResponse(200, { skipped: 'sin email por origen', source: leadSource }, req);
+}
+```
+
+- El filtro va **ANTES** de buscar destinatarios y de enviar (guard).
+- El silencio deja **traza** en `crm_envios` (`estado='omitido'`): es una
+  decisión, no una caída del envío.
+- Sólo se apaga el **email**: el lead se crea igual y los demás orígenes
+  (web, ML, La Voz, YouTube…) siguen notificando.
+
+Verificado con un lead real de ZonaProp: `http=200 {"skipped":"sin email por
+origen"}`, 1 traza `omitido`, **0 emails enviados**.
+
+### El cron volvió a importar (migración `20261201000001`)
+
+`rela-contacts-poll` (jobid 41, cada 10 min) pasó de
+`{"days": 2, "preview": true}` a `{"days": 2, "preview": false}`. La
+migración es idempotente: si ya está en `preview: false` no toca el job.
+
+Con el cuerpo exacto del cron, `rela-sync` responde `ok`, procesa **30
+avisos**, **0 errores**, y los contactos ya importados salen como
+`duplicados` (dedupe por `event_id`).
+
+### Prueba del dedupe (borrado controlado de 6 eventos, con copia)
+
+Se borraron 6 eventos del ledger del mismo contacto (Alejandro Stay, 6
+mensajes) — con backup previo en
+`docs/backups/rela-ledger-6-eventos-antes-de-prueba-20261201.json` — y se
+dejó que el cron los reprocesara:
+
+- `nuevos: 0` · `consolidados: 6` · `errores: 0`;
+- los 6 eventos volvió a apuntar al **mismo `lead_id`** (`1` lead distinto);
+- `leads` de ZonaProp: **32 antes y 32 después** (no se creó ninguno);
+- `emails enviados` en la ventana: **0**.
+
+### Estado de la captación (verificado el 1/12/2026)
+
+| Métrica | Valor |
+|---|---|
+| Leads de ZonaProp en el CRM | **32** |
+| Eventos en `rela_webhook_events` | 33 |
+| Emails enviados (últimos 90 min) | **0** |
+| Trazas `omitido` por origen | 4 (3 leads nuevos + 1 prueba) |
+
+### Migraciones de este lote
+
+- `20261201000001_rela_cron_importa_leads.sql` → el polling **importa** leads
+  (sin email).
+
+---
+

@@ -19,6 +19,8 @@ const SHARED = path.join(ROOT, 'supabase', 'functions', '_shared', 'rela.ts');
 const SYNC = path.join(ROOT, 'supabase', 'functions', 'rela-sync', 'index.ts');
 const MIG = path.join(ROOT, 'supabase', 'migrations', '20261107000001_rela_preflight_no_publicables.sql');
 const MIG_PREVIEW = path.join(ROOT, 'supabase', 'migrations', '20261130000002_rela_sync_preview_no_import.sql');
+const MIG_IMPORT = path.join(ROOT, 'supabase', 'migrations', '20261201000001_rela_cron_importa_leads.sql');
+const NOTIFY = path.join(ROOT, 'supabase', 'functions', 'notify-new-lead', 'index.ts');
 const PORTALES = path.join(ROOT, 'assets', 'js', 'admin-portales.js');
 
 const fnSrc = fs.readFileSync(FN, 'utf8');
@@ -27,6 +29,8 @@ const sharedSrc = fs.readFileSync(SHARED, 'utf8');
 const syncSrc = fs.readFileSync(SYNC, 'utf8');
 const migSrc = fs.readFileSync(MIG, 'utf8');
 const migPreviewSrc = fs.readFileSync(MIG_PREVIEW, 'utf8');
+const migImportSrc = fs.readFileSync(MIG_IMPORT, 'utf8');
+const notifySrc = fs.readFileSync(NOTIFY, 'utf8');
 const portalesSrc = fs.readFileSync(PORTALES, 'utf8');
 
 test.describe('RELA — preflight de avisos', () => {
@@ -374,14 +378,75 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
   });
 });
 
-test.describe('RELA — el polling de contactos NO importa leads (sin emails)', () => {
-  test('la migración pone preview:true en el cron', () => {
-    expect(migPreviewSrc).toContain('"preview": true');
-    expect(migPreviewSrc).toContain('rela-contacts-poll');
+test.describe('RELA — el polling de contactos importa leads SIN emails (1/12/2026)', () => {
+  // Antes: el cron iba en preview:true para no disparar el email de lead
+  // nuevo (decisión del dueño). Ahora el dueño autorizó la importación
+  // automática y el EMAIL es lo que se apagó (no la importación): el lead
+  // entra al CRM y el trigger `notify_new_lead` no notifica a los leads de
+  // ZonaProp.
+
+  test('la migración más reciente del cron pone preview:false', () => {
+    expect(migImportSrc).toContain('"preview": false');
+    expect(migImportSrc).toContain('rela-contacts-poll');
+    // El timestamp de la migración va en el NOMBRE del archivo (convención
+    // del repo), no en el cuerpo.
+    expect(path.basename(MIG_IMPORT)).toContain('20261201000001');
+    expect(path.basename(MIG_IMPORT)).toContain('rela_cron_importa_leads');
   });
 
-  test('la función relay preview no escribe leads', () => {
-    // El polling con preview clasifica pero no inserta en `leads` → no
+  test('el cron importa leads (preview:false) y es la última migración del cron', () => {
+    // Si alguien vuelve a aplicar la de preview:true sin revisar, la
+    // captación se_frena sin que nadie lo note.
+    const migs = fs.readdirSync(path.join(ROOT, 'supabase', 'migrations'))
+      .filter((f) => f.endsWith('.sql') && fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', f), 'utf8').includes('rela-contacts-poll'))
+      .sort();
+    expect(migs.length).toBeGreaterThan(1);
+    expect(migs[migs.length - 1]).toContain('20261201000001');
+    expect(migs[migs.length - 1]).toContain('rela_cron_importa_leads');
+  });
+
+  test('notify-new-lead NO manda email a los leads de ZonaProp', () => {
+    // El silencio tiene que dejar TRAZA (estado 'omitido') para que se vea
+    // que fue una decisión y no una caída del envío.
+    expect(notifySrc).toContain('SIN_EMAIL_SOURCES');
+    expect(notifySrc).toContain("'rela_zonaprop'");
+    expect(notifySrc).toContain("estado: 'omitido'");
+    expect(notifySrc).toContain('sin email por origen');
+  });
+
+  test('el filtro de email va ANTES de buscar destinatarios y de enviar', () => {
+    // Si el filtro quedara después del envío, el email sale igual.
+    const iFiltro = notifySrc.indexOf('SIN_EMAIL_SOURCES');
+    const iDestinatarios = notifySrc.indexOf("from('profiles')");
+    const iEnvio = notifySrc.indexOf('sendRes');
+    expect(iFiltro).toBeGreaterThan(-1);
+    expect(iFiltro).toBeLessThan(iDestinatarios);
+    expect(iFiltro).toBeLessThan(iEnvio);
+  });
+
+  test('los leads de ZonaProp NO se excluyen del resto (sólo del email)', () => {
+    // El filtro es de EMAIL, no de captación: el lead se crea igual.
+    expect(notifySrc).not.toContain("from('leads').delete");
+    expect(notifySrc).not.toContain("from('leads').update");
+  });
+
+  test('el polling usa el formato de fecha que acepta RELA (yyyyMMdd)', () => {
+    // La API de RELA responde 400 con ISO: "La fecha ingresada
+    // 2026-11-29T08:58:38 no es valida. Formato esperado: yyyyMMdd HH:mm:ss
+    // ó yyyyMMdd". Con ese 400 el polling no veía NINGÚN contacto (el cron
+    // "corría" y no detectaba nada).
+    const leads = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-leads.ts'), 'utf8');
+    const fn = leads.slice(leads.indexOf('export function relaDateParam'), leads.indexOf('export interface PullResult'));
+    expect(fn).toContain('${y}${m}${d}');
+    expect(fn).not.toContain('T${');
+    expect(fn).not.toContain('toISOString');
+    // Y el rango se manda en los nombres de parámetro que RELA acepta.
+    expect(leads).toContain('fromDate=${fromDate}');
+    expect(leads).toContain('toDate=${toDate}');
+  });
+
+  test('la función relay preview no escribe leads (el preview sigue siendo sólo lectura)', () => {
+    // Con preview el polling clasifica pero no inserta en `leads` → no
     // dispara el trigger `notify_new_lead` → no llega ningún email.
     const leads = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-leads.ts'), 'utf8');
     expect(leads).toContain('if (preview) {');
