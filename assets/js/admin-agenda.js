@@ -1490,6 +1490,13 @@
     const slotsWrap = $('#visitSlotsWrap');
     if (slotsWrap) slotsWrap.style.display = 'none';
     $('#visitForm')?.reset();
+    /* 1/12 (pedido del dueño): la visita NACE agendada — el alta no ofrece
+       estado. "En curso/Completada/..." se alcanzan después, con los botones
+       del panel o el check-out; el trigger de la DB lo exige igual. */
+    const statusField = $('#visitStatusField');
+    if (statusField) statusField.style.display = 'none';
+    const statusSel = $('#visitStatusSelect');
+    if (statusSel) { statusSel.disabled = true; statusSel.value = 'pendiente'; }
     loadAgentSelect($('#visitBrokerSelect'));
     loadPropertySelect($('#visitPropertySelect'));
     loadVisitLeadSelect();
@@ -1502,6 +1509,11 @@
     editingVisitId = null;
     const form = $('#visitForm');
     if (form) form.reset();
+    /* 1/12: misma regla del alta — la visita nace agendada (ver trigger). */
+    const statusField = $('#visitStatusField');
+    if (statusField) statusField.style.display = 'none';
+    const statusSel = $('#visitStatusSelect');
+    if (statusSel) { statusSel.disabled = true; statusSel.value = 'pendiente'; }
     ['visitCopyLinkBtn', 'visitQrBtn', 'visitDuplicateBtn', 'visitReagendarBtn'].forEach(bid => { const b = $('#' + bid); if (b) b.style.display = 'none'; });
 
     loadAgentSelect($('#visitBrokerSelect'));
@@ -1718,6 +1730,11 @@
         agent_id: validated.agent_id,
         duration_minutes: validated.duration_minutes,
       };
+      /* 1/12: el ALTA no elige estado — la visita nace agendada (pendiente).
+         El Zod ya tiene default 'pendiente', pero se fija explícito porque el
+         select disabled no viaja en el FormData. El trigger de la DB rechaza
+         cualquier otra cosa. */
+      if (!editingVisitId) data.status = 'pendiente';
       if (editingVisitId && oldVisit && oldVisit.visit_date &&
           new Date(oldVisit.visit_date).getTime() !== new Date(data.visit_date).getTime()) {
         data.reschedule_count = (oldVisit.reschedule_count || 0) + 1;
@@ -1912,6 +1929,12 @@ window.adminApp.editVisit = async function (id) {
       if (error) throw error;
 
       editingVisitId = id;
+      /* 1/12: en EDICIÓN el estado vuelve a estar disponible — el ciclo de
+         vida de la visita se maneja acá (confirmar, en curso, completar). */
+      const statusField = $('#visitStatusField');
+      if (statusField) statusField.style.display = '';
+      const statusSel = $('#visitStatusSelect');
+      if (statusSel) statusSel.disabled = false;
       const form = $('#visitForm');
       const lead = data.leads;
       const copyBtn = $('#visitCopyLinkBtn');

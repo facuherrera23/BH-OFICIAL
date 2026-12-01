@@ -1,5 +1,9 @@
 // Agenda/Visitas — guards de regresión (rondas 1-5).
 const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
 
 test.describe('Agenda/Visitas — estructura del módulo', () => {
   test('modal de visita usa input date (con año) y selector de lead', async ({ request }) => {
@@ -58,5 +62,41 @@ test.describe('Agenda/Visitas — estructura del módulo', () => {
     const js = await (await request.get('/assets/js/admin-agenda.js')).text();
     expect(js).toContain('rescheduleVisitToDay');
     expect(js).toContain('dataTransfer');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 1/12 — LA VISITA NACE AGENDADA (pedido del dueño: encuestas con la secuencia
+// completa "agendá → visitá → encuesta"). El hueco era el formulario de la
+// Agenda: permitía crear la visita DIRECTAMENTE 'completada' y así saltarse
+// el candado de encuestas (20261201000003). Tres capas:
+// ---------------------------------------------------------------------------
+test.describe('Agenda/Visitas — la visita nace agendada (1/12)', () => {
+  test('el ALTA de visita no ofrece estado (y el submit fuerza pendiente)', async ({ request }) => {
+    const html = await (await request.get('/admin.html')).text();
+    expect(html).toContain('id="visitStatusField"');
+    expect(html).toContain('id="visitStatusSelect"');
+    const js = await (await request.get('/assets/js/admin-agenda.js')).text();
+    // Los DOS abridores de alta ocultan el campo y bloquean el select.
+    const veces = (js.match(/statusField\.style\.display = 'none'/g) || []).length;
+    expect(veces, 'los 2 caminos de alta (btnNewVisit y openVisitModal) ocultan el estado').toBe(2);
+    expect((js.match(/statusSel\.disabled = true/g) || [])).toHaveLength(2);
+    // El submit fuerza pendiente en el alta (el select disabled no viaja).
+    expect(js).toContain("if (!editingVisitId) data.status = 'pendiente';");
+    // Y en EDICIÓN el estado vuelve (ahí vive el ciclo de vida de la visita).
+    const iEdit = js.indexOf('editingVisitId = id;');
+    expect(js.slice(iEdit, iEdit + 500)).toContain("statusField.style.display = ''");
+    expect(js.slice(iEdit, iEdit + 500)).toContain('statusSel.disabled = false');
+  });
+
+  test('la DB rechaza una visita que no nazca agendada (trigger)', () => {
+    const mig = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '20261201000004_visits_nacen_agendadas.sql'), 'utf8');
+    expect(mig).toContain('CREATE TRIGGER trg_visits_scheduled_birth');
+    expect(mig).toContain("NEW.status NOT IN ('pendiente', 'confirmada')");
+    expect(mig).toContain("SET search_path = ''");
+    // Convención del repo: sin EXECUTE público en funciones nuevas.
+    expect(mig).toContain('REVOKE ALL ON FUNCTION public.visits_require_scheduled_birth() FROM PUBLIC, anon, authenticated');
+    expect(mig).not.toMatch(/DELETE\s+FROM/i);
+    expect(mig).not.toMatch(/DROP\s+TABLE/i);
   });
 });
