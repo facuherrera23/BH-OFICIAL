@@ -541,8 +541,9 @@ para las pruebas**: la sandbox volvió y es espejo de producción.
 > DA-P0009 revivieron, y los 5 avisos de prueba son inofensivos). Queda:
 >
 > 1. **Publicar las 3 propiedades que siguen en la cola** — consume **1 crédito
->    SIMPLE cada una** y hoy hay **0 disponibles** (hay que pedirle créditos a
->    la inmobiliaria): `DA-P0027`, `PR-P0001`, `HS-P0003`.
+>    SIMPLE cada una** y hoy hay **0 disponibles**. El pedido está redactado en
+>    `docs/integrations/RELA-EMAIL-QUINTOANDAR.md` (sección 1) y **lo envía el
+>    dueño** a QuintoAndar: `DA-P0027`, `PR-P0001`, `HS-P0003`.
 >    Ojo con `HS-P0003`: tiene un aviso zombie OFFLINE que comparte
 >    `codigoAviso` con el aviso ONLINE de `HS-P0002` → al publicar, verificar
 >    que `HS-P0002` siga intacto (fotos, plan y título) antes de dar por bueno
@@ -883,9 +884,23 @@ DA-P0024 22/27, DA-P0025 23/26). Medido con hash sha1 de los bytes: **cada foto
 guarda una sola copia → **no se perdió nada**.
 
 Ojo: el CRM **no** deduplica y el generador de fichas tampoco → esas 3
-propiedades muestran 2 veces la misma foto en el sitio público. Es un dato
-previo del CRM (no de la integración) y se limpia deduplicando `image_urls`
-en la propiedad.
+propiedades mostraban 2 veces la misma foto en el sitio público. Es un dato
+previo del CRM (no de la integración).
+
+**Limpieza aplicada (1/12, con OK del dueño):** se quitaron de `image_urls` las
+13 URLs duplicadas byte a byte (DA-P0014 24→19, DA-P0024 27→22, DA-P0025
+26→23). Backup previo: `docs/backups/properties-fotos-duplicadas-antes-20261201.json`
+(gitignored). Verificación post: el **conjunto de contenidos (sha1) únicos es
+idéntico** al anterior en las 3 (19/22/23), **0 duplicados restantes**, todas
+las fotos siguen alcanzables (HTTP 200).
+
+Consecuencia esperada: el `payload_hash` local de esas 3 quedó desfasado
+(hash calculado con la lista con duplicados) → el sync las marcó
+`UPDATE_PENDING`. Se resolvió con un `update` real vía el proxy: los 3 PUT
+fueron **no-op de contenido** (19→19, 22→22, 23→23 fotos; 6→6
+características; plan, título y precio idénticos) y **consumieron 0 créditos**
+(el aviso ya existía → no se pide saldo). Estado final: 30 `PUBLISHED`,
+**0 `UPDATE_PENDING`**, 0 `ERROR`.
 
 ### El DELETE de RELA no borra: pone OFFLINE
 
@@ -912,6 +927,11 @@ local) y **0 `UPDATE_PENDING` / 0 `ERROR`**.
 
 **Créditos: 0 SIMPLE** (0 DESTACADO, 0 HOME) → para publicar `DA-P0027`,
 `PR-P0001` o `HS-P0003` hay que pedirle créditos a la inmobiliaria.
+
+> **Pedido redactado:** `docs/integrations/RELA-EMAIL-QUINTOANDAR.md` (sección 1:
+> email nuevo, con el contexto real de producción y el pedido de **3 créditos
+> SIMPLE**; la sección 2 conserva el email del 9/11 como histórico del hilo
+> `SP-61526`). No lo mandamos nosotros: lo envía el dueño.
 
 Snapshot del estado final (registro local, gitignored):
 `docs/backups/rela-avisos-online-20261201.json`.
