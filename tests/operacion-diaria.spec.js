@@ -177,7 +177,7 @@ test.describe('Operación diaria — encuesta post-visita automática (28/11)', 
     expect(apertura).toBeLessThan(primerAwait);
     expect(fn).toContain('popup.location.replace(url)');
     expect(fn).toContain('Pegalo en el chat del lead');
-    expect((fn.match(/popup\.close\(\)/g) || []).length).toBe(3); // finalizada, sin WhatsApp y error
+    expect((fn.match(/popup\.close\(\)/g) || []).length).toBe(4); // finalizada, sin WhatsApp, error y SIN VISITA COMPLETADA (1/12)
     // El botón manual NO pide apertura temprana (no hay doble pestaña).
     expect(crm).toContain('sendSurveyForProperty(lead, propId, propTitle, panel);');
   });
