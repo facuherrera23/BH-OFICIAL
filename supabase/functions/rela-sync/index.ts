@@ -20,13 +20,38 @@ import { pullRelaContacts } from '../_shared/rela-leads.ts';
 type ListingRow = {
   id: string; property_id: string; codigo_aviso: string;
   status: string; payload_hash: string | null;
+  auto_push_attempts: number | null;
 };
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
 
+/* AUTO-PUSH (2026-12-01): los UPDATE_PENDING cuyo aviso sigue ONLINE se
+   reenvían solos en cada corrida. El dueño edita la propiedad en el CRM y el
+   cambio llega a ZonaProp sin tocar el panel. Frenos duros (ver el bloque en
+   el loop): nunca fantasmas ni OFFLINE (consumen crédito), dry_run/preview
+   no tocan nada, tope por corrida + presupuesto de tiempo, y 3 fallos
+   seguidos degradan la fila a ERROR (intervención manual). */
+const AUTO_PUSH_MAX_PER_RUN = 8;
+const AUTO_PUSH_MAX_ATTEMPTS = 3;
+const AUTO_PUSH_BUDGET_MS = 60_000;
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function enc(s: string): string { return encodeURIComponent(s); }
+
+function auditRela(supabase: ReturnType<typeof createClient>, action: string, metadata: Record<string, unknown>, status: 'success' | 'error' = 'success') {
+  return supabase.rpc('insert_audit_log', {
+    p_user_id: null, p_role_snapshot: null, p_broker_id: null,
+    p_action: action, p_module: 'rela',
+    p_table_name: null, p_record_id: null,
+    p_entity_type: null, p_entity_id: null, p_entity_label: null,
+    p_old_data: null, p_new_data: null, p_changed_fields: null,
+    p_metadata: metadata, p_status: status, p_error_code: null,
+    p_ip: null, p_user_agent: null, p_session_id: null, p_request_id: crypto.randomUUID(),
+  }).then(({ error }: { error: unknown }) => { if (error) console.error('[rela-sync][audit]', error); });
 }
 
 Deno.serve(async (req: Request) => {
@@ -91,12 +116,20 @@ Deno.serve(async (req: Request) => {
   if (!cfgRow.dry_run) {
     const { data: rows } = await supabase
       .from('rela_listings')
-      .select('id, property_id, codigo_aviso, status, payload_hash')
+      .select('id, property_id, codigo_aviso, status, payload_hash, auto_push_attempts')
       .in('status', ['PUBLISHED', 'UPDATE_PENDING', 'ERROR']);
     listings = (rows ?? []) as ListingRow[];
   }
 
   const results: Array<Record<string, unknown>> = [];
+  /* Presupuesto del auto-push: cuenta desde el inicio del loop de avisos.
+     Con tope de 8 y ~60s de presupuesto, la corrida entera (contactos +
+     reconciliación + pushes) queda holgada dentro del wall clock del plan
+     free; lo que no entra, entra en la corrida siguiente (10 min). */
+  const pushDeadline = Date.now() + AUTO_PUSH_BUDGET_MS;
+  let autoPushEnviados = 0;
+  let autoPushFallos = 0;
+  const autopush: Array<Record<string, unknown>> = [];
 
   /* El resumen de avisos ONLINE se trae UNA vez por corrida y se comparte
      entre el loop de avisos y la cobertura. Antes cada aviso repetía el GET
@@ -152,6 +185,10 @@ Deno.serve(async (req: Request) => {
       let drift = false;
       // `pendiente` = hay que republicar este aviso (estado UPDATE_PENDING).
       let pendiente = false;
+      /* Payload canónico del CRM (sólo queda seteado si la propiedad valida):
+         con él se computa el hash del drift Y se arma el PUT del auto-push. */
+      let payloadCanonico: ReturnType<typeof mapPropertyToRela> | null = null;
+      let hashCanonico: string | null = null;
       if (remoto.online) {
         newStatus = 'PUBLISHED';
         if (prop) {
@@ -166,7 +203,7 @@ Deno.serve(async (req: Request) => {
             ubicacionMap: cfgRow.ubicacion_map,
           });
           if (errors.length === 0) {
-            const hash = hashPayload(mapPropertyToRela(prop as BhProperty, {
+            payloadCanonico = mapPropertyToRela(prop as BhProperty, {
               codigoInmobiliaria: cfgRow.codigo_inmobiliaria,
               plan: cfgRow.plan_default,
               contactoNombre: cfgRow.contacto_nombre,
@@ -175,14 +212,15 @@ Deno.serve(async (req: Request) => {
               catalogMapping: cfgRow.catalog_mapping,
               tipoPropiedadMap: cfgRow.tipo_propiedad_map,
               ubicacionMap: cfgRow.ubicacion_map,
-            }));
+            });
+            hashCanonico = hashPayload(payloadCanonico);
             /* Drift local → remoto.
                `payload_hash` NULL = el aviso NUNCA se publicó con nuestro
                mapper (entró por el panel/import de RELA o la fila la creó la
                cobertura): no hay baseline con el que comparar, así que el
                aviso está online pero su contenido NO es el que mandaría el
                CRM → también hay que republicar. */
-            drift = hash !== l.payload_hash;
+            drift = hashCanonico !== l.payload_hash;
             entry.payload_changed = drift;
             entry.payload_origen = l.payload_hash == null ? 'nunca_publicado' : 'hash_guardado';
             /* Un aviso IMPORTADO por RELA (tiene código propio numérico, tipo
@@ -237,8 +275,141 @@ Deno.serve(async (req: Request) => {
         // justo lo que hay que ver en el panel (el aviso sigue online, pero
         // su contenido NO es el del CRM → hay que reintentar).
         ...(remoto.online && !pendiente ? { last_error: null } : {}),
+        // El contador del auto-push se rearma cuando el aviso está al día
+        // (online y sin drift): un episodio de fallos viejo no debe bloquear
+        // el próximo cambio real.
+        ...(remoto.online && !pendiente ? { auto_push_attempts: 0 } : {}),
         ...(newStatus ? { status: newStatus } : {}),
       }).eq('id', l.id);
+
+      /* AUTO-PUSH (2026-12-01): el aviso online con drift se reenvía SOLO
+         desde acá. `pendiente` ya implica: aviso ONLINE, gestionado por el
+         CRM (codigoRemotoEsNuestro) y con validación OK (si no, no hay hash).
+         Frenos adicionales, en orden:
+         · NUNCA un fantasma (`remoto.zombie`): revivirlo consume 1 crédito →
+           ese caso queda para el botón del panel, que pide confirmación.
+         · Nada en dry_run (el select de arriba ya vino vacío) ni en corridas
+           preview (import histórico del dueño).
+         · Tope por corrida y presupuesto de tiempo: el cron corre cada
+           10 min, lo que no entra acá entra en la corrida siguiente.
+         · 3 intentos fallidos seguidos → ERROR: deja de reintentarse solo y
+           el motivo queda visible en el panel (el botón "Actualizar" rearma
+           el contador al tener éxito).
+         Las protecciones del PUT son las mismas del botón manual
+         (rela-proxy): plan real del aviso (no degradar DESTACADO/HOME),
+         características sólo-RELA conservadas y guard de fotos (el PUT
+         reemplaza la lista completa: si RELA tiene MÁS fotos que el CRM, no
+         se toca nada). */
+      if (
+        pendiente && remoto.online && !remoto.zombie && payloadCanonico && hashCanonico
+        && body.preview !== true
+        && (l.auto_push_attempts ?? 0) < AUTO_PUSH_MAX_ATTEMPTS
+        && autoPushEnviados < AUTO_PUSH_MAX_PER_RUN
+        && Date.now() < pushDeadline
+      ) {
+        autoPushEnviados += 1;
+        try {
+          const fotosCrm = Array.isArray((payloadCanonico.multimedia as { imagenes?: unknown[] } | undefined)?.imagenes)
+            ? (payloadCanonico.multimedia as { imagenes: unknown[] }).imagenes.length
+            : 0;
+          const fotosRemotasRaw = (aviso?.multimedia as { imagenes?: Array<{ urlImagenOriginal?: string | null }> } | undefined)?.imagenes;
+          const fotosRemotas = Array.isArray(fotosRemotasRaw)
+            ? fotosRemotasRaw.filter((f) => String(f?.urlImagenOriginal || '').trim() !== '').length
+            : 0;
+          if (aviso && fotosRemotas > fotosCrm) {
+            /* Guard de fotos: no se puede comparar un aviso sin detalle
+               (aviso null → fotosRemotas 0 → pasa); con detalle y MÁS fotos
+               en RELA, se omite SIN contar intento (no es un error
+               transitorio: falta cargar fotos en el CRM). Queda
+               UPDATE_PENDING con el motivo en last_error. */
+            const mensaje = `Auto-push omitido: el aviso en RELA tiene ${fotosRemotas} fotos y la propiedad ${fotosCrm}. Actualizarlo eliminaría fotos: cargá las fotos en el CRM o actualizá a mano desde el panel.`;
+            await supabase.from('rela_listings').update({
+              last_error: mensaje, last_sync_at: new Date().toISOString(),
+            }).eq('id', l.id);
+            entry.autopush = 'omitido_fotos';
+            autopush.push({ codigo_aviso: remoto.codigo, resultado: 'omitido_fotos', fotos_remotas: fotosRemotas, fotos_crm: fotosCrm });
+          } else {
+            const payload = JSON.parse(JSON.stringify(payloadCanonico)) as NonNullable<typeof payloadCanonico>;
+            if (planRemoto && planRemoto !== payload.publicacion.tipoDePublicacion) {
+              payload.publicacion.tipoDePublicacion = planRemoto;
+            }
+            const caracRemotas = Array.isArray(aviso?.caracteristicas)
+              ? (aviso!.caracteristicas as Array<{ id: string | number; valor: string }>)
+                .map((c) => ({ id: String(c.id), valor: String(c.valor ?? '') }))
+              : [];
+            if (caracRemotas.length) {
+              const idsNuestras = new Set((payload.caracteristicas || []).map((c) => String(c.id)));
+              const extra = caracRemotas.filter((c) => !idsNuestras.has(String(c.id)));
+              if (extra.length) payload.caracteristicas = [...(payload.caracteristicas || []), ...extra];
+            }
+            const remotePayload = remoto.origen === 'codigo_remoto'
+              ? { ...payload, codigoAviso: remoto.codigo }
+              : payload;
+            const resp = (await client.request('PUT', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/avisos/${enc(remoto.codigo)}`, remotePayload)) as Record<string, unknown> | Array<Record<string, unknown>>;
+            const arr = (Array.isArray(resp) ? resp[0] : resp) as Record<string, unknown> | undefined;
+            const relaErrors = (arr?.errors as unknown[]) || [];
+            const warnings = (arr?.warnings as unknown[]) || [];
+            const remoteStatus = (arr?.estado as string) || null;
+            const idAviso = (arr?.idAviso as number) ?? remoto.idAviso;
+            const failed = relaErrors.length > 0 || arr?.error === true;
+            const published = !failed && remoteStatus === 'ONLINE';
+            const errorText = (relaErrors as Array<{ messageCode?: string; messageText?: string }>)
+              .map((e) => `${e.messageCode}: ${e.messageText}`)
+              .join(' | ');
+            if (failed) {
+              const intentos = (l.auto_push_attempts ?? 0) + 1;
+              await supabase.from('rela_listings').update({
+                status: intentos >= AUTO_PUSH_MAX_ATTEMPTS ? 'ERROR' : 'UPDATE_PENDING',
+                auto_push_attempts: intentos,
+                last_error: errorText || 'RELA rechazó la actualización automática',
+                last_warnings: warnings,
+                remote_status: remoteStatus, id_aviso_navplat: idAviso,
+                remote_snapshot: arr, last_sync_at: new Date().toISOString(),
+              }).eq('id', l.id);
+              autoPushFallos += 1;
+              entry.autopush = 'error';
+              autopush.push({ codigo_aviso: remoto.codigo, resultado: 'error', intentos, error: errorText });
+              await auditRela(supabase, 'rela_autopush_error', {
+                property_id: l.property_id, codigo_aviso: remoto.codigo,
+                intentos, error: errorText,
+              }, 'error');
+            } else {
+              await supabase.from('rela_listings').update({
+                status: published ? 'PUBLISHED' : 'UPDATE_PENDING',
+                remote_status: remoteStatus, id_aviso_navplat: idAviso,
+                last_warnings: warnings, last_error: null,
+                /* El hash se graba SOLO si RELA aceptó (mismo criterio que el
+                   botón manual): un rechazo deja el drift visible para el
+                   próximo intento. */
+                payload_hash: hashCanonico,
+                auto_push_attempts: 0,
+                remote_snapshot: arr, last_sync_at: new Date().toISOString(),
+              }).eq('id', l.id);
+              entry.autopush = 'enviado';
+              autopush.push({ codigo_aviso: remoto.codigo, resultado: published ? 'online' : (remoteStatus ?? 'sin estado') });
+              await auditRela(supabase, 'rela_autopush', {
+                property_id: l.property_id, codigo_aviso: remoto.codigo,
+                remote_status: remoteStatus, warnings: warnings.length,
+              });
+            }
+          }
+        } catch (err) {
+          const intentos = (l.auto_push_attempts ?? 0) + 1;
+          const message = String((err as Error)?.message ?? err).slice(0, 500);
+          await supabase.from('rela_listings').update({
+            status: intentos >= AUTO_PUSH_MAX_ATTEMPTS ? 'ERROR' : 'UPDATE_PENDING',
+            auto_push_attempts: intentos,
+            last_error: `Auto-push: ${message}`,
+            last_sync_at: new Date().toISOString(),
+          }).eq('id', l.id);
+          autoPushFallos += 1;
+          entry.autopush = 'error';
+          autopush.push({ codigo_aviso: remoto.codigo, resultado: 'error', intentos, error: message });
+          await auditRela(supabase, 'rela_autopush_error', {
+            property_id: l.property_id, codigo_aviso: remoto.codigo, intentos, error: message,
+          }, 'error');
+        }
+      }
     } catch (err) {
       entry.error = (err as Error).message;
       await supabase.from('rela_listings').update({ last_error: (err as Error).message }).eq('id', l.id);
@@ -314,6 +485,10 @@ Deno.serve(async (req: Request) => {
       : { contacts }),
     processed: results.length,
     results,
+    autopush,
+    ...(autoPushEnviados || autoPushFallos
+      ? { autopush_resumen: { enviados: autoPushEnviados, fallos: autoPushFallos } }
+      : {}),
     cobertura,
     online_avisos: online.length,
     ...(onlineError ? { online_error: onlineError } : {}),

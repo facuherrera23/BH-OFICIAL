@@ -738,6 +738,36 @@ Implementado en **dos copias que tienen que quedar en paridad**:
 - Un aviso online con el payload local desactualizado queda `UPDATE_PENDING`
   (el reconcile y la cobertura **no** lo pisan a `PUBLISHED`).
 
+### Auto-push de `UPDATE_PENDING` (2026-12-01)
+
+El dueño edita la propiedad en el CRM y el cambio llega a ZonaProp sin tocar
+el panel: el propio cron de 10 minutos **reenvía los `UPDATE_PENDING` cuyo
+aviso sigue ONLINE** (update puro, NO consume créditos). Los frenos, todos
+con guard en `tests/rela-preflight.spec.js`:
+
+- **Nunca un fantasma** (`remoto.zombie`) ni un aviso OFFLINE: revivirlos
+  consume 1 crédito → ese caso queda para el botón "Actualizar" del panel,
+  que pasa por el pre-check de créditos de `rela-proxy`.
+- **Sólo avisos gestionados por el CRM** (`codigoRemotoEsNuestro`): los 22
+  importados con código numérico son un espejo del CRM — actualizarlos
+  automático pisaría contenido de RELA/GVAmax (fotos, características).
+- **dry_run y `preview` no tocan nada** (el select de listings ya está dentro
+  del guard de `dry_run`; el push además se salta en corridas `preview:true`).
+- **Mismas protecciones del PUT manual**: el plan real del aviso manda (no
+  degrada DESTACADO/HOME), las características sólo-RELA se conservan y el
+  **guard de fotos** corta si RELA tiene más fotos que el CRM (queda
+  `UPDATE_PENDING` con el motivo en `last_error`, sin contar intento).
+- **Tope por corrida** (`AUTO_PUSH_MAX_PER_RUN = 8`) + presupuesto de 60s:
+  lo que no entra entra en la corrida siguiente (10 min).
+- **3 fallos consecutivos → `ERROR`** (`rela_listings.auto_push_attempts`,
+  migración `20261201000002`): deja de reintentarse solo y el motivo queda
+  visible en el panel. El contador se rearma con cualquier éxito — sea del
+  propio auto-push o del botón "Actualizar" (`rela-proxy` escribe
+  `auto_push_attempts = 0` cuando RELA acepta, junto al `payload_hash`).
+- El hash se graba **sólo si RELA aceptó** (mismo criterio del botón manual).
+- Trazas: audit_log `rela_autopush` / `rela_autopush_error` (module `rela`)
+  y el array `autopush` + `autopush_resumen` en la respuesta de la corrida.
+
 ### Estado real (verificado el 30/11/2026)
 
 | Estado | Filas | Significado |

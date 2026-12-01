@@ -20,6 +20,7 @@ const SYNC = path.join(ROOT, 'supabase', 'functions', 'rela-sync', 'index.ts');
 const MIG = path.join(ROOT, 'supabase', 'migrations', '20261107000001_rela_preflight_no_publicables.sql');
 const MIG_PREVIEW = path.join(ROOT, 'supabase', 'migrations', '20261130000002_rela_sync_preview_no_import.sql');
 const MIG_IMPORT = path.join(ROOT, 'supabase', 'migrations', '20261201000001_rela_cron_importa_leads.sql');
+const MIG_AUTOPUSH = path.join(ROOT, 'supabase', 'migrations', '20261201000002_rela_autopush.sql');
 const NOTIFY = path.join(ROOT, 'supabase', 'functions', 'notify-new-lead', 'index.ts');
 const PORTALES = path.join(ROOT, 'assets', 'js', 'admin-portales.js');
 
@@ -30,6 +31,7 @@ const syncSrc = fs.readFileSync(SYNC, 'utf8');
 const migSrc = fs.readFileSync(MIG, 'utf8');
 const migPreviewSrc = fs.readFileSync(MIG_PREVIEW, 'utf8');
 const migImportSrc = fs.readFileSync(MIG_IMPORT, 'utf8');
+const migAutopushSrc = fs.readFileSync(MIG_AUTOPUSH, 'utf8');
 const notifySrc = fs.readFileSync(NOTIFY, 'utf8');
 const portalesSrc = fs.readFileSync(PORTALES, 'utf8');
 
@@ -342,7 +344,8 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     expect(iUpsert).toBeGreaterThan(-1);
     expect(iTry).toBeGreaterThan(iUpsert);
     expect(fnSrc.slice(iUpsert, iTry)).not.toContain('payload_hash');
-    expect(fnSrc).toContain('if (!failed) update.payload_hash = payloadHash;');
+    // 2026-12-01 (auto-push): el éxito también rearma auto_push_attempts.
+    expect(fnSrc).toContain('if (!failed) { update.payload_hash = payloadHash; update.auto_push_attempts = 0; }');
   });
 
   test('una actualización NO puede borrar fotos que el CRM no tiene', () => {
@@ -479,5 +482,100 @@ test.describe('RELA — el polling de contactos importa leads SIN emails (1/12/2
     const leads = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-leads.ts'), 'utf8');
     expect(leads).toContain('if (preview) {');
     expect(leads).toContain('continue;');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AUTO-PUSH (2026-12-01): el cron rela-sync (cada 10 min) reenvía solo los
+// UPDATE_PENDING cuyo aviso sigue ONLINE. El dueño edita la propiedad en el
+// CRM y el cambio llega a ZonaProp sin tocar el panel.
+//
+// Frenos duros (cada uno tiene su guard): nunca un fantasma (revivirlo
+// consume 1 crédito), nunca OFFLINE, dry_run/preview no tocan nada, tope por
+// corrida + presupuesto de tiempo, 3 fallos seguidos → ERROR (manual), y las
+// protecciones del PUT manual (plan real, características, guard de fotos).
+// ---------------------------------------------------------------------------
+test.describe('RELA — auto-push de UPDATE_PENDING en el cron', () => {
+  test('sólo empuja lo ya pendiente y ONLINE: la condición exige pendiente + online + no-zombie', () => {
+    expect(syncSrc).toContain('AUTO-PUSH');
+    // `pendiente` ya implica online + gestionado por el CRM (codigoRemotoEsNuestro)
+    // + validación OK. El push no puede saltarse esa compuerta.
+    expect(syncSrc).toMatch(/pendiente && remoto\.online && !remoto\.zombie/);
+    // El contador del intento anterior puede bloquear el push (3 fallos).
+    expect(syncSrc).toContain('(l.auto_push_attempts ?? 0) < AUTO_PUSH_MAX_ATTEMPTS');
+  });
+
+  test('el PUT del auto-push replica las protecciones del botón manual', () => {
+    // El PUT existe en el sync.
+    expect(syncSrc).toContain("client.request('PUT'");
+    // Guard de fotos: si RELA tiene MÁS fotos que el CRM, no se toca nada.
+    expect(syncSrc).toContain('fotosRemotas > fotosCrm');
+    // El plan REAL del aviso manda (no degradar DESTACADO/HOME a SIMPLE).
+    expect(syncSrc).toContain('payload.publicacion.tipoDePublicacion = planRemoto;');
+    // Las características sólo-RELA se conservan (el PUT reemplaza la lista).
+    expect(syncSrc).toContain('caracRemotas');
+    // Sin cambios de código: el PUT va al código real del aviso remoto.
+    expect(syncSrc).toContain('/avisos/${enc(remoto.codigo)}`');
+  });
+
+  test('el hash se graba sólo si RELA aceptó, igual que en el botón manual', () => {
+    // Éxito → hash + contador en 0. Fallo → intentos, jamás el hash.
+    expect(syncSrc).toContain('payload_hash: hashCanonico,');
+    expect(syncSrc).toContain('auto_push_attempts: 0,');
+    expect(syncSrc).toContain('auto_push_attempts: intentos,');
+    // El hash del drift sale del MISMO payload canónico que manda el PUT.
+    expect(syncSrc).toContain('drift = hashCanonico !== l.payload_hash;');
+  });
+
+  test('3 fallos seguidos degradan a ERROR y el éxito rearma el contador', () => {
+    expect(syncSrc).toMatch(/status: intentos >= AUTO_PUSH_MAX_ATTEMPTS \? 'ERROR' : 'UPDATE_PENDING'/);
+    // Al día (online y sin drift) → contador en 0.
+    expect(syncSrc).toContain("...(remoto.online && !pendiente ? { auto_push_attempts: 0 } : {}),");
+    // El botón manual del panel también rearma (un arreglo a mano vuelve a
+    // habilitar el auto-push).
+    expect(fnSrc).toContain('update.auto_push_attempts = 0;');
+  });
+
+  test('tope por corrida y presupuesto de tiempo (wall clock del plan free)', () => {
+    expect(syncSrc).toMatch(/AUTO_PUSH_MAX_PER_RUN = \d+/);
+    expect(syncSrc).toMatch(/AUTO_PUSH_BUDGET_MS = \d+/);
+    expect(syncSrc).toContain('autoPushEnviados < AUTO_PUSH_MAX_PER_RUN');
+    expect(syncSrc).toContain('Date.now() < pushDeadline');
+  });
+
+  test('dry_run y preview no empujan nada', () => {
+    // El select de listings ya está dentro del guard de dry_run; el push,
+    // además, no corre en corridas preview (import histórico del dueño).
+    const iSelect = syncSrc.indexOf(".in('status', ['PUBLISHED', 'UPDATE_PENDING', 'ERROR'])");
+    const iDry = syncSrc.indexOf('if (!cfgRow.dry_run)');
+    expect(iDry).toBeGreaterThan(-1);
+    expect(iDry).toBeLessThan(iSelect);
+    expect(syncSrc).toContain('body.preview !== true');
+  });
+
+  test('la corrida deja traza en el audit_log y en la respuesta', () => {
+    expect(syncSrc).toContain("'rela_autopush'");
+    expect(syncSrc).toContain("'rela_autopush_error'");
+    expect(syncSrc).toContain('autopush_resumen');
+    // La fila resumida del push en la respuesta de la corrida.
+    expect(syncSrc).toContain("entry.autopush");
+  });
+
+  test('la migración agrega el contador y es aditiva', () => {
+    expect(migAutopushSrc).toContain('ADD COLUMN IF NOT EXISTS auto_push_attempts');
+    expect(migAutopushSrc).not.toMatch(/DELETE\s+FROM/i);
+    expect(migAutopushSrc).not.toMatch(/DROP\s+(TABLE|COLUMN|FUNCTION)/i);
+    expect(migAutopushSrc).not.toMatch(/TRUNCATE/i);
+  });
+
+  test('el auto-push NUNCA toca filas PENDING (nuevo aviso = créditos)', () => {
+    // El push sólo existe colgado del flag `pendiente` (drift de un aviso ya
+    // online). Un PENDING requiere crear aviso nuevo: eso queda para el
+    // panel, con el pre-check de créditos de rela-proxy.
+    const iPendiente = syncSrc.indexOf('let pendiente = false;');
+    const iPush = syncSrc.indexOf('AUTO-PUSH (2026-12-01): el aviso online con drift');
+    const iPushCond = syncSrc.indexOf('pendiente && remoto.online', iPush);
+    expect(iPendiente).toBeGreaterThan(-1);
+    expect(iPushCond).toBeGreaterThan(iPendiente);
   });
 });

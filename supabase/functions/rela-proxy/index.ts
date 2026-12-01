@@ -769,8 +769,10 @@ async function handleRequest(req: Request): Promise<Response> {
           last_sync_at: new Date().toISOString(), remote_snapshot: arr,
         };
         if (published && !existing?.published_at) update.published_at = new Date().toISOString();
-        // El hash se graba SOLO si RELA aceptó el aviso (ver nota del upsert).
-        if (!failed) update.payload_hash = payloadHash;
+        // El hash se graba SOLO si RELA aceptó el aviso (ver nota del
+        // upsert). El contador del auto-push se rearma acá también: un aviso
+        // que el dueño arregla a mano vuelve a participar del auto-push.
+        if (!failed) { update.payload_hash = payloadHash; update.auto_push_attempts = 0; }
         await supabase.from('rela_listings').update(update).eq('property_id', propertyId);
 
         await audit(supabase, action === 'publish' ? 'rela_publish' : 'rela_update', {
