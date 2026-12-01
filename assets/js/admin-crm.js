@@ -2051,6 +2051,17 @@ async function ensureSurveyToken(leadId, propertyId) {
   throw new Error(ins.error.message);
 }
 
+/* 1/12: ¿hay visita COMPLETADA de este (lead, propiedad)? Un solo helper para
+   el funnel (sendSurveyForProperty) y el reset (la encuesta nueva necesita su
+   propia visita completada). Fail-open (null): el trigger de la DB aplica la
+   misma regla igual (migración 20261201000003). */
+async function visitaCompletada(leadId, propId) {
+  try {
+    var vchk = await db().from('visits').select('id').eq('lead_id', leadId).eq('property_id', propId).eq('status', 'completada').is('deleted_at', null).limit(1);
+    return vchk.error ? null : !!(vchk.data && vchk.data.length);
+  } catch (_) { return null; }
+}
+
 async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly) {
   /* 28/11/2026: en el envío automático abrimos la pestaña ANTES de cualquier
      await. Chrome mantiene la "transient user activation" ~5 s desde el clic
@@ -2066,11 +2077,7 @@ async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly) 
        propiedad para este lead, no se crea ni se envía nada. Si la consulta
        falla (null) no bloqueamos por UX: el trigger de la DB aplica la misma
        regla igual (migración 20261201000003). */
-    var visio = null;
-    try {
-      var vchk = await db().from('visits').select('id').eq('lead_id', lead.id).eq('property_id', propId).eq('status', 'completada').is('deleted_at', null).limit(1);
-      visio = vchk.error ? null : !!(vchk.data && vchk.data.length);
-    } catch (_) { visio = null; }
+    var visio = await visitaCompletada(lead.id, propId);
     if (visio === false) {
       if (popup) { try { popup.close(); } catch (_) {} }
       toast('Esta propiedad no tiene visita completada para este lead: cerrá la visita ("Fui") antes de enviar la encuesta.', 'error');
@@ -2175,8 +2182,28 @@ async function resetSurveyForProperty(lead, propId, panel) {
     updateSurveyChip(panel, propId, 'reset');
     var btn = panel.querySelector('[data-survey-action="reset"][data-prop-id="' + propId + '"]');
     if (btn) btn.remove();
+    /* 1/12: la encuesta NUEVA necesita SU propia visita completada (segunda
+       visita). Si todavía no existe, se muestra el chip "Sin visita" en vez
+       de un botón que va a fallar. Mismo helper que el funnel. */
+    var visio = await visitaCompletada(lead.id, propId);
     var sbtn = panel.querySelector('[data-survey-action="send"][data-prop-id="' + propId + '"]');
-    if (!sbtn) {
+    if (visio === false) {
+      if (sbtn) sbtn.remove();
+      var badge2 = panel.querySelector('[data-survey-badge="' + propId + '"]');
+      var item2 = badge2 ? badge2.closest('.crm-prop-item') : null;
+      if (item2 && !item2.querySelector('[data-survey-sin-visita]')) {
+        var chip = document.createElement('span');
+        chip.setAttribute('data-survey-sin-visita', propId);
+        chip.title = 'Sin visita completada de esta propiedad para este lead: cerrá la segunda visita (Fui) y recién ahí se puede enviar la encuesta.';
+        chip.style.cssText = 'font-size:10px;color:var(--text-dim);display:inline-flex;align-items:center;gap:4px;opacity:.65;white-space:nowrap;';
+        chip.innerHTML = '<i class="fas fa-clipboard-list" style="opacity:.6;"></i> Sin visita';
+        item2.insertBefore(chip, item2.querySelector('[data-action="removeProp"]'));
+      }
+      toast('Encuesta archivada. Para generar la nueva, cerrá la segunda visita ("Fui").', 'success');
+      return;
+    }
+    var sbtn2 = sbtn;
+    if (!sbtn2) {
       var badge = panel.querySelector('[data-survey-badge="' + propId + '"]');
       var item = badge ? badge.closest('.crm-prop-item') : null;
       if (item) {
@@ -2192,8 +2219,8 @@ async function resetSurveyForProperty(lead, propId, panel) {
         nb.addEventListener('click', function () { sendSurveyForProperty(lead, this.dataset.propId, this.dataset.propTitle, panel); });
       }
     } else {
-      sbtn.innerHTML = '<i class="fab fa-whatsapp"></i> Encuesta';
-      sbtn.title = 'Enviar encuesta de visita por WhatsApp';
+      sbtn2.innerHTML = '<i class="fab fa-whatsapp"></i> Encuesta';
+      sbtn2.title = 'Enviar encuesta de visita por WhatsApp';
     }
     toast('Encuesta archivada. La próxima se genera nueva.', 'success');
   } catch (e) { toast('Error al reiniciar: ' + e.message, 'error'); }

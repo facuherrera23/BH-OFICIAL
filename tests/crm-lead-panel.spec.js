@@ -175,16 +175,32 @@ test.describe('CRM — el panel del lead abre (guard de ReferenceError)', () => 
 // ---------------------------------------------------------------------------
 test.describe('CRM — la encuesta requiere visita completada', () => {
   test('el funnel valida la visita completada ANTES de crear el token', () => {
+    // El chequeo vive en el helper visitaCompletada (compartido con el reset).
+    const iH = crmSrc.indexOf('async function visitaCompletada(');
+    expect(iH).toBeGreaterThan(-1);
+    const helper = crmSrc.slice(iH, crmSrc.indexOf('\n}', iH));
+    expect(helper).toContain(".eq('status', 'completada')");
     const iFn = crmSrc.indexOf('async function sendSurveyForProperty(');
     expect(iFn).toBeGreaterThan(-1);
     const fn = crmSrc.slice(iFn, crmSrc.indexOf('\n/* Actualiza el estado del chip', iFn));
-    const iCheck = fn.indexOf(".eq('status', 'completada')");
+    const iCheck = fn.indexOf('visitaCompletada(');
     const iToken = fn.indexOf('ensureSurveyToken(');
-    expect(iCheck, 'el funnel consulta visitas completadas').toBeGreaterThan(-1);
+    expect(iCheck, 'el funnel consulta el helper de visita completada').toBeGreaterThan(-1);
     expect(iToken).toBeGreaterThan(iCheck);
     // Si no hay visita, NO se crea nada y NO se abre WhatsApp (popup cerrado).
     expect(fn).toContain('Esta propiedad no tiene visita completada');
     expect(fn).toContain('popup.close()');
+  });
+
+  test('el reset no recrea el botón sin su propia visita completada', () => {
+    // "Reiniciar" existe para la SEGUNDA visita: si aún no está completada,
+    // en vez del botón va el chip "Sin visita" (mismo helper que el funnel).
+    const iFn = crmSrc.indexOf('async function resetSurveyForProperty(');
+    expect(iFn).toBeGreaterThan(-1);
+    const fn = crmSrc.slice(iFn, crmSrc.indexOf('\nfunction bindSurveyActions', iFn));
+    expect(fn).toContain('visitaCompletada(lead.id, propId)');
+    expect(fn).toContain('data-survey-sin-visita');
+    expect(fn).toContain('cerrá la segunda visita');
   });
 
   test('el botón "Encuesta" por propiedad sólo se muestra con visita completada (o encuesta activa)', () => {
