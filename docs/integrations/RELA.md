@@ -540,11 +540,13 @@ para las pruebas**: la sandbox volvió y es espejo de producción.
 > 2026-12-01" al final del doc: los 13 avisos se republicaron, DA-P0001 y
 > DA-P0009 revivieron, y los 5 avisos de prueba son inofensivos). Queda:
 >
-> 1. **Publicar las 11 propiedades que siguen en la cola** — consume **1 crédito
->    SIMPLE cada una** y hay **8 disponibles** (faltan 3 créditos):
->    `DA-P0012`, `DA-P0014`, `DA-P0016`, `DA-P0019`, `DA-P0020`, `DA-P0024`,
->    `DA-P0025`, `DA-P0026`, `DA-P0027`, `HS-P0003`, `PR-P0001`.
->    **Requiere OK explícito del dueño** (gasta créditos).
+> 1. **Publicar las 3 propiedades que siguen en la cola** — consume **1 crédito
+>    SIMPLE cada una** y hoy hay **0 disponibles** (hay que pedirle créditos a
+>    la inmobiliaria): `DA-P0027`, `PR-P0001`, `HS-P0003`.
+>    Ojo con `HS-P0003`: tiene un aviso zombie OFFLINE que comparte
+>    `codigoAviso` con el aviso ONLINE de `HS-P0002` → al publicar, verificar
+>    que `HS-P0002` siga intacto (fotos, plan y título) antes de dar por bueno
+>    el resultado.
 > 2. **3 avisos de prueba OFFLINE que no se pueden borrar por API**
 >    (`60838444` HS-P0002, `60838490` HS-P0003, `60842445` DA-P0002): el DELETE
 >    de RELA pone OFFLINE, no borra, y estos nunca estuvieron online
@@ -843,6 +845,48 @@ aviso no está en el resumen online) → **consume 1 crédito SIMPLE cada uno**.
 - El GET de esos avisos a veces devuelve **500 transitorio** (de RELA, no
   nuestro): el reintento del siguiente sync lo resuelve.
 
+### El resolver NO daba "nuevo" por un aviso que ya existía (bug real)
+
+El cuerpo del aviso que devuelve RELA (`GET /avisos/{codigo}`) **no trae
+`idAviso`** (trae `codigoAviso`). El resolver miraba sólo `av.idAviso` → un
+aviso que **ya existía** se reportaba como `origen: 'nuevo'`:
+
+- el sync lo volvía a `PENDING` aunque estuviera ONLINE (medido: los 8 avisos
+  publicados el 1/12 volvieron a `PENDING` en la corrida siguiente);
+- el proxy pedía un crédito de más (o lo negaba, si no había).
+
+**Fix (las 2 copias, con paridad)**: un GET con cuerpo = el aviso EXISTE →
+`origen: 'asociado'`; el id y la publicación real se leen de
+`GET /avisos/{codigo}/status` (`idAvisoNavplat` + `publicacion`:
+`SIMPLE`/`DESTACADO`/`HOME` = online, `OFFLINE` = dado de baja). Sólo un **404**
+(es decir: no existe) habilita la creación; un **403** (existe pero no se puede
+leer con nuestro código) NO la habilita; y un **500 transitorio** **lanza el
+error** en vez de asumir "nuevo" (así nunca se publica un aviso paralelo).
+
+Además, el crédito se pide **sólo cuando el aviso no existe**
+(`remoto.origen === 'nuevo'`), no cuando la fila local quedó vieja: con 0
+créditos, el botón "Actualizar" se negaba a tocar un aviso vivo.
+
+### Publicación de 8 propiedades con los 8 créditos disponibles (1/12)
+
+`DA-P0012`, `DA-P0014`, `DA-P0016`, `DA-P0019`, `DA-P0020`, `DA-P0024`,
+`DA-P0025`, `DA-P0026` → las 8 con **200 / ok / ONLINE / 0 errores**, 1 crédito
+SIMPLE cada una (8 → **0**). Quedan 3 en la cola sin crédito: `DA-P0027`,
+`PR-P0001`, `HS-P0003`.
+
+### RELA deduplica las fotos por CONTENIDO (no es pérdida de datos)
+
+Al publicar, 3 avisos quedaron con menos fotos que el CRM (DA-P0014 19/24,
+DA-P0024 22/27, DA-P0025 23/26). Medido con hash sha1 de los bytes: **cada foto
+"perdida" es un duplicado byte a byte de otra foto de la misma propiedad**
+(la misma foto subida dos veces a Cloudinary con nombres distintos). RELA
+guarda una sola copia → **no se perdió nada**.
+
+Ojo: el CRM **no** deduplica y el generador de fichas tampoco → esas 3
+propiedades muestran 2 veces la misma foto en el sitio público. Es un dato
+previo del CRM (no de la integración) y se limpia deduplicando `image_urls`
+en la propiedad.
+
 ### El DELETE de RELA no borra: pone OFFLINE
 
 - `DELETE /avisos/{codigo}` = "poner offline". Un aviso que **nunca estuvo
@@ -853,18 +897,21 @@ aviso no está en el resumen online) → **consume 1 crédito SIMPLE cada uno**.
 - `HS-P0002` / `HS-P0003` / `DA-P0002` comparten `codigo_aviso` con avisos
   online legítimos → no hay que tocar su identidad.
 
-### Estado real (verificado el 1/12/2026)
+### Estado real (verificado el 1/12/2026, tras publicar las 8)
 
 | Estado | Filas | Significado |
 |---|---|---|
-| `PUBLISHED` / `ONLINE` | 22 | online y con el payload sincronizado |
-| `PENDING` | 11 | en la cola, sin publicar (1 crédito SIMPLE cada una) |
+| `PUBLISHED` / `ONLINE` | 30 | online y con el payload sincronizado |
+| `PENDING` | 3 | en la cola, sin publicar (falta crédito SIMPLE) |
 | `BLOCKED` | 13 | propiedades vendidas (fuera de cola, no son errores) |
 
-En RELA hay **22 avisos online**: 13 gestionados por el CRM ( republicados) +
-2 resucitados (DA-P0001, DA-P0009) + 7 importados como espejo. El sync
-reporta `online_no_publicado: []` (todo online tiene fila local) y **0
-`UPDATE_PENDING`**.
+En RELA hay **30 avisos online**: 15 gestionados por el CRM (13 republicados
++ DA-P0001 y DA-P0009 resucitados) + 8 recién publicados + 7 importados como
+espejo. El sync reporta `online_no_publicado: []` (todo online tiene fila
+local) y **0 `UPDATE_PENDING` / 0 `ERROR`**.
+
+**Créditos: 0 SIMPLE** (0 DESTACADO, 0 HOME) → para publicar `DA-P0027`,
+`PR-P0001` o `HS-P0003` hay que pedirle créditos a la inmobiliaria.
 
 Snapshot del estado final (registro local, gitignored):
 `docs/backups/rela-avisos-online-20261201.json`.

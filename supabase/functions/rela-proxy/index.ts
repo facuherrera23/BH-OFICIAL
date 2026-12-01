@@ -328,14 +328,38 @@ async function resolveAvisoRemoto(
     return { codigo: codigoPropiedad, idAviso, estado: 'ONLINE', origen: 'sin_asociar' };
   }
 
-  // 2) no está en el resumen: puede existir igual (publicación caída o dada
-  //    de baja) → NO es 'nuevo'.
+  /* 2) no está en el resumen: puede existir igual (publicación recién hecha
+     que todavía no propagó al resumen, publicación caída o dada de baja)
+     → NO es 'nuevo'.
+     OJO: el cuerpo del aviso de RELA NO trae `idAviso` (trae `codigoAviso`),
+     así que mirar sólo `av.idAviso` daba "no existe" → el sync volvía a
+     PENDING un aviso que YA estaba ONLINE (medido el 1/12: los 8 avisos
+     recién publicados) y el proxy pedía un crédito de más.
+     El id real y la publicación están en `/avisos/{codigo}/status`
+     (`idAvisoNavplat` + `publicacion`: 'SIMPLE'/'DESTACADO'/'HOME' = online,
+     'OFFLINE' = dado de baja). */
   try {
     const av = await client.request('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}`) as Record<string, unknown>;
-    if (av && av.idAviso) {
-      return { codigo: codigoPropiedad, idAviso: Number(av.idAviso), estado: 'OFFLINE', origen: 'asociado' };
+    if (av && typeof av === 'object') {
+      let idAviso = av.idAviso != null ? Number(av.idAviso) : null;
+      let online = false;
+      try {
+        const st = await client.request('GET', `/v1/inmobiliarias/${enc(codigoInmobiliaria)}/avisos/${enc(codigoPropiedad)}/status`) as Record<string, unknown>;
+        if (st?.idAvisoNavplat != null) idAviso = Number(st.idAvisoNavplat);
+        const pub = String((st?.publicacion as string) || '').toUpperCase();
+        online = !!pub && pub !== 'OFFLINE' && pub !== 'NULL' && pub !== 'UNDEFINED';
+      } catch { /* sin status: se asume que no está online */ }
+      return { codigo: codigoPropiedad, idAviso, estado: online ? 'ONLINE' : 'OFFLINE', origen: 'asociado' };
     }
-  } catch { /* 403/404: no existe con nuestro código */ }
+  } catch (err) {
+    /* Sólo un 404 (no existe con nuestro código) o un 403 (existe pero no se
+       puede leer con este código) son concluyentes. Con un 500 transitorio NO
+       se puede afirmar que sea nuevo: si se tratara como 'nuevo', el panel
+       publicaría un aviso paralelo sobre el mismo código. */
+    const status = (err as { status?: number }).status;
+    if (status === 403) return { codigo: codigoPropiedad, idAviso: null, estado: 'OFFLINE', origen: 'asociado' };
+    if (status != null && status !== 404) throw err;
+  }
 
   return { codigo: codigoPropiedad, idAviso: null, estado: null, origen: 'nuevo' };
 }
@@ -659,8 +683,13 @@ async function handleRequest(req: Request): Promise<Response> {
         }, 409);
       }
 
-      // Sólo hace falta crédito cuando el aviso NO existe todavía.
-      if (remoto.origen === 'nuevo' || !existing || existing.status === 'PENDING') {
+      /* Sólo hace falta crédito cuando el aviso NO existe todavía. La
+         condición es la RESOLUCIÓN, no el estado de la fila local: si el
+         aviso existe (origen 'asociado'/'codigo_remoto') y la fila local
+         quedó vieja (PENDING), el update es una publicación en firme y no
+         debe depender de que queden créditos (con 0 créditos, el botón
+         "Actualizar" se negaba a tocar un aviso vivo). */
+      if (remoto.origen === 'nuevo') {
         const disp = (await client.request('GET', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/disponibilidad`)) as { disponibles?: Array<{ planDePublicacion: string; cantidadDisponible: number }> } | null;
         const plan = (disp?.disponibles || []).find((d) => d.planDePublicacion === cfg.plan);
         if (plan && Number(plan.cantidadDisponible) <= 0) {

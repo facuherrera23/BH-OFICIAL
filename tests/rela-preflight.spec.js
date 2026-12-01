@@ -191,6 +191,39 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     expect(canon).toMatch(/online: false[\s\S]{0,60}origen: 'asociado'/);
   });
 
+  test('un aviso que existe pero cuyo GET no trae idAviso NO se toma por nuevo', () => {
+    // El cuerpo del aviso de RELA NO trae `idAviso` (trae `codigoAviso`).
+    // Mirar sólo `av.idAviso` daba "no existe" → el sync volvía a PENDING un
+    // aviso que YA estaba ONLINE (medido el 1/12 con los 8 avisos recién
+    // publicados) y el proxy pedía un crédito de más.
+    // El id y la publicación real están en `/avisos/{codigo}/status`
+    // (`idAvisoNavplat` + `publicacion`: SIMPLE/DESTACADO/HOME = online).
+    for (const src of [inline, canon]) {
+      expect(src).toContain('/status');
+      expect(src).toContain('idAvisoNavplat');
+      expect(src).toContain("pub !== 'OFFLINE'");
+      expect(src).not.toContain('if (av && av.idAviso)');
+    }
+  });
+
+  test('un 500 de RELA NO habilita la creación de un aviso paralelo', () => {
+    // Sólo un 404 (no existe) o 403 (existe pero no se puede leer) son
+    // concluyentes. Con un 500 transitorio no se puede afirmar que sea
+    // nuevo → se propaga el error en vez de publicar un duplicado.
+    for (const src of [inline, canon]) {
+      expect(src).toContain("if (status != null && status !== 404) throw err;");
+      expect(src).toContain("if (status === 403)");
+    }
+  });
+
+  test('el crédito sólo se pide cuando el aviso NO existe (no por una fila local vieja)', () => {
+    // Con 0 créditos, el botón "Actualizar" se negaba a tocar un aviso vivo
+    // porque la fila local había quedado en PENDING. La condición es la
+    // RESOLUCIÓN del aviso, no el estado de la fila.
+    expect(fnSrc).toContain("if (remoto.origen === 'nuevo') {");
+    expect(fnSrc).not.toContain("existing.status === 'PENDING') {");
+  });
+
   test('el online/offline sale del resumen, no del `estado` de RELA', () => {
     // `aviso.estado` devuelve 'PROCESADO' tanto para un aviso online como
     // para uno sin publicación → con eso el panel nunca ve ONLINE.
