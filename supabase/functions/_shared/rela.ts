@@ -319,14 +319,27 @@ export async function resolveAviso(
      rate-limit, abortando la cobertura de avisos. */
   const online = opts.online ?? await listOnlineAvisos(client, codigoInmobiliaria);
 
-  // 1) ¿está online con nuestro código como claveInterna?
-  const hit = online.find((x) => String(x.claveInterna ?? '').trim() === codigoPropiedad);
+  /* 1) ¿está online? El código puede ser NUESTRO property_code (claveInterna)
+     o el código propio de RELA (codigoAviso): los avisos importados por RELA
+     traen un numérico (2460042) y la fila local guarda ese numérico. Con la
+     búsqueda de antes (sólo claveInterna) esos avisos NO aparecían en el
+     resumen → el sync los daba por OFFLINE, los pasaba a UNPUBLISHED y nunca
+     les detectaba el drift (la cobertura los volvía a PUBLISHED y tapaba el
+     problema). */
+  const hit = online.find((x) =>
+    String(x.claveInterna ?? '').trim() === codigoPropiedad
+    || (x.codigoAviso != null && String(x.codigoAviso).trim() === codigoPropiedad));
   if (hit) {
     const codigoRemoto = hit.codigoAviso ? String(hit.codigoAviso) : null;
     const idAviso = hit.idAvisoNavplat != null ? Number(hit.idAvisoNavplat) : null;
     if (codigoRemoto && codigoRemoto !== codigoPropiedad) {
       // Aviso importado con código propio de RELA: se actualiza por ESE
       // código y no se toca su identidad.
+      return { codigo: codigoRemoto, idAviso, online: true, origen: 'codigo_remoto' };
+    }
+    if (codigoRemoto) {
+      // El aviso YA tiene código propio (es el que nos pasaron, o es el
+      // nuestro): no hay nada que asociar y su identidad no se toca.
       return { codigo: codigoRemoto, idAviso, online: true, origen: 'codigo_remoto' };
     }
     if (idAviso && opts.asociar) {

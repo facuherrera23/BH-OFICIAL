@@ -298,14 +298,27 @@ async function resolveAvisoRemoto(
      de verdad y se trae UNA vez por corrida (`opts.online`). */
   const online = opts.online ?? await listOnlineAvisos(client, codigoInmobiliaria);
 
-  // 1) ¿está online con nuestro código como claveInterna?
-  const hit = online.find((x) => String(x.claveInterna ?? '').trim() === codigoPropiedad);
+  /* 1) ¿está online? El código puede ser NUESTRO property_code (claveInterna)
+     o el código propio de RELA (codigoAviso): los avisos importados por RELA
+     traen un numérico (2460042) y la fila local guarda ese numérico. Con la
+     búsqueda de antes (sólo claveInterna) esos avisos NO aparecían en el
+     resumen → el sync los daba por OFFLINE, los pasaba a UNPUBLISHED y nunca
+     les detectaba el drift (la cobertura los volvía a PUBLISHED y tapaba el
+     problema). */
+  const hit = online.find((x) =>
+    String(x.claveInterna ?? '').trim() === codigoPropiedad
+    || (x.codigoAviso != null && String(x.codigoAviso).trim() === codigoPropiedad));
   if (hit) {
     const codigoRemoto = hit.codigoAviso ? String(hit.codigoAviso) : null;
     const idAviso = hit.idAvisoNavplat != null ? Number(hit.idAvisoNavplat) : null;
     if (codigoRemoto && codigoRemoto !== codigoPropiedad) {
       // Aviso importado con código propio de RELA: se actualiza por ESE
       // código y no se toca su identidad.
+      return { codigo: codigoRemoto, idAviso, estado: 'ONLINE', origen: 'codigo_remoto' };
+    }
+    if (codigoRemoto) {
+      // El aviso YA tiene código propio (es el que nos pasaron, o es el
+      // nuestro): no hay nada que asociar y su identidad no se toca.
       return { codigo: codigoRemoto, idAviso, estado: 'ONLINE', origen: 'codigo_remoto' };
     }
     if (idAviso && opts.asociar) {
@@ -532,13 +545,16 @@ async function handleRequest(req: Request): Promise<Response> {
             ok: false,
             no_publicable: true,
             estado_propiedad: property.status,
-            aviso: actual?.status === 'PUBLISHED'
+            aviso: (actual?.status === 'PUBLISHED' || actual?.status === 'UPDATE_PENDING')
               ? 'La propiedad ya no es publicable: despublicá el aviso de RELA con el botón "Despublicar".'
               : 'La propiedad no es publicable (no está en venta ni en alquiler): no se genera aviso.',
             errors: [],
           }, 200);
         }
-        if (actual?.status === 'PUBLISHED') {
+        if (actual?.status === 'PUBLISHED' || actual?.status === 'UPDATE_PENDING') {
+          // También un UPDATE_PENDING: el aviso está ONLINE (lo que está
+          // pendiente es el contenido, no la publicación) → no se pisa a
+          // BLOCKED, se avisa que hay que actualizar.
           return json({
             ok: false,
             blocked: true,
@@ -575,6 +591,74 @@ async function handleRequest(req: Request): Promise<Response> {
       // paralelo y el posting moría con ERR-0500.
       const remoto = await resolveAvisoRemoto(client, cfgRow.codigo_inmobiliaria, payload.codigoAviso, { asociar: true });
 
+      /* GUARD DE FOTOS (2026-11-30): un PUT reemplaza la lista COMPLETA de
+         `multimedia.imagenes`. Si el aviso tiene más fotos en RELA de las que
+         tiene el CRM, la actualización las borra (caso real: DA-P0017 tiene
+         19 fotos en RELA y 10 en el CRM). Antes el botón "Actualizar" lo
+         hacía en silencio y se perdían fotos de un aviso vivo.
+         Ahora se lee el aviso remoto y, si nuestro payload tiene menos fotos,
+         se corta con un error claro en vez de perder fotos. */
+      const fotosCrm = Array.isArray((payload.multimedia as { imagenes?: unknown[] } | undefined)?.imagenes)
+        ? (payload.multimedia as { imagenes: unknown[] }).imagenes.length
+        : 0;
+      let remotoAviso: Record<string, unknown> | null = null;
+      const codigoInm = String((cfgRow as Record<string, unknown>).codigo_inmobiliaria || '');
+      try {
+        remotoAviso = await client.request(
+          'GET',
+          `/v1/inmobiliarias/${enc(codigoInm)}/avisos/${enc(remoto.codigo)}`,
+        ) as Record<string, unknown>;
+      } catch { /* sin detalle: no se puede comparar, se sigue */ }
+      const fotosRemotasRaw = (remotoAviso?.multimedia as { imagenes?: Array<{ urlImagenOriginal?: string | null }> } | undefined)?.imagenes;
+      const fotosRemotas = Array.isArray(fotosRemotasRaw)
+        ? fotosRemotasRaw.filter((f) => String(f?.urlImagenOriginal || '').trim() !== '').length
+        : 0;
+
+      /* PLAN: una actualización NO degrada el aviso. Los avisos importados
+         por RELA pueden estar en DESTACADO/HOME y nuestro mapper manda
+         siempre `plan_default` (SIMPLE): mandar eso los bajaba de plan (y
+         con 0 créditos DESTACADO/HOME, el aviso se caía). Se conserva el
+         plan que ya tiene el aviso. */
+      const planRemoto = (remotoAviso?.publicacion as { tipoDePublicacion?: string } | undefined)?.tipoDePublicacion;
+      if (planRemoto && planRemoto !== payload.publicacion.tipoDePublicacion) {
+        payload.publicacion.tipoDePublicacion = planRemoto;
+      }
+
+      /* CARACTERÍSTICAS: el PUT reemplaza la lista COMPLETA. Los avisos
+         importados por RELA tienen características que el CRM no modela
+         ("Luminoso", "Descubierta", amenities, CFT y CON1): mandando sólo las
+         nuestras se perdían (medido: DA-P0015 pasó de 9 a 6 al actualizarlo).
+         Se MERGEAN: las del CRM mandan (es la fuente de verdad) y las que
+         sólo tiene RELA se conservan.
+         OJO: el `payload_hash` NO se recalcula acá a propósito: es el hash
+         del payload CANÓNICO (el que calcula el sync) y tiene que seguir
+         siendo comparable. Los ajustes "preservar lo remoto" (plan y
+         características) no cambian lo que el CRM quiere publicar. */
+      const caracRemotas = Array.isArray(remotoAviso?.caracteristicas)
+        ? (remotoAviso!.caracteristicas as Array<{ id: string | number; valor: string }>)
+          .map((c) => ({ id: String(c.id), valor: String(c.valor ?? '') }))
+        : [];
+      if (caracRemotas.length) {
+        const idsNuestras = new Set((payload.caracteristicas || []).map((c) => String(c.id)));
+        const extra = caracRemotas.filter((c) => !idsNuestras.has(String(c.id)));
+        if (extra.length) payload.caracteristicas = [...(payload.caracteristicas || []), ...extra];
+      }
+
+      if (fotosRemotas > fotosCrm) {
+        const mensaje = `El aviso en RELA tiene ${fotosRemotas} fotos y la propiedad sólo ${fotosCrm}: actualizarlo eliminaría ${fotosRemotas - fotosCrm} foto(s). Cargá las fotos faltantes en la propiedad y volvé a intentarlo.`;
+        await supabase.from('rela_listings').update({
+          status: 'ERROR', last_error: mensaje, last_sync_at: new Date().toISOString(),
+        }).eq('property_id', propertyId);
+        await audit(supabase as never, 'rela_update_blocked_fotos', {
+          property_id: propertyId, codigo_aviso: remoto.codigo,
+          fotos_remotas: fotosRemotas, fotos_crm: fotosCrm, correlationId,
+        }, 'error');
+        return json({
+          ok: false, blocked: true, code: 'RELA_FOTOS_PERDIDAS',
+          error: mensaje, fotos_remotas: fotosRemotas, fotos_crm: fotosCrm,
+        }, 409);
+      }
+
       // Sólo hace falta crédito cuando el aviso NO existe todavía.
       if (remoto.origen === 'nuevo' || !existing || existing.status === 'PENDING') {
         const disp = (await client.request('GET', `/v1/inmobiliarias/${enc(cfgRow.codigo_inmobiliaria)}/disponibilidad`)) as { disponibles?: Array<{ planDePublicacion: string; cantidadDisponible: number }> } | null;
@@ -584,10 +668,19 @@ async function handleRequest(req: Request): Promise<Response> {
         }
       }
 
+      /* OJO: el `payload_hash` NO se escribe acá (antes sí). Es el hash de
+         lo que RELA aceptó, no de lo que le mandamos: si el PUT falla, el
+         hash viejo tiene que sobrevivir para que el sync siga viendo el
+         drift y el aviso quede UPDATE_PENDING en vez de "al día" con un
+         contenido que nunca llegó a publicarse. */
       await supabase.from('rela_listings').upsert({
         property_id: propertyId, codigo_aviso: remoto.codigo,
         status: action === 'publish' ? 'SYNCING' : 'UPDATING',
-        plan: cfg.plan, payload_hash: payloadHash, last_sync_at: new Date().toISOString(),
+        // El plan EFECTIVO (el del aviso remoto si se preservó, si no el de
+        // la config): el panel muestra esta columna y con `cfg.plan` los
+        // avisos DESTACADO/HOME figuraban como SIMPLE.
+        plan: payload.publicacion.tipoDePublicacion,
+        last_sync_at: new Date().toISOString(),
       }, { onConflict: 'property_id' });
 
       try {
@@ -612,6 +705,8 @@ async function handleRequest(req: Request): Promise<Response> {
           last_sync_at: new Date().toISOString(), remote_snapshot: arr,
         };
         if (published && !existing?.published_at) update.published_at = new Date().toISOString();
+        // El hash se graba SOLO si RELA aceptó el aviso (ver nota del upsert).
+        if (!failed) update.payload_hash = payloadHash;
         await supabase.from('rela_listings').update(update).eq('property_id', propertyId);
 
         await audit(supabase, action === 'publish' ? 'rela_publish' : 'rela_update', {
@@ -706,11 +801,14 @@ async function handleRequest(req: Request): Promise<Response> {
             last_sync_at: new Date().toISOString(),
             // Aviso ONLINE y sin error → se borra el `last_error` viejo (el
             // panel mostraba "ERR-0500..." en avisos que están publicados).
-            ...(remoto.estado === 'ONLINE' ? { last_error: null } : {}),
-            // Un UPDATE_PENDING no se pisa a PUBLISHED: el aviso está online
-            // pero el payload local cambió (falta re-publicar).
+            // Con UPDATE_PENDING/ERROR NO se borra: ahí el error es el
+            // motivo por el que hay que volver a publicar.
+            ...(remoto.estado === 'ONLINE' && l.status !== 'UPDATE_PENDING' && l.status !== 'ERROR' ? { last_error: null } : {}),
+            // Un UPDATE_PENDING/ERROR no se pisa a PUBLISHED: el aviso está
+            // online pero el payload local cambió (falta re-publicar) o la
+            // última republicación falló.
             status: remoto.estado === 'ONLINE'
-              ? (l.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED')
+              ? (l.status === 'UPDATE_PENDING' || l.status === 'ERROR' ? l.status : 'PUBLISHED')
               : remoto.estado === 'OFFLINE' ? 'UNPUBLISHED' : l.status,
           }).eq('id', l.id);
           return { codigo_aviso: remoto.codigo, origen: remoto.origen, remote_status: remoto.estado } as Json;

@@ -148,6 +148,10 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       let newStatus: string | null = null;
+      // `drift` = el aviso online NO tiene el payload que manda el CRM.
+      let drift = false;
+      // `pendiente` = hay que republicar este aviso (estado UPDATE_PENDING).
+      let pendiente = false;
       if (remoto.online) {
         newStatus = 'PUBLISHED';
         if (prop) {
@@ -172,8 +176,33 @@ Deno.serve(async (req: Request) => {
               tipoPropiedadMap: cfgRow.tipo_propiedad_map,
               ubicacionMap: cfgRow.ubicacion_map,
             }));
-            entry.payload_changed = hash !== l.payload_hash;
-            if (hash !== l.payload_hash && l.status === 'PUBLISHED') newStatus = 'UPDATE_PENDING';
+            /* Drift local → remoto.
+               `payload_hash` NULL = el aviso NUNCA se publicó con nuestro
+               mapper (entró por el panel/import de RELA o la fila la creó la
+               cobertura): no hay baseline con el que comparar, así que el
+               aviso está online pero su contenido NO es el que mandaría el
+               CRM → también hay que republicar. */
+            drift = hash !== l.payload_hash;
+            entry.payload_changed = drift;
+            entry.payload_origen = l.payload_hash == null ? 'nunca_publicado' : 'hash_guardado';
+            /* Un aviso IMPORTADO por RELA (tiene código propio numérico, tipo
+               2460042) se publica con el contenido de RELA/GVAmax y el CRM
+               es sólo un espejo: ahí el drift no implica republicar (el
+               panel lo actualiza a mano si hace falta). Sólo se marca como
+               pendiente cuando el código remoto es NUESTRO código de
+               propiedad → ese aviso lo gestiona el CRM. */
+            const codigoRemotoEsNuestro = prop.property_code
+              ? remoto.codigo === String(prop.property_code)
+              : true;
+            entry.payload_gestionado = codigoRemotoEsNuestro;
+            /* Un UPDATE_PENDING con drift SIGUE siendo UPDATE_PENDING.
+               Antes esta condición sólo miraba `status === 'PUBLISHED'`:
+               el sync degradaba el estado a PUBLISHED en la corrida
+               siguiente y volvía a marcarlo en la otra (flip-flop cada
+               10 min, el panel nunca se estabilizaba). El drift manda,
+               venga el estado que venga. */
+            pendiente = drift && codigoRemotoEsNuestro;
+            if (pendiente) newStatus = 'UPDATE_PENDING';
           }
         }
       } else if (remoto.origen !== 'nuevo') {
@@ -184,20 +213,30 @@ Deno.serve(async (req: Request) => {
         newStatus = 'PENDING';
       }
 
+      /* El plan REAL del aviso (DESTACADO/HOME/SIMPLE). La config tiene
+         `plan_default=SIMPLE` y el panel muestra esta columna en la tabla:
+         sin refrescarla, los 10 avisos DESTACADO y el HOME aparecían como
+         "SIMPLE" (información incorrecta para el dueño). */
+      const planRemoto = (aviso?.publicacion as { tipoDePublicacion?: string } | undefined)?.tipoDePublicacion;
+
       await supabase.from('rela_listings').update({
         codigo_aviso: remoto.codigo,
         id_aviso_navplat: remoto.idAviso ?? (aviso?.idAviso as number) ?? null,
         remote_status: remoteStatus,
         remote_snapshot: aviso,
         last_sync_at: new Date().toISOString(),
-        // Si el aviso está ONLINE y no hubo error, se borra el `last_error`
+        ...(planRemoto ? { plan: planRemoto } : {}),
+        // Si el aviso está ONLINE y NO hay drift, se borra el `last_error`
         // viejo: si no, el panel muestra "ERR-0500..." en avisos que están
         // publicados (el error venía del GET por nuestro código, que RELA
         // responde 500 cuando el aviso real tiene otro código).
         // OJO: se limpia con `remoto.online` y NO con `newStatus ===
         // 'PUBLISHED'`: un aviso online con el payload desactualizado queda
         // UPDATE_PENDING y su error viejo también hay que borrarlo.
-        ...(remoto.online ? { last_error: null } : {}),
+        // Con drift NO se limpia: el error de una republicación fallida es
+        // justo lo que hay que ver en el panel (el aviso sigue online, pero
+        // su contenido NO es el del CRM → hay que reintentar).
+        ...(remoto.online && !pendiente ? { last_error: null } : {}),
         ...(newStatus ? { status: newStatus } : {}),
       }).eq('id', l.id);
     } catch (err) {
@@ -228,15 +267,18 @@ Deno.serve(async (req: Request) => {
         const idAviso = hit.idAvisoNavplat != null ? Number(hit.idAvisoNavplat) : null;
         const { data: existing } = await supabase.from('rela_listings').select('id, codigo_aviso, status').eq('property_id', p.id).maybeSingle();
         if (existing) {
-          /* La cobertura NO pisa un UPDATE_PENDING: el aviso está online pero
-             el payload local cambió (hay que re-publicar con el mapper
-             nuevo). Pasarlo a PUBLISHED escondería ese trabajo pendiente. */
-          const statusFinal = existing.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED';
+          /* La cobertura NO pisa un UPDATE_PENDING ni un ERROR: el aviso está
+             online pero el payload local cambió (hay que re-publicar con el
+             mapper nuevo) o la última republicación falló. Pasarlo a
+             PUBLISHED escondería ese trabajo pendiente. */
+          const statusFinal = (existing.status === 'UPDATE_PENDING' || existing.status === 'ERROR')
+            ? existing.status
+            : 'PUBLISHED';
           if (existing.codigo_aviso !== codigo || existing.status !== statusFinal) {
             await supabase.from('rela_listings').update({
               codigo_aviso: codigo, id_aviso_navplat: idAviso,
               remote_status: 'ONLINE', status: statusFinal, last_sync_at: new Date().toISOString(),
-              ...(existing.status !== 'UPDATE_PENDING' ? { last_error: null } : {}),
+              ...(existing.status !== 'UPDATE_PENDING' && existing.status !== 'ERROR' ? { last_error: null } : {}),
             }).eq('property_id', p.id);
             cobertura.push({ property_code: p.property_code, codigo_aviso: codigo, status: statusFinal, accion: 'alineada' });
           }

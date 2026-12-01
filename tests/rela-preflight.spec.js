@@ -205,18 +205,131 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     // El panel mostraba "ERR-0500..." en avisos que estaban publicados (el
     // error venía del GET por nuestro código, que RELA responde 500).
     // OJO: se limpia con `remoto.online`, NO con `status === 'PUBLISHED'`:
-    // un aviso online con el payload desactualizado queda UPDATE_PENDING y
-    // su error viejo también hay que borrarlo.
-    expect(syncSrc).toContain('...(remoto.online ? { last_error: null } : {})');
-    expect(fnSrc).toContain("remoto.estado === 'ONLINE' ? { last_error: null }");
+    // un aviso online con el payload desactualizado queda UPDATE_PENDING.
+    // PERO con drift NO se limpia: el error de una republicación fallida es
+    // justo lo que hay que ver en el panel (el aviso sigue online, su
+    // contenido NO es el del CRM → hay que reintentar).
+    expect(syncSrc).toContain('...(remoto.online && !pendiente ? { last_error: null } : {})');
+    expect(fnSrc).toContain("remoto.estado === 'ONLINE' && l.status !== 'UPDATE_PENDING' && l.status !== 'ERROR'");
+  });
+
+  test('un aviso IMPORTADO por RELA no se marca como pendiente', () => {
+    // Los 7 avisos importados (código propio numérico tipo 2460042) se
+    // publican con el contenido de RELA/GVAmax y el CRM es sólo un espejo:
+    // marcarlos UPDATE_PENDING invitaría a republicarlos y a reemplazar
+    // fotos que el CRM no tiene (DA-P0017 tiene 19 en RELA y 10 en el CRM).
+    // Sólo se marca pendiente si el código remoto es NUESTRO código.
+    expect(syncSrc).toContain('const codigoRemotoEsNuestro = prop.property_code');
+    expect(syncSrc).toContain('pendiente = drift && codigoRemotoEsNuestro;');
+    expect(syncSrc).toContain('if (pendiente) newStatus = ' + "'UPDATE_PENDING';");
+  });
+
+  test('el resolver encuentra el aviso por codigoAviso (importados de RELA)', () => {
+    // BUG REAL (2026-11-30): el resolver buscaba el aviso online SÓLO por
+    // `claveInterna` (= nuestro property_code). Las filas locales de los
+    // avisos importados guardan el código numérico de RELA (2460042) → no
+    // aparecían en el resumen → el sync los daba por OFFLINE, los pasaba a
+    // UNPUBLISHED y NUNCA les detectaba el drift (la cobertura los tapaba
+    // volviendo a PUBLISHED).
+    for (const src of [inline, canon]) {
+      expect(src).toContain("x.codigoAviso != null && String(x.codigoAviso).trim() === codigoPropiedad");
+    }
   });
 
   test('un UPDATE_PENDING no se pisa a PUBLISHED', () => {
     // El aviso está online pero el payload local cambió: hay que re-publicar.
     // Si el reconcile/cobertura lo pasan a PUBLISHED, ese trabajo pendiente
     // desaparece del panel.
-    expect(syncSrc).toContain("existing.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED'");
-    expect(fnSrc).toContain("l.status === 'UPDATE_PENDING' ? 'UPDATE_PENDING' : 'PUBLISHED'");
+    expect(syncSrc).toContain("(existing.status === 'UPDATE_PENDING' || existing.status === 'ERROR')");
+    expect(fnSrc).toContain("l.status === 'UPDATE_PENDING' || l.status === 'ERROR' ? l.status : 'PUBLISHED'");
+  });
+
+  test('el sync NO degrada un UPDATE_PENDING a PUBLISHED (flip-flop)', () => {
+    // BUG REAL (2026-11-30): la condición de drift exigía
+    // `status === 'PUBLISHED'`, así que un UPDATE_PENDING caía a PUBLISHED en
+    // la corrida siguiente y volvía a UPDATE_PENDING en la otra: los 20
+    // avisos online alternaban de estado cada 10 minutos y el panel nunca se
+    // estabilizaba. Ahora el DRIFT manda, venga el estado que venga.
+    expect(syncSrc).toContain('pendiente = drift && codigoRemotoEsNuestro;');
+    expect(syncSrc).toContain("if (pendiente) newStatus = 'UPDATE_PENDING';");
+    expect(syncSrc).not.toMatch(/hash !== l\.payload_hash && l\.status === 'PUBLISHED'/);
+    expect(syncSrc).not.toMatch(/l\.status === 'PUBLISHED' && hash !== l\.payload_hash/);
+  });
+
+  test('payload_hash NULL = el aviso nunca se publicó con nuestro mapper', () => {
+    // Sin baseline no hay comparación posible: el aviso está online pero su
+    // contenido NO es el que mandaría el CRM → también hay que republicar.
+    // (Antes el NULL se trataba como "sin cambios" y esos avisos nunca se
+    // marcaban pendientes.)
+    expect(syncSrc).toContain("l.payload_hash == null ? 'nunca_publicado' : 'hash_guardado'");
+    expect(syncSrc).toContain('entry.payload_origen');
+  });
+
+  test('el payload_hash se graba SÓLO si RELA aceptó el aviso', () => {
+    // Si el hash se guardaba ANTES del PUT, una republicación fallada
+    // dejaba la fila "al día" con un contenido que nunca llegó a RELA y el
+    // sync nunca volvía a marcar drift.
+    const iUpsert = fnSrc.indexOf(
+      "await supabase.from('rela_listings').upsert({",
+      fnSrc.indexOf('const payload = mapPropertyToRela'),
+    );
+    const iTry = fnSrc.indexOf('try {', iUpsert);
+    expect(iUpsert).toBeGreaterThan(-1);
+    expect(iTry).toBeGreaterThan(iUpsert);
+    expect(fnSrc.slice(iUpsert, iTry)).not.toContain('payload_hash');
+    expect(fnSrc).toContain('if (!failed) update.payload_hash = payloadHash;');
+  });
+
+  test('una actualización NO puede borrar fotos que el CRM no tiene', () => {
+    // Un PUT reemplaza la lista COMPLETA de `multimedia.imagenes`: con 19
+    // fotos en RELA y 10 en el CRM se perdían 9 fotos de un aviso vivo
+    // (DA-P0017). El guard lee el aviso remoto y corta con 409 antes de
+    // escribir.
+    expect(fnSrc).toContain('RELA_FOTOS_PERDIDAS');
+    expect(fnSrc).toContain('if (fotosRemotas > fotosCrm)');
+    expect(fnSrc).toContain('rela_update_blocked_fotos');
+  });
+
+  test('una actualización NO degrada el plan del aviso', () => {
+    // 9 avisos viven en DESTACADO y 1 en HOME, pero el mapper manda
+    // siempre `plan_default` (SIMPLE): republicarlos así los bajaba de
+    // plan (y con 0 créditos DESTACADO/HOME el aviso se caía). Se conserva
+    // el plan que ya tiene el aviso remoto.
+    expect(fnSrc).toContain('const planRemoto = (remotoAviso?.publicacion');
+    expect(fnSrc).toContain('payload.publicacion.tipoDePublicacion = planRemoto;');
+  });
+
+  test('una actualización NO borra las características que el CRM no modela', () => {
+    // El PUT reemplaza la lista COMPLETA de características. Los avisos
+    // importados tienen features que el CRM no modela ("Luminoso",
+    // "Descubierta", amenities, CFT*/CON1): mandando sólo las nuestras se
+    // perdían (medido: DA-P0015 pasó de 9 a 6). Se MERGEAN.
+    // El `payload_hash` sigue siendo el del payload CANÓNICO (el que
+    // calcula el sync): si se recalculara con el merge, el sync vería
+    // drift eterno y el aviso quedaría UPDATE_PENDING para siempre.
+    expect(fnSrc).toContain('const caracRemotas = Array.isArray(remotoAviso?.caracteristicas)');
+    expect(fnSrc).toContain('const extra = caracRemotas.filter((c) => !idsNuestras.has(String(c.id)));');
+    expect(fnSrc).toContain('payload.caracteristicas = [...(payload.caracteristicas || []), ...extra];');
+    const iMerge = fnSrc.indexOf('const caracRemotas =');
+    const iHash = fnSrc.indexOf('payloadHash = hashPayload(payload)', iMerge);
+    expect(iHash).toBe(-1); // el hash NO se recalcula después del merge
+  });
+
+  test('el plan que se guarda es el REAL del aviso (DESTACADO/HOME no figuran como SIMPLE)', () => {
+    // El panel muestra la columna `plan` de `rela_listings`. Con
+    // `plan: cfg.plan` (SIMPLE por default) los 10 avisos DESTACADO y el
+    // HOME se mostraban como "SIMPLE" → información incorrecta.
+    // El proxy guarda el plan efectivo y el sync lo refresca desde el
+    // aviso remoto (así las filas viejas se corrigen solas).
+    expect(fnSrc).toContain('plan: payload.publicacion.tipoDePublicacion,');
+    expect(syncSrc).toContain('const planRemoto = (aviso?.publicacion');
+    expect(syncSrc).toContain('...(planRemoto ? { plan: planRemoto } : {}),');
+  });
+
+  test('un aviso ONLINE nunca se pisa a BLOCKED (ni siquiera un UPDATE_PENDING)', () => {
+    // Una fila UPDATE_PENDING que además está online NO puede caer a
+    // BLOCKED por un error de validación: se perdía el trabajo pendiente.
+    expect(fnSrc).toContain("actual?.status === 'PUBLISHED' || actual?.status === 'UPDATE_PENDING'");
   });
 
   test('la cobertura alinea los avisos online que no tienen fila local', () => {

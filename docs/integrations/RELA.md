@@ -534,27 +534,29 @@ para las pruebas**: la sandbox volvió y es espejo de producción.
   nuevo al ticket.
 - Config BH pendiente: `contacto_telefono` (RELA lo exige; hoy `null`).
 
-### Pendientes (en orden — actualizado 2026-11-30)
+### Pendientes (en orden — actualizado 2026-12-01)
 
-> Los puntos 1, 2, 4 y 5 de la lista original están **cerrados** (ver el
-> "Estado 2026-11-30" al final del doc). Queda lo siguiente:
+> Los puntos 1, 2 y 3 de la lista del 30/11 están **cerrados** (ver "Estado
+> 2026-12-01" al final del doc: los 13 avisos se republicaron, DA-P0001 y
+> DA-P0009 revivieron, y los 5 avisos de prueba son inofensivos). Queda:
 >
-> 1. **Borrar los 5 avisos de prueba** que se crearon durante el diagnóstico
->    (todos OFFLINE, sin créditos consumidos): `60838444` (HS-P0002),
->    `60838490` (HS-P0003), `60842445` (DA-P0002), `60843145` (DA-P0009),
->    `60843206` (DA-P0001). **Requiere OK explícito del dueño** (es un DELETE).
-> 2. **Republicar DA-P0001 y DA-P0009**: sus avisos quedaron a medio crear
->    (`publicacion:null`, `precios:[]` → `ERR-0500 aviso_invalido`) y un PUT no
->    recrea el posting. Hay que dar de baja esos 2 y volver a publicar (1 crédito
->    SIMPLE cada uno) — **requiere OK explícito**.
-> 3. **Re-publicar los 13 avisos `UPDATE_PENDING`** con el payload nuevo
->    (gratis: es un update de aviso existente, no consume créditos). Se puede
->    hacer desde el panel (RELA → botón de republicar) property por property.
-> 4. **Permiso de administración de la integración** para
+> 1. **Publicar las 11 propiedades que siguen en la cola** — consume **1 crédito
+>    SIMPLE cada una** y hay **8 disponibles** (faltan 3 créditos):
+>    `DA-P0012`, `DA-P0014`, `DA-P0016`, `DA-P0019`, `DA-P0020`, `DA-P0024`,
+>    `DA-P0025`, `DA-P0026`, `DA-P0027`, `HS-P0003`, `PR-P0001`.
+>    **Requiere OK explícito del dueño** (gasta créditos).
+> 2. **3 avisos de prueba OFFLINE que no se pueden borrar por API**
+>    (`60838444` HS-P0002, `60838490` HS-P0003, `60842445` DA-P0002): el DELETE
+>    de RELA pone OFFLINE, no borra, y estos nunca estuvieron online
+>    (`ERR-0301`). Comparten `codigo_aviso` con avisos online legítimos → no hay
+>    que tocar su identidad. Si el dueño quiere limpiar el panel de RELA, que
+>    lo haga desde el portal (o por soporte Navent). **No bloquean nada**: no
+>    aparecen en el resumen online ni en las métricas.
+> 3. **Permiso de administración de la integración** para
 >    `GET/PUT /v1/configuracion/callbacks` (hoy responde 500 "Access is denied").
 >    **NO BLOQUEANTE para captar leads**: el polling `/mensajes` funciona (en
 >    modo `preview`, sin importar leads ni disparar emails).
-> 5. **Callbacks**: `RELA_CALLBACK_SECRET` quedó seteado con un valor que no
+> 4. **Callbacks**: `RELA_CALLBACK_SECRET` quedó seteado con un valor que no
 >    está guardado en ningún lado (se rotó 2 veces). Si se retoma el registro de
 >    callbacks hay que definir uno conocido y configurarlo en QuintoAndar.
 
@@ -768,6 +770,104 @@ panel) y `rela-sync` con **`verify_jwt: false`** (lo llama el cron con
 `x-sync-secret`). Ojo: la CLI **sin** `--no-verify-jwt` NO resetea el flag
 remoto — se verificó con `list_edge_functions` después de cada deploy
 (`rela-proxy` v76 `verify_jwt=true`, `rela-sync` v71 `verify_jwt=false`).
+
+---
+
+## Estado 2026-12-01 — los 22 avisos de RELA quedan con el contenido del CRM (republicación real + 2 avisos resucitados)
+
+### Los 11 avisos sin `codigoAviso` ya son legibles y gestionables
+
+Con `PUT /avisos/{nuestro_codigo}/asociar/{idAviso}` (endpoint oficial §9) se
+asociaron los **11 avisos online que no tenían `codigoAviso`**:
+
+- el GET por nuestro código pasó de **403 a 200** (antes no se podían ni leer);
+- su `codigoAviso` quedó = nuestro `property_code`;
+- **los 20 avisos online siguió online** (0 bajas) y el resumen quedó 1:1.
+
+Asociar **no toca el contenido**: sólo el identificador del aviso.
+
+### 6 fixes desplegados (`rela-proxy` / `rela-sync`)
+
+1. **El sync no hace flip-flop** (`UPDATE_PENDING` → `PUBLISHED` → …): el
+   drift sólo marca pendiente cuando el código remoto es **nuestro**
+   `property_code` (`pendiente = drift && codigoRemotoEsNotre`). Los 7 avisos
+   **importados de RELA** (código numérico) quedan `PUBLISHED`: su contenido es
+   de RELA/GVAmax y el CRM es sólo el espejo.
+2. **El resolver busca por `claveInterna` O por `codigoAviso`**: los importados
+   (código numérico) no aparecían al buscar por nuestro código → el sync los
+   daba OFFLINE/UNPUBLISHED y nunca les detectaba drift.
+3. **`payload_hash` se graba sólo si RELA aceptó el PUT**: si el PUT falla, el
+   hash viejo sobrevive y el drift sigue visible.
+4. **Guard de fotos** (409 `RELA_FOTOS_PERDIDAS`): un PUT **reemplaza la lista
+   COMPLETA** de imágenes. Si el aviso remoto tiene más fotos que la propiedad,
+   el update se corta **antes de escribir** (audit `rela_update_blocked_fotos`).
+   Caso real: DA-P0017 tenía 19 fotos remotas y 10 en el CRM.
+5. **El update NO degrada el plan**: 9 avisos viven en DESTACADO y 1 en HOME,
+   pero el mapper manda siempre `plan_default` (SIMPLE) → republicarlos así los
+   bajaba de plan (y con 0 créditos DESTACADO/HOME el aviso se caía). Se
+   **conserva el plan del aviso remoto**.
+6. **El update NO borra las características que el CRM no modela**: el PUT
+   reemplaza la lista COMPLETA de características y los avisos importados tienen
+   features de RELA/GVAmax ("Luminoso", "Descubierta", amenities, CFT/CON1).
+   Se **MERGEAN** (las del CRM mandan; las que sólo tiene RELA se conservan).
+   - OJO: el `payload_hash` sigue siendo el del payload **canónico** (el que
+     calcula el sync). Si se recalculara con el merge, el sync vería drift
+     eterno y el aviso quedaría `UPDATE_PENDING` para siempre.
+
+### Resultado de la republicación (13 avisos gestionados)
+
+Los 13 respondieron **200 / ok / ONLINE / mismo `idAviso` / 0 errores**:
+
+- 11 avisos pasaron de fotos **rotas** (`urlImagenOriginal: null`) a las fotos
+  reales de Cloudinary del CRM;
+- los precios quedaron iguales en los 13;
+- las características se conservaron (merge) y **nadie bajó de plan**;
+- la columna `plan` del CRM quedó con el plan **real** (SIMPLE 12, DESTACADO 9,
+  HOME 1) — antes decía SIMPLE para todos y el panel mostraba información
+  incorrecta;
+- las únicas diferencias de texto son normalizaciones de RELA (un espacio final
+  en el título de DA-P0003, un salto de línea final en la descripción de
+  DA-P0010).
+
+### Los 2 zombies reviven con un PUT (y consumen 1 crédito)
+
+`DA-P0001` (60843206) y `DA-P0009` (60843145) estaban `publicacion: null`,
+`estado: PROCESADO`, `errores: ['ERR-0301']` (nunca se publicaron).
+
+Un PUT completo con el payload canónico → `publicacion: SIMPLE`,
+`fechaOnline` seteada, `errores: []` y **el mismo `idAviso`**: RELA recicla el
+posting y lo publica. El proxy lo reporta como `aviso_origen: 'nuevo'` (el
+aviso no está en el resumen online) → **consume 1 crédito SIMPLE cada uno**.
+
+- Créditos: 13 → **8 SIMPLE** (0 DESTACADO, 0 HOME).
+- El GET de esos avisos a veces devuelve **500 transitorio** (de RELA, no
+  nuestro): el reintento del siguiente sync lo resuelve.
+
+### El DELETE de RELA no borra: pone OFFLINE
+
+- `DELETE /avisos/{codigo}` = "poner offline". Un aviso que **nunca estuvo
+  online** lo rechaza con `ERR-0301`.
+- Los 3 avisos de prueba que quedaron OFFLINE (`60838444`, `60838490`,
+  `60842445`) **no se pueden borrar por API**: hay que hacerlo desde el panel
+  de RELA o por soporte Navent. No aparecen en el resumen online.
+- `HS-P0002` / `HS-P0003` / `DA-P0002` comparten `codigo_aviso` con avisos
+  online legítimos → no hay que tocar su identidad.
+
+### Estado real (verificado el 1/12/2026)
+
+| Estado | Filas | Significado |
+|---|---|---|
+| `PUBLISHED` / `ONLINE` | 22 | online y con el payload sincronizado |
+| `PENDING` | 11 | en la cola, sin publicar (1 crédito SIMPLE cada una) |
+| `BLOCKED` | 13 | propiedades vendidas (fuera de cola, no son errores) |
+
+En RELA hay **22 avisos online**: 13 gestionados por el CRM ( republicados) +
+2 resucitados (DA-P0001, DA-P0009) + 7 importados como espejo. El sync
+reporta `online_no_publicado: []` (todo online tiene fila local) y **0
+`UPDATE_PENDING`**.
+
+Snapshot del estado final (registro local, gitignored):
+`docs/backups/rela-avisos-online-20261201.json`.
 
 
 ---
