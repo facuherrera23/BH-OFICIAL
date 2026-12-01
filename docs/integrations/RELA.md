@@ -1076,3 +1076,53 @@ dejó que el cron los reprocesara:
 
 ---
 
+## Auditoría completa de la integración (1/12 — pedido del dueño)
+
+Revisión crítica de las 4 edge functions + cliente compartido + mapper + base
+(RLS/permisos) + panel + cron + CI. Fixes aplicados el mismo día, con guards
+en `tests/rela-preflight.spec.js` (describe `auditoría de seguridad y
+calidad`).
+
+### Corregido
+
+| # | Severidad | Hallazgo | Fix |
+|---|---|---|---|
+| 1 | P1 | `callbacks_config_get` sin gate de rol: la respuesta de RELA incluye `authorizationHeaderValue` (el Bearer secreto) y cualquier usuario del panel podía leerlo | Gate `WRITE_ROLES` (misma familia que `callbacks_config_set`) |
+| 2 | P1 | `x-sync-secret` comparado con `!==` en `rela-sync` (timing-unsafe) | `timingSafeEqual` (patrón rela-callbacks) |
+| 3 | P2 | Propiedad online que dejó de validar → la fila volvía a `PUBLISHED` y el problema quedaba invisible | El estado NO se degrada (UPDATE_PENDING se conserva), el motivo queda en `last_error` y en `entry.validacion` |
+| 4 | P2 | Contacto del poll cuyo ingest falla quedaba trabado para siempre (el claim del `event_id` bloqueaba el reintento → lead perdido en silencio) | Copia del payload a `audit_log` (`rela_poll_ingest_error`) + borrado del claim: el poll de los próximos 10 min lo reintenta |
+| 5 | P3 | `rela-contacts` auditaba la importación sin `user_id` | Se registra quién la ejecutó |
+| 6 | P3 | Bloque muerto (inalcanzable) en `request()` del cliente compartido | Removido, con nota |
+| 7 | P3 | Comentario de rela-callbacks prometía "se reprocesa desde el panel" (no existe tal reproceso) | Corregido: lo cubre el poll vía /mensajes |
+
+### Verificado SANO (sin cambios)
+
+- **RLS**: las 5 tablas `rela_*` con RLS ON. `rela_tokens` (token en claro)
+  sin policies → anon/authenticated NO leen nada (fail-closed) a pesar de los
+  grants heredados. `rela_config` UPDATE gated a `is_super_admin`; SELECT de
+  config/eventos gated a staff activo. `rela_listings` sólo SELECT (escritura
+  por service_role).
+- `rela_portal_status()`: SECURITY DEFINER con search_path fijado, sin EXECUTE
+  a anon.
+- `verify_jwt` alineado repo↔producción (rela-sync/rela-callbacks en
+  NO_VERIFY con sus guards en functions-deploy.spec.js; proxy y contacts ON).
+- Callbacks receptor: rate limit fail-closed + comparación timing-safe.
+- Mapper canónico y copia inline en paralelo (guard de drift).
+- Logs del cliente: no filtran el token (loggean `path`, no `url` con
+  `access_token`).
+
+### Pendiente de decisión (no es bug)
+
+- `confirm()` nativo en `relaPropertyAction` (la convención del panel pide
+  `showConfirmDialog`).
+- Sin rate limit en rela-proxy/rela-contacts (spam de lecturas → posible
+  rate-limit de RELA para toda la inmobiliaria; mitigado: solo usuarios del
+  panel, escrituras solo super_admin).
+- `MEDIO_BANO` nunca se envía, `codigoPostal` fijo `''`, `ALQUILER_SIMPLE`
+  no contemplado.
+- Leads de RELA sin `consent_at` (igual que ML — decisión transversal de
+  portales, no específica de RELA).
+- Grants sobrantes a anon/authenticated en `rela_tokens` (inofensivos por RLS;
+  REVOKE sería defensa en profundidad).
+- Leads RELA sin tarea de primer contacto automática (ML/YT sí la crean).
+

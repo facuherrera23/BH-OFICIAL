@@ -276,7 +276,10 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     // PERO con drift NO se limpia: el error de una republicación fallida es
     // justo lo que hay que ver en el panel (el aviso sigue online, su
     // contenido NO es el del CRM → hay que reintentar).
-    expect(syncSrc).toContain('...(remoto.online && !pendiente ? { last_error: null } : {})');
+    // 2026-12-01 (auditoría): y si la propiedad dejó de validar, ese motivo
+    // es el que queda (validacionFallida) — la fila no vuelve a PUBLISHED
+    // escondiendo el problema.
+    expect(syncSrc).toContain('...(remoto.online && !pendiente ? { last_error: validacionFallida } : {})');
     expect(fnSrc).toContain("remoto.estado === 'ONLINE' && l.status !== 'UPDATE_PENDING' && l.status !== 'ERROR'");
   });
 
@@ -577,5 +580,68 @@ test.describe('RELA — auto-push de UPDATE_PENDING en el cron', () => {
     const iPushCond = syncSrc.indexOf('pendiente && remoto.online', iPush);
     expect(iPendiente).toBeGreaterThan(-1);
     expect(iPushCond).toBeGreaterThan(iPendiente);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AUDITORÍA COMPLETA 1/12 (pedido del dueño: "quiero que sea de calidad y
+// segura"). Fixes aplicados el mismo día. Cada guard ancla el fix a su razón.
+// ---------------------------------------------------------------------------
+test.describe('RELA — auditoría de seguridad y calidad (1/12)', () => {
+  test('callbacks_config_get exige rol de escritura (no filtra el secreto del callback)', () => {
+    // La respuesta de RELA incluye authorizationHeaderValue (el Bearer
+    // secreto): sin gate, cualquier agente del panel lo leía.
+    const iAction = fnSrc.indexOf("action === 'callbacks_config_get'");
+    const iGate = fnSrc.indexOf('WRITE_ROLES.includes(profile.role)', iAction);
+    const iRequest = fnSrc.indexOf("client.request('GET', '/v1/configuracion/callbacks')", iAction);
+    expect(iGate).toBeGreaterThan(-1);
+    expect(iRequest).toBeGreaterThan(iGate);
+  });
+
+  test('el x-sync-secret de rela-sync se compara en tiempo constante', () => {
+    expect(syncSrc).toContain('function timingSafeEqual');
+    expect(syncSrc).toContain('timingSafeEqual(req.headers.get(\'x-sync-secret\') ?? \'\', secret)');
+    // Y no queda la comparación directa vulnerable.
+    expect(syncSrc).not.toContain("x-sync-secret') !== secret");
+  });
+
+  test('una propiedad que dejó de validar NO degrada el UPDATE_PENDING a PUBLISHED', () => {
+    expect(syncSrc).toContain('let validacionFallida: string | null = null;');
+    // El estado pendiente se conserva y el motivo queda visible.
+    expect(syncSrc).toContain("if (l.status === 'UPDATE_PENDING') newStatus = 'UPDATE_PENDING';");
+    expect(syncSrc).toContain('last_error: validacionFallida');
+    // El motivo también sale en la respuesta de la corrida.
+    expect(syncSrc).toContain('entry.validacion');
+  });
+
+  test('un contacto cuyo ingest falla NO queda trabado para siempre (poll)', () => {
+    // Copia del payload a audit_log ANTES de borrar el claim: el próximo poll
+    // (10 min) lo vuelve a reclamar desde /mensajes y reintenta.
+    const leads = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-leads.ts'), 'utf8');
+    const iCatch = leads.indexOf('[rela-leads] ingest contacto poll');
+    const iAudit = leads.indexOf("'rela_poll_ingest_error'");
+    const iDelete = leads.indexOf("from('rela_webhook_events').delete()");
+    expect(iAudit).toBeGreaterThan(iCatch);
+    expect(iDelete).toBeGreaterThan(iAudit);
+    expect(leads).toContain('payload: m');
+  });
+
+  test('la importación manual de contactos audita QUIÉN la ejecutó', () => {
+    const contacts = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', 'rela-contacts', 'index.ts'), 'utf8');
+    expect(contacts).toContain('p_user_id: userData.user.id');
+  });
+
+  test('el cliente compartido no tiene el bloque de manejo de errores duplicado', () => {
+    // El bloque muerto (inalcanzable tras el throw) se confundía con lógica
+    // viva en auditorías. Debe existir UNA sola copia del retry 401.
+    expect((sharedSrc.match(/res\.status === 401/g) || []).length).toBe(1);
+    expect(sharedSrc).toContain('bloque equivalente que estaba acá era inalcanzable');
+  });
+
+  test('el comentario de rela-callbacks no promete un reproceso que no existe', () => {
+    const callbacks = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', 'rela-callbacks', 'index.ts'), 'utf8');
+    // La red real: el poll de rela-sync re-trae el contacto desde /mensajes.
+    expect(callbacks).toContain('lo vuelve a traer desde /mensajes');
+    expect(callbacks).not.toContain('reprocesa desde el panel');
   });
 });

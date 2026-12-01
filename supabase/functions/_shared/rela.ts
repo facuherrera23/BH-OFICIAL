@@ -193,21 +193,10 @@ export class RelaClient {
       method, path, status: res.status, durationMs: Date.now() - startedAt, attempt,
     }));
 
-    if (res.status === 401 && attempt === 0 && !opts?.retryOnAuth) {
-      return this.request(method, path, body, { attempt: 1, retryOnAuth: true });
-    }
-
-    if (!res.ok) {
-      const retryable = RETRYABLE_STATUSES.has(res.status);
-      if (retryable && attempt < RETRY_DELAYS_MS.length) {
-        await sleep(RETRY_DELAYS_MS[attempt]);
-        return this.request(method, path, body, { attempt: attempt + 1 });
-      }
-      throw new RelaError(
-        `RELA ${method} ${path} → ${res.status}`,
-        res.status, parsed, retryable,
-      );
-    }
+    /* Nota (auditoría 1/12): todo el manejo de `!res.ok` y del retry 401 vive
+       en el bloque de arriba (líneas 173-185). Lo que sigue sólo corre para
+       respuestas ok — el bloque equivalente que estaba acá era inalcanzable y
+       se removió. */
     return parsed as T;
   }
 

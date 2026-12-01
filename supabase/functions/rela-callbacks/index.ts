@@ -5,8 +5,9 @@
 //    configurado) con el valor autorizado por PUT /v1/configuracion/callbacks.
 //  - RELA acepta cualquier 2xx/3xx; reintenta por 72hs ante error/timeout.
 //  - Respondemos SIEMPRE rápido (el procesamiento pesado es barato aquí:
-//    inserts idempotentes; si falla, el evento queda con processed=false
-//    y se reprocesa desde el panel, no desde RELA).
+//    inserts idempotentes; si falla, el evento queda con processed=false +
+//    process_error visible en el panel — el contacto no se pierde: el poll
+//    de rela-sync lo vuelve a traer desde /mensajes).
 // Idempotencia: dedupe exacto por idEvento (UNIQUE en rela_webhook_events).
 // Dedup de leads (2026-10-29, patrón ML): la misma persona no crea leads
 // duplicados — se consolida en el lead existente (fields vacíos rellenan,
@@ -104,8 +105,10 @@ Deno.serve(async (req: Request) => {
       .from('rela_webhook_events')
       .update({ process_error: (err as Error).message?.slice(0, 1000) })
       .eq('id', eventRowId);
-    // Respondemos 200 igual: el evento quedó persistido y se reprocesa internamente.
-    // Devolver 5xx haría que RELA reintente y duplique trabajo.
+    // Respondemos 200 igual: el evento quedó persistido con process_error y es
+    // visible en el panel (events_list). Devolver 5xx haría que RELA reintente
+    // y duplique trabajo; el contacto no se pierde igual: el poll de rela-sync
+    // lo vuelve a traer desde /mensajes y crea su propio evento de poll.
   }
 
   return json({ ok: true });

@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
       supabase, client, String(cfg.codigo_inmobiliaria), days, preview,
     );
     await supabase.rpc('insert_audit_log', {
-      p_user_id: null,
+      p_user_id: userData.user.id,
       p_role_snapshot: profile.role,
       p_broker_id: null,
       p_action: preview ? 'rela_contacts_preview' : 'rela_contacts_pull',

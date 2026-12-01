@@ -940,6 +940,12 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     if (action === 'callbacks_config_get') {
+      /* AUDITORÍA 1/12 (P1): la respuesta de RELA incluye
+         `authorizationHeaderValue` (el Bearer secreto del callback). Sin
+         gate, cualquier usuario del panel (agente incluido) lo leía vía la
+         propia API de RELA. La lectura de la config es de escritura-familia:
+         mismo rol que callbacks_config_set. */
+      if (!WRITE_ROLES.includes(profile.role)) return json({ error: 'Sin permiso' }, 403);
       const client = makeClient(supabase, cfgRow);
       return json({ ok: true, callbacks: await client.request('GET', '/v1/configuracion/callbacks') });
     }

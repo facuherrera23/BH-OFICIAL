@@ -349,9 +349,27 @@ export async function pullRelaContacts(
     } catch (err) {
       result.errores++;
       console.error('[rela-leads] ingest contacto poll', eventId, err);
-      await supabase.from('rela_webhook_events').update({
-        process_error: String((err as Error).message).slice(0, 1000),
-      }).eq('id', String(ev?.id));
+      /* El claim (UNIQUE event_id) es lo que evita duplicados, pero si el
+         ingest falla la fila queda TRABADA para siempre: el próximo poll la
+         salta por el event_id y el lead nunca se crea (auditoría 1/12, P2).
+         Copia del payload a audit_log (nada se borra sin copia) + borrado de
+         la fila: el contacto sigue existiendo en /mensajes de RELA, así que
+         el poll de los próximos 10 min lo vuelve a reclamar y reintentar. */
+      await supabase.rpc('insert_audit_log', {
+        p_user_id: null, p_role_snapshot: null, p_broker_id: null,
+        p_action: 'rela_poll_ingest_error', p_module: 'rela',
+        p_table_name: 'rela_webhook_events', p_record_id: String(ev?.id) || null,
+        p_entity_type: null, p_entity_id: null, p_entity_label: null,
+        p_old_data: null, p_new_data: null, p_changed_fields: null,
+        p_metadata: {
+          event_id: eventId,
+          error: String((err as Error).message).slice(0, 500),
+          payload: m as unknown as Record<string, unknown>,
+        },
+        p_status: 'error', p_error_code: null,
+        p_ip: null, p_user_agent: null, p_session_id: null, p_request_id: crypto.randomUUID(),
+      }).then(({ error }: { error: unknown }) => { if (error) console.error('[rela-leads][audit]', error); });
+      await supabase.from('rela_webhook_events').delete().eq('id', String(ev?.id));
     }
   }
   return result;

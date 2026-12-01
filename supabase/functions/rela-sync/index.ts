@@ -42,6 +42,16 @@ function json(body: unknown, status = 200): Response {
 
 function enc(s: string): string { return encodeURIComponent(s); }
 
+/* Comparación en tiempo constante (mismo patrón que rela-callbacks): la
+   igualdad con `!==` filtra por longitud/timing y permitiría medir el
+   secreto con suficientes muestras. */
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 function auditRela(supabase: ReturnType<typeof createClient>, action: string, metadata: Record<string, unknown>, status: 'success' | 'error' = 'success') {
   return supabase.rpc('insert_audit_log', {
     p_user_id: null, p_role_snapshot: null, p_broker_id: null,
@@ -69,7 +79,7 @@ Deno.serve(async (req: Request) => {
     console.error('[rela-sync] sync_secret no configurado (zernio_config)');
     return json({ error: 'rela-sync no configurado (falta sync_secret)' }, 503);
   }
-  if (req.headers.get('x-sync-secret') !== secret) {
+  if (!timingSafeEqual(req.headers.get('x-sync-secret') ?? '', secret)) {
     return json({ error: 'no autorizado' }, 401);
   }
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
@@ -185,6 +195,10 @@ Deno.serve(async (req: Request) => {
       let drift = false;
       // `pendiente` = hay que republicar este aviso (estado UPDATE_PENDING).
       let pendiente = false;
+      // Razón de validación cuando la propiedad dejó de ser publicable
+      // (auditoría 1/12: antes la fila volvía a PUBLISHED y el motivo se
+      // perdía — el panel se veía verde con contenido desactualizado).
+      let validacionFallida: string | null = null;
       /* Payload canónico del CRM (sólo queda seteado si la propiedad valida):
          con él se computa el hash del drift Y se arma el PUT del auto-push. */
       let payloadCanonico: ReturnType<typeof mapPropertyToRela> | null = null;
@@ -241,6 +255,15 @@ Deno.serve(async (req: Request) => {
                venga el estado que venga. */
             pendiente = drift && codigoRemotoEsNuestro;
             if (pendiente) newStatus = 'UPDATE_PENDING';
+          } else {
+            /* La propiedad dejó de validar (p. ej. le borraron el precio o las
+               fotos): el drift NO es computable. Antes la fila volvía a
+               PUBLISHED ("al día") y el problema quedaba invisible. Ahora un
+               UPDATE_PENDING NO se degrada (se perdería el trabajo pendiente)
+               y el motivo queda en last_error, visible en el panel. */
+            validacionFallida = errors.join(' | ');
+            entry.validacion = validacionFallida;
+            if (l.status === 'UPDATE_PENDING') newStatus = 'UPDATE_PENDING';
           }
         }
       } else if (remoto.origen !== 'nuevo') {
@@ -274,7 +297,9 @@ Deno.serve(async (req: Request) => {
         // Con drift NO se limpia: el error de una republicación fallida es
         // justo lo que hay que ver en el panel (el aviso sigue online, pero
         // su contenido NO es el del CRM → hay que reintentar).
-        ...(remoto.online && !pendiente ? { last_error: null } : {}),
+        // Y si la propiedad dejó de validar, ese motivo ES el error que hay
+        // que ver (no se limpia: validacionFallida no es null).
+        ...(remoto.online && !pendiente ? { last_error: validacionFallida } : {}),
         // El contador del auto-push se rearma cuando el aviso está al día
         // (online y sin drift): un episodio de fallos viejo no debe bloquear
         // el próximo cambio real.
