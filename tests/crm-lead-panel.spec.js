@@ -151,4 +151,18 @@ test.describe('CRM — el panel del lead abre (guard de ReferenceError)', () => 
     expect(uso, 'la asignación a suggestHtml tiene que existir').toBeGreaterThan(-1);
     expect(decl, 'la declaración de suggestHtml tiene que preceder a su uso').toBeLessThan(uso);
   });
+
+  test('el diálogo de traspaso se ve ENCIMA del panel del lead (z-index)', () => {
+    // Bug real (reporte del dueño 1/12): el overlay del handoff usaba
+    // z-index 10070 (heredado de la bandeja), pero .crm-side-panel usa
+    // var(--z-modal) = 100000 → el diálogo se cargaba DEBAJO del panel y no
+    // se veía hasta cerrarlo. Mismo patrón modal-sobre-modal que
+    // admin-propietarios.js: 100010.
+    const i = crmSrc.indexOf('function openHandoff(');
+    expect(i, 'openHandoff existe').toBeGreaterThan(-1);
+    const fn = crmSrc.slice(i, crmSrc.indexOf('\nasync function ', i) > 0 ? crmSrc.indexOf('\nasync function ', i) : crmSrc.length);
+    const m = fn.match(/z-index:(\d+)/);
+    expect(m, 'openHandoff define un z-index explícito').toBeTruthy();
+    expect(Number(m[1]), 'el overlay del traspaso tiene que quedar por encima de --z-modal (100000)').toBeGreaterThan(100000);
+  });
 });

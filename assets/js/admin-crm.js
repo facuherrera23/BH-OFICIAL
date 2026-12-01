@@ -1858,7 +1858,12 @@ function openHandoff(lead) {
   }).join('');
   var overlay = document.createElement('div');
   overlay.className = 'crm-bandeja-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;z-index:10070;background:rgba(2,3,5,0.7);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
+  /* z-index 100010 > var(--z-modal) (100000): este diálogo se abre DESDE el
+     panel del lead (.crm-side-panel usa --z-modal); con el 10070 heredado de
+     la bandeja quedaba DEBAJO del panel y no se veía hasta cerrarlo
+     (reporte del dueño 1/12). Mismo patrón modal-sobre-modal de
+     admin-propietarios.js (100010). */
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(2,3,5,0.7);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
   overlay.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Pasar lead a otro agente" style="width:min(520px,100%);background:var(--bg,#05070A);border:1px solid var(--border-subtle);border-radius:16px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,0.55);">' +
     '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">' +
       '<h3 style="margin:0;font-size:16px;color:var(--text-primary);"><i class="fas fa-right-left" style="color:var(--accent);"></i> Pasar a otro agente</h3>' +
