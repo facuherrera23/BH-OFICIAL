@@ -16,39 +16,93 @@
 
 ## 📑 Índice
 
-1. [Descripción y alcance](#-descripción-y-alcance)
-2. [Funcionalidades del sistema](#-funcionalidades-del-sistema)
-3. [Stack tecnológico](#-stack-tecnológico)
-4. [Arquitectura](#-arquitectura)
-5. [Páginas y URLs](#-páginas-y-urls)
-6. [Estructura del proyecto](#-estructura-del-proyecto)
-7. [Instalación y puesta en marcha](#-instalación-y-puesta-en-marcha)
-8. [Base de datos](#-base-de-datos)
-9. [Roles y permisos](#-roles-y-permisos)
-10. [Seguridad](#-seguridad)
-11. [Panel administrativo (14 módulos)](#-panel-administrativo-14-módulos)
-12. [Landing pública](#-landing-pública)
-13. [Captación y medición del sitio](#-captación-y-medición-del-sitio)
-14. [Portal del Propietario](#-portal-del-propietario)
-15. [Confirmación de visitas](#-confirmación-de-visitas)
-16. [Encuesta de Visita — HOJA DE VISITA](#-encuesta-de-visita--hoja-de-visita)
-17. [Tasaciones (ACM)](#-tasaciones-acm)
-18. [Comisiones y liquidaciones](#-comisiones-y-liquidaciones)
-19. [Administración de Alquileres](#-administración-de-alquileres-módulo-alquileres)
-20. [Integración Mercado Libre](#-integración-mercado-libre)
-21. [Chat omnicanal (Zernio)](#-chat-omnicanal-zernio)
-22. [Centro de Supervisión](#-centro-de-supervisión)
-23. [Edge Functions](#-edge-functions)
-24. [Migraciones](#-migraciones)
-25. [Flujos end-to-end](#-flujos-end-to-end)
-26. [Patrones técnicos](#-patrones-técnicos)
-27. [Deploy](#-deploy)
-28. [Testing y CI](#-testing-y-ci)
-29. [Convenciones de desarrollo](#-convenciones-de-desarrollo)
-30. [Deudas técnicas y roadmap](#-deudas-técnicas-y-roadmap)
-31. [ADRs](#-adrs-architecture-decision-records)
-32. [Documentación complementaria](#-documentación-complementaria)
-33. [Changelog](#-changelog)
+1. [Estado del sistema (verificado)](#-estado-del-sistema-verificado)
+2. [Descripción y alcance](#-descripción-y-alcance)
+3. [Funcionalidades del sistema](#-funcionalidades-del-sistema)
+4. [Stack tecnológico](#-stack-tecnológico)
+5. [Arquitectura](#-arquitectura)
+6. [Páginas y URLs](#-páginas-y-urls)
+7. [Estructura del proyecto](#-estructura-del-proyecto)
+8. [Instalación y puesta en marcha](#-instalación-y-puesta-en-marcha)
+9. [Base de datos](#-base-de-datos)
+10. [Archivado, retención y Disk IO](#-archivado-retención-y-disk-io)
+11. [Roles y permisos](#-roles-y-permisos)
+12. [Seguridad](#-seguridad)
+13. [Panel administrativo (15 tabs)](#-panel-administrativo-15-tabs)
+14. [Landing pública](#-landing-pública)
+15. [Captación y medición del sitio](#-captación-y-medición-del-sitio)
+16. [Portal del Propietario](#-portal-del-propietario)
+17. [Confirmación de visitas](#-confirmación-de-visitas)
+18. [Encuesta de Visita — HOJA DE VISITA](#-encuesta-de-visita--hoja-de-visita)
+19. [Tasaciones (ACM)](#-tasaciones-acm)
+20. [Comisiones y liquidaciones](#-comisiones-y-liquidaciones)
+21. [Administración de Alquileres](#-administración-de-alquileres-módulo-alquileres)
+22. [Integración Mercado Libre](#-integración-mercado-libre)
+23. [Integración Clasificados La Voz](#-integración-clasificados-la-voz-publicación-asistida--automatizada)
+24. [Integración RELA (ZonaProp)](#-integración-rela-zonaprop)
+25. [Chat omnicanal (Zernio)](#-chat-omnicanal-zernio)
+26. [Centro de Supervisión](#-centro-de-supervisión)
+27. [Edge Functions](#-edge-functions)
+28. [Migraciones](#-migraciones)
+29. [Flujos end-to-end](#-flujos-end-to-end)
+30. [Patrones técnicos](#-patrones-técnicos)
+31. [Deploy](#-deploy)
+32. [Testing y CI](#-testing-y-ci)
+33. [Convenciones de desarrollo](#-convenciones-de-desarrollo)
+34. [Deudas técnicas y roadmap](#-deudas-técnicas-y-roadmap)
+35. [ADRs](#-adrs-architecture-decision-records)
+36. [Documentación complementaria](#-documentación-complementaria)
+37. [Changelog](#-changelog)
+
+> **Este README es el documento humano del sistema** (arquitectura, uso y estado). `AGENTS.md` es el
+> cheatsheet operativo para agentes (gotchas, trampas y procedimientos). Los dos se actualizan juntos:
+> si tocás un módulo, actualizá **ambos**.
+
+---
+
+## 🧭 Estado del sistema (verificado)
+
+> Cifras medidas **contra producción** el **02/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
+> (conteo de archivos). Este bloque es la referencia única: el guard `tests/readme-freshness.spec.js`
+> falla si el README declara un número que ya no coincide con el repo.
+
+| Métrica | Valor real | Cómo se midió |
+|---|---|---|
+| Tablas en el esquema `public` | **93** (92 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
+| Tablas con RLS | **93 / 93** (100 %) | `relrowsecurity` |
+| Políticas RLS | **153** | `pg_policies` |
+| Tablas "club service_role" (RLS ON, 0 policies) | **21** | lista exacta abajo |
+| Funciones en `public` | **146** (16 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
+| Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
+| Crons `pg_cron` | **34 jobs, todos activos** | `cron.job` |
+| Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
+| Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
+| Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
+| Migraciones SQL | **204** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **101** (100 previos + el guard anti-drift de este README) (+ 5 unitarios `node --test` + 15 harnesses browser) | `tests/` |
+| Suite E2E | **1.156 passed · 3 skipped · 0 failed** (1.159 tests, corrida completa del 02/12/2026) | `npm test` |
+| Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
+| Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
+
+### Advisor de seguridad (baseline vigente)
+
+| Métrica | Valor | Nota |
+|---|---|---|
+| `anon_security_definer_function_executable` | **16** | 14 RPC públicas por token + `compute_lead_score` y `notify_new_lead` (triggers sobre `leads`, tabla anon-writable) + `portal_get_liquidaciones` |
+| `search_path_mutable` | **0** | toda función nueva nace con `SET search_path = ''` |
+| `rls_enabled_no_policy` | **21** | club "sólo service_role" (lista abajo) |
+| `unindexed_foreign_keys` | **0** | corregido el 29/11/2026 (`20261129000005`) |
+
+**Las 21 tablas del club "sólo `service_role`"** (RLS activada, sin policies — es intencional):
+`alquileres_portal_liquidaciones` · `alquileres_snapshots_archive` · `audit_log_archive` ·
+`audit_log_default` · las 7 particiones `audit_log_p202609…audit_log_p202703` · `bh_io_samples` ·
+`ml_oauth_states` · `ml_sync_history_success_archive` · `ml_sync_queue_failed_archive` ·
+`ml_sync_queue_success_archive` · `ml_webhook_events_archive` · `page_events` · `rela_tokens` ·
+`supervision_baselines_archive` · `zernio_webhook_events`.
+
+> La tabla **padre `audit_log`** sí tiene sus 4 policies (lectura sólo `super_admin`); las particiones
+> tienen RLS activada **sin** policies y `REVOKE ALL` → el acceso directo a una partición se deniega y
+> por el padre manda la policy del padre. Ver [Archivado, retención y Disk IO](#-archivado-retención-y-disk-io).
 
 ---
 
@@ -59,27 +113,35 @@
 | Componente | Descripción |
 |---|---|
 | **Landing pública** | Sitio comercial con catálogo dinámico de propiedades, servicios, equipo, proceso, estadísticas y formulario de contacto que genera leads. |
-| **Panel administrativo / CRM** | SPA de 14 módulos para gestionar propiedades, leads, visitas, propietarios, agentes, tasaciones, comisiones, portales, chat y supervisión. |
-| **Portal del Propietario** | Acceso por token (sin login) donde el dueño ve sus propiedades, documentos, comisiones y liquidaciones. |
+| **Panel administrativo / CRM** | SPA de **15 tabs** (14 módulos + el módulo ALQUILERES embebido) para gestionar propiedades, leads, visitas, propietarios, agentes, tasaciones, comisiones, portales, chat, contenido y supervisión. |
+| **Portal del Propietario** | Acceso por token (sin login) donde el dueño ve sus propiedades, documentos, comisiones, liquidaciones y liquidaciones de alquiler. |
 | **Confirmación de visita** | Página pública por token para que el cliente confirme o cancele una visita. |
-| **Herramienta de tasación (ACM)** | Análisis Comparativo de Mercado con comparables, mapa, coeficientes y gráficos. |
-| **Integraciones** | Mercado Libre (publicación y sync), Zernio (WhatsApp/Instagram/Facebook/Web), Cloudinary (imágenes), Brevo (emails). |
+| **Encuesta de visita** | Hoja de visita digital (token público): el visitante responde, el agente obtiene la opinión y el dueño la ve **anónima** en su portal. |
+| **Herramienta de tasación (ACM)** | Análisis Comparativo de Mercado con comparables, mapa, coeficientes y gráficos; además el **pedido de tasación** público (genera lead, no tasación). |
+| **Administración de Alquileres** | Módulo propio embebido: órdenes de pago, liquidaciones al propietario, rendiciones, OCR de contratos/facturas, Excel, PDF por WhatsApp y respaldos en la nube. |
+| **Contenido & Redes** | Publicación y gestión en **YouTube, Instagram, Facebook y TikTok** + Studio con SEO score, comentarios, analítica y **bandeja de consultas** (comentarios → lead). |
+| **Integraciones** | Mercado Libre (publicación, sync y consultas), RELA/ZonaProp, Clasificados La Voz (asistente con navegador real), Zernio (chat omnicanal), YouTube/Meta/TikTok, Cloudinary (imágenes) y Brevo (emails). |
 
 ### Alcance funcional
 
 - ✅ Gestión completa del ciclo comercial: **captación → tasación → publicación → lead → visita → cierre → comisión**.
 - ✅ Multi-rol (`super_admin`, `broker`, `agente`) con seguridad a nivel de fila (RLS).
 - ✅ CMS integrado: el contenido del landing se edita desde el panel sin tocar código.
-- ✅ Publicación y sincronización bidireccional con Mercado Libre.
-- ✅ Inbox unificado de mensajería (WhatsApp, Instagram, Facebook, Web).
+- ✅ Publicación y sincronización bidireccional con Mercado Libre; avisos en RELA y La Voz.
+- ✅ Inbox unificado de mensajería (WhatsApp, Instagram, Facebook, Web) + bandeja de comentarios de redes.
+- ✅ Administración de alquileres, liquidaciones a propietarios y portal del propietario.
+- ✅ Medición first-party del sitio (sin cookies ni PII) + handoff de WhatsApp que no frena la conversión.
 - ✅ Auditoría, detección de anomalías y scoring de riesgo por usuario.
 - ✅ Sin build step: se despliega como sitio estático.
 
 ### Fuera de alcance (actual)
 
-- ❌ Envío saliente de mensajes por Zernio (pendiente de API key real; la recepción sí funciona).
-- ❌ Notificaciones push reales (Web Push/VAPID, requiere Service Worker).
-- ❌ Uso del `usd_rate` en las tarjetas del catálogo del landing.
+- ❌ **Webhook push de Zernio**: la API key está activa y el envío saliente funciona, pero Zernio no expone
+  API para registrar el webhook → la entrada funciona por **pull cada 2 min** (`zernio-sync`).
+- ❌ **Notificaciones push reales** (Web Push/VAPID, requiere Service Worker): el canal actual es el
+  digest semanal por email + las alertas dentro del panel.
+- ❌ **Uso del `usd_rate`** en las tarjetas del catálogo del landing (la tasa vive en `app_settings`).
+- ❌ **Publicación en ROOMIX**: no hay integración (sólo un email-borrador preparado).
 
 ---
 
@@ -87,37 +149,46 @@
 
 ### 🌐 Público (sin login)
 - Catálogo dinámico con filtros server-side (tipo, zona, precio, dormitorios), orden, paginación y *virtual scroller*.
-- Galería de imágenes por propiedad.
-- Formulario de contacto → inserta un `lead` (origen `landing_page` / `newsletter`).
-- Botón flotante de WhatsApp.
-- SEO: meta tags, Open Graph, `schema.org/RealEstateAgent`, `sitemap.xml`, `robots.txt`.
-- Confirmar / cancelar visita por token.
-- Portal del propietario por token.
+- Galería de imágenes por propiedad; cada card linkea a la **ficha pública** (`/fichas/CODE.html`).
+- Formulario de contacto → crea un `lead` (origen `landing_page` / `newsletter`) con consent, UTMs, honeypot y rate limit.
+- **Handoff de WhatsApp** (`wa-handoff.js`): 1 campo (teléfono) → lead `source='whatsapp'` → chat precargado; el chat se abre **antes** del POST y nunca se frena por la captura del dato.
+- **Pedido de tasación** público (`tasacion.html` sin sesión): genera **lead** (`source='tasacion'`), nunca una tasación.
+- Catálogo + hub estático `/propiedades.html` (HTML real con un link por ficha, agrupado por zona) para crawlers.
+- SEO: meta tags, Open Graph, `schema.org/RealEstateAgent` / `RealEstateListing` / `VideoObject`, `sitemap.xml` con `lastmod` real, `robots.txt`, links `tel:`.
+- Confirmar / cancelar visita por token; encuesta de visita por token; portal del propietario por token.
+- **Carteles QR imprimibles**: `qr-propiedad.html` (a la ficha) y `qr-tasacion.html` (al pedido de tasación) — `noindex`.
+- **Canal público de YouTube** (`/canal.html`) con sólo los videos **públicos** (fail-closed).
+- Medición first-party sin cookies (`page_events`) + banner de consentimiento AAIP.
 
 ### 🔐 Administración
 | Área | Funciones |
 |---|---|
-| **Dashboard** | KPIs (volumen venta/alquiler, propiedades, leads, visitas, brokers), gráficos, **propiedades estancadas** (badge "bajó precio"), **razones de pérdida**, **recomendaciones** (exclusividades con countdown + leads sin contacto), **análisis de conversión** (embudo visual, fuentes, agentes), acciones rápidas. |
-| **Propiedades** | CRUD, borradores, reordenamiento, soft-delete, publicación a ML, paginación server-side, validación Zod, precios ARS/USD, superficie cubierta/terreno. **Historial de encuestas por propiedad** (📋). **Código y título clickeables** → ficha pública. **Campaña WhatsApp** (📢) a leads que encajan. | |
-| **Leads & CRM** | Pipeline Kanban, tags, scoring, exportación CSV, agendado directo de visitas. **Razón de pérdida obligatoria** (modal con 6 opciones). **Motor de match**: sugerencias automáticas de propiedades que encajan. **Deal room**: ofertas, contraofertas, aceptar/rechazar con transición a Ganado. **Tipo de cliente** (propietario / comprador / inversor / inquilino / **colega**) con **filtro por tipo** en la barra de filtros (2026-11-26). | |
-| **Agenda** | Calendario mensual + tabla, check-in/check-out, export CSV/ICS, recordatorios. |
-| **Tasaciones** | ACM embebido en iframe + listado de tasaciones. |
-| **Propietarios** | Expedientes, documentos con vencimiento/verificación, timeline, export CSV/PDF, link de portal. |
+| **Dashboard** | KPIs (volumen venta/alquiler, propiedades, leads, visitas, brokers), gráficos, **propiedades estancadas** (badge "bajó precio"), **razones de pérdida**, **recomendaciones** (exclusividades con countdown + leads sin contacto), **análisis de conversión** (embudo visual, fuentes, agentes), **"Mi día"** y **"Cierre de día"** por agente, acciones rápidas. |
+| **Propiedades** | CRUD, borradores, reordenamiento, soft-delete, publicación a ML, paginación server-side, validación Zod, precios ARS/USD, superficie cubierta/terreno. **Historial de encuestas por propiedad** (📋). **Código y título clickeables** → ficha pública. **Campaña WhatsApp** (📢) a leads que encajan. **Descarga de fotos en ZIP**. **Salud del inventario** (videos de tour públicos, coordenadas y divergencias de estado ML). |
+| **Leads & CRM** | Pipeline Kanban, tags, scoring, exportación CSV, agendado directo de visitas. **Razón de pérdida obligatoria** (modal con 6 opciones). **Motor de match explicable** (desglose de puntaje). **Deal room**: ofertas, contraofertas, aceptar/rechazar con transición a Ganado. **Tipo de cliente** (propietario / comprador / inversor / inquilino / **colega**) con filtro por tipo. **Mi bandeja**, **Mi día**, **Cierre de día**, **Siguiente acción**, **fusión de duplicados**, **handoff entre agentes**, **acciones en lote**, **posponer**, **cerrar visita en 1 clic**, **whatsapp con rastro**, **conversión por origen**. |
+| **Agenda** | Calendario mensual + tabla, check-in/check-out, export CSV/ICS, recordatorios, QR de check-in, cierre/reprogramación rápidos. |
+| **Tasaciones** | ACM embebido en iframe + listado de tasaciones + PDF paginado de 7 hojas. |
+| **Propietarios** | **Modo Propietarios dentro del CRM** (no es un tab propio desde el 17/10/2026): expedientes, documentos con vencimiento/verificación, timeline, export CSV/PDF, link de portal, estado comercial activo/inactivo. |
+| **Alquileres** | Módulo embebido (iframe same-origin): órdenes, liquidaciones, rendiciones, OCR, Excel, PDF por WhatsApp, respaldos, KPIs en el Dashboard, badge de vencimientos y publicación de liquidaciones en el portal. |
 | **Sitio Web (CMS)** | 11 sub-tabs: Hero, Catálogo, Servicios, Equipo, Stats, Proceso, Contacto, Formulario, Navbar, Footer, SEO. |
-| **Portales & APIs** | OAuth ML, configuración por portal, sync, dead-letter, importación desde ML. |
-| **Agentes & Brokers** | CRUD, matrícula, comisiones de venta/alquiler, soft-delete, vínculo con `profiles`. |
-| **Chat Redes** | Inbox unificado, crear lead, agendar visita, asignar broker. |
+| **Portales & APIs** | OAuth ML, **RELA/ZonaProp** (preflight, sync, catálogo, publicación), **La Voz** (preparación de avisos, estado, vencimiento), sync, dead-letter, importación desde ML, métricas del sitio y estado de captación. |
+| **Agentes & Brokers** | CRUD, matrícula, comisiones de venta/alquiler, soft-delete, vínculo con `profiles`, bloqueo de agenda. |
+| **Chat Redes** | Inbox unificado (WhatsApp/IG/FB/Web), crear lead, agendar visita, asignar broker. |
 | **Ficha HTML** | Generador de fichas visuales por propiedad (compartir, PDF, HTML autocontenido). |
+| **Contenido & Redes** | **YouTube** (Studio completo), **Instagram**, **Facebook**, **TikTok**, **Bandeja de Consultas** (comentarios de FB/IG/YT → lead), comentarios del canal, analítica, playlists, canal público y tours en video por propiedad. |
 | **Usuarios & Permisos** | Alta, edición, roles y cambio de contraseña vía Edge Function. |
 | **Configuración** | Identidad corporativa, contacto, redes, tipo de cambio USD, estado de integraciones. |
-| **Supervisión** | Reglas, alertas, anomalías, ranking de riesgo, métricas ML. |
+| **Supervisión** | Reglas, alertas, anomalías, ranking de riesgo, métricas ML, **traza de envíos**, **salud de crons**, **alarma de Disk IO**, **alarma de captación**. |
 
 ### 🛠️ Transversales
 - Búsqueda global (`Ctrl+K`) con navegación por teclado.
-- Notificaciones con badges por tab y contador en favicon.
-- Realtime multi-tab en tablas core.
-- Auditoría de escrituras y acciones sensibles.
-- Rate limiting en Edge Functions.
+- Notificaciones con badges por tab, contadores en el favicon y badges del sidebar en una sola RPC.
+- Realtime multi-tab: **17 tablas** en la publicación `supabase_realtime` (14 del canal core + 3 de Zernio), más el canal propio `bh-social-inbox` para `social_comments`.
+- Auditoría de escrituras y acciones sensibles (`audit_log` **particionado** con cadena de integridad).
+- Rate limiting en Edge Functions (sliding window en `rate_limit_logs`).
+- **Doctrina "nada se borra sin copia"**: las tablas de log se archivan (tablas `*_archive`) y recién después se purgan.
+- **Guardián de crons**: `bh_check_cron_health()` abre y auto-resuelve una alerta por job que falla.
+- **Guard anti-drift de documentación**: `tests/readme-freshness.spec.js` falla si el README declara cifras que no coinciden con el repo.
 
 ---
 
@@ -126,15 +197,17 @@
 | Capa | Tecnología |
 |---|---|
 | **Frontend** | Vanilla JS (scripts clásicos con IIFE y globals `window.*`, **sin ES Modules ni bundler**), CSS custom properties, Font Awesome 6.5.1, Zod 3 (solo admin) |
-| **Backend** | Supabase: PostgreSQL + Auth (email/contraseña) + Row Level Security + Realtime + Edge Functions (Deno) |
+| **Backend** | Supabase: PostgreSQL + Auth (email/contraseña) + Row Level Security + Realtime + Edge Functions (Deno) + Storage (bucket temporal `social-temp`, `alquileres-adj`, backups) + pg_cron |
 | **Imágenes** | Cloudinary (uploads firmados server-side, `f_auto,q_auto`, WebP) |
-| **Portales** | Mercado Libre (OAuth 2.0, cron sync, webhooks, auto-reply) |
+| **Portales** | Mercado Libre (OAuth 2.0, cron sync, webhooks, auto-reply) · RELA/ZonaProp (OAuth + callbacks + preflight) · La Voz (asistente con navegador real) |
+| **Redes sociales** | YouTube Data API v3 + Analytics API · Instagram Graph API · Facebook Graph API (Páginas) · TikTok Content Posting API |
 | **Mapas y gráficos** | Leaflet 1.9.4 + Chart.js 4.4.0 (CDN, en `tasacion.html`) |
-| **Email** | Brevo (SMTP) para resúmenes de supervisión |
+| **Email** | Brevo (API HTTP) para el digest semanal, recordatorios de tareas/visitas y avisos de liquidación |
 | **Chat** | Zernio (WhatsApp, Instagram, Facebook, Web) |
+| **Medición** | Cloudflare Web Analytics (beacon) + **first-party** sin cookies (`page_events`) + GA4/Clarity sólo con consentimiento `'all'` |
 | **Deploy** | Cloudflare Pages (estático) + Supabase Edge Functions |
-| **Testing** | Playwright (E2E) + `node --check` |
-| **CI/CD** | GitHub Actions |
+| **Testing** | Playwright (E2E, 101 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
+| **CI/CD** | GitHub Actions (`deploy.yml` + `ficha-generate.yml`) |
 
 ---
 
@@ -258,12 +331,15 @@ graph TD
 | Archivo | URL / Acceso | Propósito |
 |---|---|---|
 | `index.html` | https://bienenhaus.com.ar | Landing: hero, catálogo, servicios, equipo, proceso, stats, contacto |
-| `admin.html` | `/admin.html` | Panel administrativo SPA (14 tabs, hash routing) |
-| `tasacion.html` | `/tasacion.html?id=<uuid>` | ACM; se abre embebido en iframe desde `tab-tasaciones` |
+| `admin.html` | `/admin.html` | Panel administrativo SPA (**15 tabs**, hash routing) |
+| `alquileres.html` | `/alquileres.html` | Módulo de Administración de Alquileres (embebido en el panel por **iframe same-origin**; también abre suelto con la misma sesión) |
+| `tasacion.html` | `/tasacion.html?id=<uuid>` | ACM; embebido en iframe desde `tab-tasaciones`. **Sin sesión** entra en modo público "pedí tu tasación" (genera lead, no tasación) |
 | `portal-propietario.html` | `/portal-propietario.html?token=<uuid>` | Portal del propietario por token |
 | `confirmar-visita.html` | `/confirmar-visita.html?token=<uuid>` | Confirmación/cancelación de visita |
 | `encuesta.html` | `/encuesta.html?token=<uuid>` | Encuesta de visita (HOJA DE VISITA): autoguardado, se envía por WhatsApp desde el lead, resultados anónimos en el portal del propietario |
 | `qr-visita.html` | `/qr-visita.html?token=<uuid>` | Cartel imprimible con QR de check-in (lo genera la Agenda; noindex) |
+| `qr-propiedad.html` | `/qr-propiedad.html?code=<código>&de=<agente>&tel=<tel>` | Cartel imprimible de la propiedad: el QR lleva a la **ficha pública** con UTMs (`utm_source=cartel`, `utm_campaign=<código>`) y el contacto del agente. Noindex |
+| `qr-tasacion.html` | `/qr-tasacion.html?code=<código>` | Cartel imprimible "Pedí tu tasación": el QR lleva a `tasacion.html` con UTMs del canal offline. Noindex |
 | `politica-de-privacidad.html` · `terminos-y-condiciones.html` | `/politica-de-privacidad.html` · `/terminos-y-condiciones.html` | Legales públicos |
 | `403.html` · `404.html` | `/403` · `/404` | Páginas de error de Cloudflare Pages |
 | `fichas/<code>.html` | `/fichas/<CÓDIGO>.html` | Fichas públicas por propiedad (generadas por CI, ver módulo Ficha HTML) |
@@ -278,12 +354,16 @@ graph TD
 BH-OFICIAL/
 ├── index.html                    # Landing pública
 ├── admin.html                    # Panel administrativo (SPA por tabs, ~181 KB: 15 tabs + 20 modales inline)
+├── alquileres.html               # Módulo de Administración de Alquileres (shell con CSP propia + retheme dark)
 ├── canal.html                    # Canal público de YouTube (grilla de videos, índice generado por CI)
-├── tasacion.html                 # ACM de tasación (autónomo, embebible)
+├── tasacion.html                 # ACM de tasación (autónomo, embebible; sin sesión → modo público "pedí tu tasación")
 ├── portal-propietario.html       # Portal del propietario (token)
 ├── confirmar-visita.html         # Confirmación de visita (token)
 ├── encuesta.html                 # Encuesta de visita (token, autoguardado)
 ├── qr-visita.html                # Cartel QR de check-in (Agenda)
+├── qr-propiedad.html             # Cartel QR de la propiedad (→ ficha pública con UTMs)
+├── qr-tasacion.html              # Cartel QR de pedido de tasación (→ tasacion.html con UTMs)
+├── propiedades.html              # Hub estático de propiedades (generado por CI)
 ├── politica-de-privacidad.html · terminos-y-condiciones.html · 403.html · 404.html
 ├── CNAME                         # Dominio custom (Cloudflare Pages)
 ├── favicon.ico · robots.txt · sitemap.xml · .nojekyll
@@ -293,30 +373,43 @@ BH-OFICIAL/
 ├── assets/
 │   ├── css/
 │   │   ├── landing.css           # Design system del landing
-│   │   └── admin.css             # Estilos del panel (incluye calendario)
+│   │   ├── admin.css             # Estilos del panel (incluye calendario)
+│   │   └── admin-contenido.css   # CSS propio del módulo Contenido/YouTube (prefijo yt-*)
 │   ├── js/
 │   │   ├── config.js             # window.BH_CONFIG (Supabase URL + anon key)
 │   │   ├── supabase-client.js    # Init de window.supabaseClient (fail-closed)
 │   │   ├── utils.js              # BHUtils: esc, escAttr, safeUrl, safeImageUrl, safeCssUrl, sanitizeRichText
 │   │   ├── cloudinary.js          # Upload firmado (window.BH_Cloudinary)
+│   │   ├── cookie-banner.js       # Banner de consentimiento (AAIP)
+│   │   ├── analytics.js           # GA4 + Clarity (sólo con consentimiento 'all') + bhTrack/bhGetUtm
+│   │   ├── tracking.js            # Medición first-party sin cookies (page_events) + opt-out
+│   │   ├── wa-handoff.js          # Handoff de WhatsApp (1 campo → lead → chat precargado)
+│   │   ├── disable-search-autocomplete.js # Desactiva el autocomplete del navegador en campos de texto
 │   │   ├── zod.umd.js            # Zod 3 (solo admin)
 │   │   ├── landing-app.js        # Catálogo, filtros, CMS, contacto → leads
-│   │   ├── admin-app.js          # Núcleo del panel: state, helpers (window.__BH), realtime, modales (~3.5k líneas)
-│   │   ├── admin-<modulo>.js     # 14 módulos de dominio cargados tras el core (ver tabla abajo)
+│   │   ├── admin-app.js          # Núcleo del panel: state, helpers (window.__BH), realtime, modales (~5.1k líneas)
+│   │   ├── admin-<modulo>.js     # Módulos de dominio cargados tras el core (ver tabla abajo)
+│   │   ├── social-inbox.js        # Bandeja de Consultas (comentarios FB/IG/YT → lead)
+│   │   ├── alquileres-core.js     # Core original del standalone de alquileres (UI, cálculos, PDF/Excel, OCR)
+│   │   ├── alquileres-app.js      # Controlador Supabase del módulo de alquileres
+│   │   ├── zip.js                 # ZIP en modo STORE (descarga de fotos)
+│   │   ├── tasacion-calc.js       # Cálculos del ACM (compartidos con el panel)
 │   │   └── yt-<modulo>.js        # Módulos compartidos del módulo Contenido/YouTube (window.BH_YT.*)
-│   ├── js/pages/                 # JS de páginas públicas (tasacion, portal, encuesta, confirmar-visita, canal)
+│   ├── js/pages/                 # JS de páginas públicas (8 scripts):
+│   │                             #   canal-page.js · confirmar-visita-page.js · encuesta-page.js ·
+│   │                             #   portal-propietario-page.js · qr-propiedad-page.js ·
+│   │                             #   qr-tasacion-page.js · qr-visita-page.js · tasacion-page.js
 │   ├── data/                     # Índices generados por CI (property-videos.json, canal-videos.json)
 │   ├── images/                   # favicon, hero-bg.webp, pwa-512x512.png
 │   └── img/                      # logo-bh.png
 │
 ├── supabase/
-│   ├── functions/                # 58 Edge Functions (Deno) + _shared/
-│   └── migrations/               # 114 migraciones SQL versionadas
+│   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
+│   └── migrations/               # 204 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (32 specs)
-├── scripts/                      # bump-busters, generate-ficha, recovery, verificación
+├── tests/                        # Suite E2E Playwright (101 specs + 5 unitarios + 15 harnesses browser)
+├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
-├── propiedades.html              # Hub estático de propiedades (generado por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
 ├── .well-known/                  # Archivos de verificación de dominio
 ├── .github/workflows/            # CI (deploy.yml + ficha-generate.yml)
@@ -324,27 +417,73 @@ BH-OFICIAL/
 └── *.md                          # README.md, AGENTS.md
 ```
 
+### Scripts de tooling (`scripts/`, Node ESM)
+
+| Script | Qué hace |
+|---|---|
+| `bump-busters.mjs` | Sube los `?v=N` de los assets con cambios en todos los HTML del root (`npm run bump`) |
+| `generate-ficha.mjs` | Pipeline canónico de fichas: genera `fichas/<code>.html`, `propiedades.html`, `sitemap.xml` y los índices de `assets/data/`; reconcilia huérfanas |
+| `channel-privacy.mjs` | Regla **fail-closed** de privacidad del canal público |
+| `lavoz-mapping.mjs` | Mapeo formulario↔aviso de La Voz (puro, sin I/O, testeado en `tests/unit/`) |
+| `lavoz-publisher.mjs` | Asistente de publicación en La Voz (Playwright headed + perfil persistente) |
+| `recover-admin-html.mjs` | Recuperación de `admin.html` ante mojibake de encoding |
+| `resolve-admin-html-conflict.mjs` | Resolución de conflictos de rebase sobre `admin.html` (contenido no-ASCII) |
+| `syntax-run-all.mjs` | `node --check` de todos los JS del repo |
+| `verify-session-production.mjs` | Verificación de sesión contra producción |
+
+> **Regla dura de encoding**: nunca usar PowerShell 5.1 (`Get-Content`/`Set-Content`/`Out-File`) para leer o
+> escribir archivos con acentos o emoji → hornea doble encoding. Para transformar: **Node** con
+> `fs.readFileSync(path,'utf8')` / `writeFileSync(path, data,'utf8')`.
+
 ### Módulos del panel (`assets/js/admin-*.js`)
 
-El panel se modularizó (antes era un `admin-app.js` de ~14k líneas; hoy el core tiene ~3.5k y el dominio vive en módulos con contrato documentado: `admin-app.js` publica `window.adminApp` y `window.__BH` **antes** de que los módulos se carguen y los destructuren):
+El panel se modularizó (antes era un `admin-app.js` de ~14k líneas; hoy el core tiene ~5.6k y el dominio vive en módulos con contrato documentado: `admin-app.js` publica `window.adminApp` y `window.__BH` **antes** de que los módulos se carguen y los destructuren).
+
+> **Orden de carga en `admin.html` (33 `<script>`)**: vendor → `utils` → `config` → `supabase-client` →
+> `cloudinary` → `admin-crm-tasks` → **`admin-crm`** → `disable-search-autocomplete` → **`admin-app`** (core) →
+> `admin-propietarios` → `admin-usuarios` → `admin-agentes` → `admin-cms` → módulos `yt-*` → **`social-inbox`** →
+> `admin-contenido` → `admin-portales` → `admin-tasaciones` → `admin-supervision-panel` → `admin-ficha` → `zip` →
+> `admin-propiedades` → `tasacion-calc` → `admin-agenda` → `admin-supervision`.
+> Los módulos de dominio se cargan **después** del core salvo `admin-crm` / `admin-crm-tasks`, que se parsean
+> antes (no dependen de `window.__BH` al inicio).
 
 | Módulo | Líneas | Dominio |
 |---|---|---|
-| `admin-app.js` (core) | ~3.5k | Estado global, auth, realtime (`setupCoreRealtime`), modales, toasts, KPIs, utilidades `__BH` |
-| `admin-crm.js` | ~2.4k | Pipeline de leads, propietarios del CRM, tareas, encuestas, token de portal |
-| `admin-agenda.js` | ~2.2k | Calendario mensual, bloqueos, QR, recordatorios |
-| `admin-propietarios.js` | ~1.7k | Expedientes, documentos, timeline, acceso al portal |
-| `admin-supervision.js` | ~1.3k | UI del Centro de Supervisión (Equipo/Feed/Errores/Alertas) |
-| `admin-propiedades.js` | ~1.3k | CRUD de propiedades, publicación, papelera, descarga de fotos en ZIP |
-| `zip.js` (compartido) | ~0.2k | Generador de ZIP (modo STORE, sin dependencias) — descarga de fotos de una propiedad |
-| `admin-portales.js` | ~1k | ML/RELA: OAuth, sync, importación |
+| `admin-crm.js` | ~6.7k | Pipeline de leads, propietarios del CRM, tareas, encuestas, token de portal, motor de match, deal room |
+| `admin-contenido.js` | ~6.3k | Contenido & Redes: orquestador/UI (YouTube Studio, IG, FB, TikTok, Consultas, canal, tours) |
+| `admin-app.js` (core) | ~5.6k | Estado global, auth, realtime (`setupCoreRealtime`), modales, toasts, KPIs, utilidades `__BH` |
+| `admin-agenda.js` | ~2.4k | Calendario mensual, bloqueos, QR de check-in, recordatorios, encuesta post-visita |
+| `admin-propietarios.js` | ~2.3k | Expedientes, documentos, timeline, acceso al portal, estado activo/inactivo |
+| `admin-portales.js` | ~2.2k | ML / RELA / La Voz: OAuth, sync, preflight, importación, métricas del sitio, estado de captación |
+| `admin-propiedades.js` | ~2.2k | CRUD de propiedades, publicación, papelera, descarga de fotos en ZIP, salud del inventario |
+| `admin-supervision.js` | ~1.8k | UI del Centro de Supervisión (Equipo/Feed/Errores/Alertas) + salud de crons / Disk IO / captación |
 | `admin-cms.js` | ~0.8k | 11 sub-tabs del CMS |
-| `admin-agentes.js` · `admin-usuarios.js` | ~0.7k | CRUD de agentes y usuarios/roles |
-| `admin-tasaciones.js` | ~0.5k | Listado de tasaciones, compartir, tokens |
+| `alquileres-app.js` | ~0.8k | Controlador Supabase del módulo ALQUILERES (sync, conflicto, snapshots, adjuntos, KPIs) |
+| `admin-agentes.js` | ~0.8k | CRUD de agentes y matrícula |
+| `admin-usuarios.js` | ~0.8k | CRUD de usuarios y roles |
+| `social-inbox.js` | ~0.6k | **Bandeja de Consultas** (comentarios FB/IG/YT → lead, responder, moderar) |
+| `admin-tasaciones.js` | ~0.6k | Listado de tasaciones, compartir, tokens |
+| `yt-seo-score.js` | ~0.5k | Motor de scoring SEO de YouTube (prefijo CSS `yts-*`) |
+| `yt-seo-tools.js` | ~0.4k | Herramientas SEO (keywords, títulos, descripciones) |
 | `admin-ficha.js` | ~0.4k | Generador manual de fichas |
+| `yt-publish.js` | ~0.4k | Motor de subida/publicación de YouTube (resumable upload) |
+| `alquileres-core.js` | ~0.4k | Core original del standalone de alquileres (UI, cálculos, PDF/Excel, OCR) — **top-level, sin IIFE** |
+| `yt-core.js` | ~0.4k | Núcleo compartido del módulo Contenido (`window.BH_YT.core`: api/state/bus/storage/remote/audit) |
 | `admin-crm-tasks.js` | ~0.3k | Tareas del CRM (lead/owner) |
-| `admin-contenido.js` | ~4.3k | Contenido & Redes: orquestador/UI de YouTube (Studio, publicación, historial) |
-| `admin-supervision-panel.js` | 43 líneas | Shim de entrada al tab Supervisión (gate `super_admin` → `window.adminSupervision`) |
+| `wa-handoff.js` | ~0.3k | Handoff de WhatsApp del sitio público (captura → lead → chat precargado) |
+| `zip.js` (compartido) | ~0.3k | Generador de ZIP (modo STORE, sin dependencias) — descarga de fotos de una propiedad |
+| `yt-analytics.js` | ~0.2k | Analítica del canal (Analytics API, `yt-analytics.readonly`) |
+| `tracking.js` | ~0.2k | Medición first-party sin cookies (`page_events`) + opt-out |
+| `yt-ops.js` | ~0.2k | Semáforo de salud del canal + auditoría |
+| `yt-integrations.js` | ~0.2k | Integraciones del Studio (ficha, WhatsApp, payload de propiedad) |
+| `yt-comments.js` | ~0.2k | Bandeja de comentarios del canal de YouTube |
+| `analytics.js` | ~0.1k | GA4 + Clarity (sólo con consentimiento 'all') + `bhTrack` / `bhGetUtm` |
+| `cookie-banner.js` | ~0.1k | Banner de consentimiento AAIP |
+| `tasacion-calc.js` | ~0.1k | Cálculos del ACM compartidos con el panel |
+| `disable-search-autocomplete.js` | ~0.1k | Desactiva el autocomplete del navegador en campos de texto |
+| `admin-supervision-panel.js` | 47 líneas | Shim de entrada al tab Supervisión (gate `super_admin` → `window.adminSupervision`) |
+
+> `zod.umd.js` (~4.1k) es la librería Zod 3 vendorizada (sólo admin), no un módulo propio.
 
 > Carpetas de tooling que **no** se versionan: `.codegraph/`, `.omo/`, `.playwright-mcp/`, `supabase/.temp/`, `node_modules/`, `*.log`, `.env.local`, `test-results/`, `playwright-report/`.
 
@@ -418,7 +557,11 @@ Los usuarios se crean desde el propio panel (**Usuarios & Permisos**) mediante l
 
 ## 🗄️ Base de datos
 
-PostgreSQL gestionado por Supabase. **63 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 117 políticas RLS (verificado contra producción el **2026-10-15**: `pg_class` + `pg_policies`; además 17 jobs de `pg_cron` activos y 16 tablas en la publicación `supabase_realtime`).
+PostgreSQL gestionado por Supabase. **93 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 153 políticas RLS (verificado contra producción el **02/12/2026** vía SQL de sólo lectura: `pg_class` + `pg_policies`; además **34 jobs de `pg_cron` activos**, **146 funciones** en `public` —16 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
+
+> ⚠️ El conteo de 93 incluye `audit_log`, que desde el 17/11/2026 es una **tabla particionada** (padre +
+> 7 particiones mensuales + `audit_log_default`) y las 4 tablas de archivo `*_archive`. Ver
+> [Archivado, retención y Disk IO](#-archivado-retención-y-disk-io).
 
 ### Diagrama entidad-relación (núcleo de negocio)
 
@@ -514,113 +657,309 @@ erDiagram
 
 ### Tablas por dominio
 
-#### 🏢 Núcleo de negocio
+> Catálogo **exhaustivo** de las **93 tablas** del esquema `public` verificadas en producción el 02/12/2026.
+> La columna "Policies" es el número real de `pg_policies` por tabla (0 = tabla club "sólo `service_role`").
 
-| Tabla | Descripción |
-|---|---|
-| `properties` | Propiedades (draft/publicada/vendida/alquilada/pausada), imágenes JSONB, `agent_id`, `owner_id`, `portal_settings`, `price_ars` generada |
-| `agents` | Asesores/brokers: matrícula, `commission_sale`/`commission_rent`, `profile_id`, soft-delete `deleted_at` |
-| `owners` | Propietarios: DNI/CUIT, documentos JSONB (vencimiento y verificación) |
-| `leads` | Pipeline CRM: `source`, `stage`, `tags`, `score`, `assigned_to` |
-| `visits` | Visitas: estados, `agent_id`, `confirmation_token`, check-in/out |
-| `visit_surveys` | Encuesta de visita (HOJA DE VISITA): 1 activa por (lead, propiedad), `token` público, `answers` jsonb, `finalized`, `archived_at` para re-encuesta |
-| `tasaciones` | ACM: `data` JSONB, valoración USD/ARS, estado borrador/en_revision/entregada/vencida |
-| `commissions` | Comisiones por cierre (pendiente/liquidada/pagada) |
-| `commission_liquidations` | Liquidaciones mensuales |
-| `commission_payments` | Pagos registrados |
-| `ml_listings` | Publicaciones Mercado Libre (sync, dedup) |
-| `lavoz_config` | Config de Clasificados La Voz: días (10/30), mapa de tipos y de barrios/ciudades, contacto del aviso |
-| `lavoz_listings` | Avisos de Clasificados La Voz (estado `draft`/`ready`/`published`/`expired`/`failed`, URL, plan, payload, vencimiento) |
-| `property_sequences` | Secuencia de códigos de propiedad (solo `service_role`) |
-| `page_events` | **Medición first-party del sitio** (18/11/2026): evento, ruta, página, código de propiedad, origen, referrer, UTMs y `session_id` (UUID de sesión, no una persona). **Sin** IP, user-agent, email ni teléfono. RLS ON **sin policies**: escribe sólo `service_role` (la edge function `track-event`), lee sólo la RPC `bh_web_metrics` |
+#### 🏢 Núcleo de negocio (25)
 
-#### 🎨 CMS y configuración
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `properties` | 4 | Propiedades (draft/publicada/vendida/alquilada/pausada), imágenes JSONB, `agent_id`, `owner_id`, `portal_settings`, `price_ars` generada desde `price_usd` + `price_currency` |
+| `property_images` | 4 | Fotos con `position` (la primera es la portada) y `property_code` |
+| `property_documents` | 1 | Documentación de la propiedad (planos, título) |
+| `property_notes` | 2 | Notas internas sobre la propiedad |
+| `property_price_history` | 1 | Historial de cambios de precio (badge "bajó precio") |
+| `property_sequences` | 1 | Secuencia de códigos de propiedad (`ML-`/`DA-` según `source_type`) |
+| `agents` | 4 | Asesores/brokers: matrícula, `commission_sale`/`commission_rent`, `profile_id`, soft-delete `deleted_at` |
+| `broker_blocks` | 4 | Bloqueos de agenda por broker |
+| `owners` | 4 | Propietarios: DNI/CUIT, documentos JSONB (vencimiento y verificación), `status` activo/inactivo + `status_reason` |
+| `owner_portal_tokens` | 1 | Tokens de acceso al portal (validación + expiración + revocación) |
+| `owner_timeline_entries` | 1 | Timeline de comunicaciones y eventos del propietario |
+| `owner_tasks` | 1 | Tareas del propietario (`assigned_to` = agente; `due_date`, `remind_before_minutes`, `reminder_sent_at`) |
+| `owner_notifications` | 2 | Notificaciones dirigidas al propietario (email/WhatsApp) |
+| `document_requirements` | 1 | Requisitos documentales por tipo de operación |
+| `leads` | 4 | Pipeline CRM: `source`, `stage` (enum `lead_stage`), `full_name`/`phone`/`email`, `preferred_contact_method`, `assigned_to`, `consent_at`, `next_followup_at` |
+| `lead_activities` | 3 | Timeline del lead (`created_by`, no `user_id`) |
+| `lead_properties` | 3 | Vinculación lead ↔ propiedad (incluye propiedades extra de ML) |
+| `lead_offers` | 3 | Ofertas/contraofertas del deal room (`status`: pending/accepted/rejected, `counterparty`) |
+| `lead_tasks` | 4 | Tareas del lead (`title`, `due_at`, `status` admite `en_espera`) |
+| `visits` | 4 | Visitas: `visit_date`, estados, `agent_id`, `confirmation_token`, check-in/out, `reminder_24h_sent_at`/`reminder_2h_sent_at` |
+| `visit_surveys` | 3 | Encuesta de visita (HOJA DE VISITA): 1 activa por (lead, propiedad) —UNIQUE parcial `WHERE archived_at IS NULL`—, `token` público, `answers` jsonb, `finalized` |
+| `tasaciones` | 2 | ACM: `data` JSONB (comparables + fotos base64), `valuation_usd`/`valuation_ars`, estado |
+| `commissions` | 1 | Comisiones por cierre (pendiente/liquidada/pagada) |
+| `commission_liquidations` | 1 | Liquidaciones mensuales |
+| `commission_payments` | 1 | Pagos registrados |
+| `qr_checkins` | 1 | Check-in por QR desde la Agenda |
 
-| Tabla | Descripción |
-|---|---|
-| `site_content` | Contenido por sección del landing: hero, services, team, process, stats, contact, footer, social |
-| `portal_settings` | CMS en vivo del landing (hero, servicios, stats, testimonios). Lectura solo autenticada |
-| `app_settings` | Ajustes globales key/value JSONB: `preferences` (incl. `usd_rate`), `features`, `integrations` |
-| `profiles` | Perfiles vinculados a `auth.users` con campo `role` |
+#### 🎨 CMS y configuración (6)
 
-#### 📱 Redes sociales (módulo Contenido)
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `site_content` | 4 | Contenido por sección del landing: hero, services, team, process, stats, contact, footer, social |
+| `site_settings` | 4 | Ajustes de identidad corporativa del sitio (nombre, logo, color de marca) |
+| `portal_settings` | 4 | CMS en vivo del landing (hero, servicios, stats, testimonios). Lectura solo autenticada |
+| `app_settings` | 3 | Ajustes globales key/value JSONB: `preferences` (incl. `usd_rate`), `features`, `integrations`, `social_*` |
+| `profiles` | 3 | Perfiles vinculados a `auth.users` con campo `role` (enum `user_role`) |
+| `notification_preferences` | 1 | Preferencias por usuario (email/push/slack) — tabla **sin consumidor** a la fecha |
 
-| Tabla | Descripción |
-|---|---|
-| `social_accounts` | Cuentas conectadas por plataforma (`platform`: youtube\|facebook\|instagram\|tiktok): `external_id`, `display_name`, tokens AES-256-GCM (`*_encrypted` + `*_iv`), `refresh_token`, `scope`, `status`, `last_publish_at`. UNIQUE (`platform`, `external_id`) → reconectar no duplica |
-| `social_posts` | Publicaciones por plataforma: `platform` (`youtube`\|`instagram`\|…), `post_type`, `content` JSONB (metadata, score, categoría, flags), `media`, `status` (`draft`\|`scheduled`\|`publishing`\|`published`\|`failed`), `external_post_id` (id del video en YouTube), `external_url`, `property_id` (vínculo con la ficha y origen del tour en video), `metrics` (incluye `youtube_privacy`) |
+#### 📱 Redes sociales / Contenido (3)
 
-#### 💬 Chat Zernio
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `social_accounts` | 2 | Cuentas conectadas por plataforma (`platform`: youtube\|facebook\|instagram\|tiktok): `external_id`, `display_name`, tokens AES-256-GCM (`*_encrypted` + `*_iv`), `refresh_token`, `scope`, `status`, `last_publish_at`. UNIQUE (`platform`, `external_id`) → reconectar no duplica |
+| `social_posts` | 2 | Publicaciones por plataforma: `platform`, `post_type`, `content` JSONB (metadata, score, categoría, flags), `media`, `status` (`draft`\|`scheduled`\|`publishing`\|`published`\|`failed`), `external_post_id`, `external_url`, `property_id` (vínculo con la ficha y origen del tour en video), `metrics` (incluye `youtube_privacy`) |
+| `social_comments` | 1 | **Bandeja de Consultas** (FB/IG/YT): comentario con `external_id` UNIQUE, `status` (`new`\|`replied`\|`dismissed`\|`lead`), `lead_id`, `metadata` (`replied_at`, `moderated`, `self`) |
 
-| Tabla | Descripción |
-|---|---|
-| `zernio_config` | Secretos del módulo (API key, webhook secret). RLS sin policies: solo `service_role` |
-| `zernio_accounts` | Espejo de cuentas sociales conectadas |
-| `zernio_conversations` | Hilos DM unificados (IG/FB/WA/Web); `broker_id` auto-asignado por trigger |
-| `zernio_messages` | Mensajes; escritura solo vía Edge Functions |
-| `zernio_webhook_events` | Deduplicación de eventos (`payload.id` único) |
+#### 💬 Chat Zernio (5)
 
-#### 🛡️ Supervisión y auditoría
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `zernio_config` | 3 | Secretos del módulo (API key, webhook secret) + `sync_secret`. Policies gated a `key='api_key'` y `role='super_admin'` |
+| `zernio_accounts` | 1 | Espejo de cuentas sociales conectadas |
+| `zernio_conversations` | 2 | Hilos DM unificados (IG/FB/WA/Web); `broker_id` auto-asignado por trigger |
+| `zernio_messages` | 1 | Mensajes; escritura solo vía Edge Functions |
+| `zernio_webhook_events` | 0 | Deduplicación de eventos (`payload.id` único). RLS ON sin policies → sólo `service_role` |
 
-| Tabla | Descripción |
-|---|---|
-| `audit_log` | Registro de auditoría de escrituras y acciones sensibles (con cadena de integridad) |
-| `supervision_rules` | Reglas configurables de detección (solo `super_admin`) |
-| `supervision_alerts` | Alertas operativas generadas por reglas |
-| `supervision_baselines` | Baselines estadísticos |
-| `supervision_anomalies` | Anomalías detectadas (ML/estadística) |
-| `supervision_anomaly_config` | Configuración del detector |
-| `user_risk_scores` | Score de riesgo por usuario, con factores explicables |
-| `user_sessions` | Sesiones registradas |
-| `api_key_audit` | Auditoría de uso de API keys |
-| `usage_events` | Métricas de uso (append-only) |
-| `ml_model_metrics` | Métricas del modelo (precision, recall, F1) |
-| `ml_predictions_log` | Log de predicciones |
-| `rate_limit_logs` | Sliding window del rate limiter |
-| `notification_preferences` | Preferencias por usuario (email/push/slack) |
+#### 🛡️ Supervisión y auditoría (18)
 
-#### 📂 Portal del Propietario y documentos
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `audit_log` | 4 | Registro de auditoría (con cadena de integridad). **Particionada por mes** desde el 17/11/2026: PK `(id, created_at)`. Policies sólo `super_admin` |
+| `audit_log_default` | 0 | Partición `DEFAULT` (filas aún no movidas a una mensual). RLS ON sin policies + `REVOKE ALL` |
+| `audit_log_p202609` | 0 | Partición de septiembre 2026. RLS ON sin policies + `REVOKE ALL` |
+| `audit_log_p202610` | 0 | Partición de octubre 2026. Ídem |
+| `audit_log_p202611` | 0 | Partición de noviembre 2026. Ídem |
+| `audit_log_p202612` | 0 | Partición de diciembre 2026. Ídem |
+| `audit_log_p202701` | 0 | Partición de enero 2027. Ídem |
+| `audit_log_p202702` | 0 | Partición de febrero 2027. Ídem |
+| `audit_log_p202703` | 0 | Partición de marzo 2027 (límite superior). Ídem |
+| `audit_log_archive` | 0 | Espejo de archivo del histórico (>60 días). Sólo `service_role` |
+| `audit_log_pre_part` | 4 | **Copia de rollback** de la tabla previo al particionado (159.952 filas). RLS ON con policies. El dueño puede dropearla cuando quiera para liberar 282 MB |
+| `supervision_rules` | 1 | Reglas configurables de detección (solo `super_admin`) |
+| `supervision_alerts` | 1 | Alertas operativas generadas por reglas (`evidence` JSONB — no `metadata`) |
+| `supervision_baselines` | 1 | Baselines estadísticos |
+| `supervision_baselines_archive` | 0 | Archivo de baselines. Sólo `service_role` |
+| `supervision_anomalies` | 1 | Anomalías detectadas (ML/estadística) |
+| `supervision_anomaly_config` | 1 | Configuración del detector |
+| `user_sessions` | 4 | Sesiones registradas |
+| `usage_events` | 2 | Métricas de uso (append-only) |
+| `rate_limit_logs` | 1 | Sliding window del rate limiter |
+| `crm_envios` | 1 | **Traza de envíos** (27/11/2026): `origen`, `canal`, `estado` (`enviado`\|`error`\|`omitido`), `destinatario`, `asunto`, `proveedor`, `lead_id`, `agente_id`, `visita_id`, `tarea_id`, `error`, `metadata`. RLS: SELECT a `authenticated`, escritura sólo `service_role` |
+| `bh_io_samples` | 0 | Muestras horarias de `pg_stat_database.blks_read` para la alarma de Disk IO. Sólo `service_role` |
 
-| Tabla | Descripción |
-|---|---|
-| `owner_portal_tokens` | Tokens de acceso al portal (validación + expiración) |
-| `document_requirements` | Requisitos documentales por tipo de operación |
-| `owner_timeline_entries` | Timeline de comunicaciones y eventos |
+> ⚠️ **Declaradas en el repo pero NO aplicadas en producción** (gap de reproducibilidad conocido:
+> se crearon por dashboard y no hay `CREATE TABLE` en las migraciones): `user_risk_scores`,
+> `api_key_audit`, `ml_model_metrics`, `ml_predictions_log`. Si se resetea el proyecto, hay que
+> recrearlas — ver `docs/audit/MAPA_MIGRACIONES.md`.
+
+#### 🏪 Mercado Libre (16)
+
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `ml_connection` | 4 | Conexión OAuth del vendedor (`application_id`, `user_id`, tokens cifrados) |
+| `ml_listings` | 4 | Publicaciones ML (`ml_status`, `last_sync`, `permalink`) |
+| `property_ml_meta` | 4 | Metadatos ML por propiedad (`ml_item_id`, `status`, `price`, `permalink`, `last_sync_at`) |
+| `ml_oauth_states` | 0 | Estados anti-CSRF del OAuth. Sólo `service_role` |
+| `ml_orders` | 1 | Pedidos ML |
+| `ml_payments` | 1 | Pagos ML |
+| `ml_shipments` | 1 | Envíos ML |
+| `ml_questions` | 1 | **Ledger de consultas ML** (claim atómico con UNIQUE `question_id` + `lead_id`) |
+| `ml_sync_queue` | 2 | Cola de sync (`pending`/`processing`/`success`/`failed`, dedup por propiedad+operación) |
+| `ml_sync_history` | 2 | Historial de sync (FK `ON DELETE CASCADE` hacia `ml_sync_queue.id`) |
+| `ml_sync_cooldown` | 1 | Cooldown por item para no spamear ML |
+| `ml_sync_dead_letter` | 2 | Errores permanentes de sync |
+| `ml_auto_reply_log` | 1 | Log de respuestas automáticas |
+| `ml_auto_reply_templates` | 4 | Plantillas de respuesta automática |
+| `ml_webhook_events` | 1 | Eventos del webhook ML (SELECT a `authenticated`) |
+| `ml_sync_queue_success_archive` · `ml_sync_history_success_archive` · `ml_sync_queue_failed_archive` · `ml_webhook_events_archive` | 0 (×4) | Tablas de archivo (retención). Sólo `service_role` |
+
+#### 🏘️ RELA / ZonaProp (5)
+
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `rela_config` | 2 | Configuración RELA: ambiente, `ubicacion_map` (20 zonas), credenciales, callbacks |
+| `rela_tokens` | 0 | Tokens de API RELA (en claro, vigentes) → **nunca salen al cliente**. Sólo `service_role` |
+| `rela_catalog_cache` | 1 | Caché del catálogo de la API RELA |
+| `rela_listings` | 1 | Avisos RELA (estado, payload, `published` protegido contra pisadas) |
+| `rela_webhook_events` | 1 | Deduplicación de callbacks RELA |
+
+#### 📰 Clasificados La Voz (2)
+
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `lavoz_config` | 2 | Config de La Voz: días (10/30), mapa de tipos y de barrios/ciudades, contacto del aviso |
+| `lavoz_listings` | 1 | Avisos de La Voz (estado `draft`/`ready`/`published`/`expired`/`failed`, URL, plan, payload, vencimiento) |
+
+#### 🏢 Administración de Alquileres (4)
+
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `alquileres_state` | 1 | Estado completo del módulo por usuario (JSONB). UNIQUE `user_id` |
+| `alquileres_snapshots` | 2 | Snapshots inmutables de cierre de mes (SELECT/INSERT propios, **sin** UPDATE/DELETE) |
+| `alquileres_snapshots_archive` | 0 | Archivo de snapshots (retención 30 más recientes / 180 días). Sólo `service_role` |
+| `alquileres_portal_liquidaciones` | 0 | Liquidaciones de alquiler publicadas en el portal del propietario (UNIQUE `owner_id`+`period`). Leída por RPC por token |
+
+#### 📊 Captación y medición (1 + 1 en el club)
+
+| Tabla | Policies | Descripción |
+|---|---|---|
+| `page_events` | 0 | **Medición first-party del sitio** (18/11/2026): evento, ruta, página, código de propiedad, origen, referrer, UTMs y `session_id` (UUID de sesión, no una persona). **Sin** IP, user-agent, email ni teléfono. RLS ON **sin policies**: escribe sólo `service_role` (la edge function `track-event`), lee sólo la RPC `bh_web_metrics` |
 
 ### Triggers y lógica en base de datos
 
 | Trigger / Función | Efecto |
 |---|---|
 | `guard_profiles_self_update` | Impide la auto-elevación de rol |
-| `trg_visits_sync_lead_stage` | Crear visita → lead pasa a `visita` |
+| `trg_visits_sync_lead_stage` | Crear visita → lead pasa a `visita_agendada` |
 | `trg_visits_lead_cancel_revert` | Cancelar visita → lead vuelve a `contactado` |
-| `trg_visits_lead_completed_auto` | Completar visita → sugiere `oferta` |
+| `trg_visits_lead_completed_auto` | Completar visita → sugiere `negociacion` |
+| `trg_visits_scheduled_birth` (01/12/2026) | **Toda visita NACE agendada**: el trigger rechaza el INSERT si el estado no es `pendiente`/`confirmada` |
+| `trg_visit_surveys_completed_visit` (01/12/2026) | La encuesta **exige** una visita `completada` del mismo (lead, propiedad) |
+| `visits_require_scheduled_birth` / `visit_surveys_require_completed_visit` | Funciones de soporte de los triggers anteriores |
 | Triggers `BEFORE INSERT` en chat | Auto-asignan `broker_id` |
 | `set_property_code` / `generate_property_code` | Código secuencial de propiedad |
-| `get_sidebar_badge_counts` (RPC, SECURITY DEFINER) | Contadores del sidebar respetando RLS |
+| `sync_property_price_fields` | `price`/`currency` se pisan desde `price_usd`+`price_currency`; `price_ars` es columna GENERATED |
+| `audit_log_integrity` | Cadena de hashes del audit log (no recalcula si `event_hash` ya viene puesto) |
+| `trg_owners_revoke_tokens_on_deactivate` | Al desactivar un propietario se revocan sus tokens del portal |
+| `get_sidebar_badge_counts` (RPC, SECURITY DEFINER) | Contadores del sidebar respetando RLS (incluye `alq_contracts_expiring`) |
 | `bh_captacion_status()` (RPC, SECURITY DEFINER, `search_path=''`) | Estado de captación de los 3 canales (ML / RELA / web): consultas reales, avisos bloqueados, leads y días de silencio. Sólo `authenticated`/`service_role` |
 | `bh_check_captacion_health(p_umbral, p_horas)` (RPC, SECURITY DEFINER, `search_path=''`) | Escribe/auto-resuelve la alarma de captación en `supervision_alerts`. **Sólo `service_role`** (la llama el cron) |
 | `bh_web_metrics(p_dias)` (RPC, SECURITY DEFINER, `search_path=''`) | Métricas del sitio (vistas, clics de WhatsApp, formularios, tasa, top páginas). Sólo `authenticated`/`service_role` |
+| `bh_check_io_budget()` (RPC, SECURITY DEFINER, `search_path=''`) | Alarma de Disk IO: mide `blks_read` vs. muestras horarias y auto-resuelve. **Sólo `service_role`** |
+| `bh_ensure_audit_log_partitions()` | Crea la partición mensual que falta y mueve las filas del `DEFAULT` |
+| `bh_archive_*` (7 funciones) | Archivado con copia previa: `audit_log`, `ml_webhook_events`, `ml_sync_queue`, `ml_sync_history`, `alquileres_snapshots`, `supervision_baselines`. **Sólo `service_role`** |
+| `survey_submit_by_token` (RPC, SECURITY DEFINER) | Único camino de escritura de la encuesta (con `FOR UPDATE` → evita duplicados) |
+| `portal_get_portal_data` · `portal_validate_token` · `get_visit_by_token` · `update_visit_status_by_token` · `log_visit_public_action` · `portal_get_liquidaciones` | RPC públicas por token (club `anon-SECDEF`) |
 | `count_pending_visits_for_lead`, `is_super_admin` | Helpers de negocio y permisos |
 
-### Vistas (`security_invoker = true`)
+### Vistas
 
-`ml_model_performance`, `daily_user_activity`, `daily_module_activity`, `open_alerts_by_user`, `my_assigned_alerts`, `purge_audit_log`, `supervision_anomalies_recent`, `current_user_risk_scores`.
+**En producción (4, todas con `security_invoker = true`)**: `purge_audit_log`, `supervision_anomalies_recent`,
+`staff_profiles_view`, `staff_agents_view`.
+
+**Declaradas en las migraciones del repo pero sin aplicar en producción (7)**: `daily_user_activity`,
+`daily_module_activity`, `open_alerts_by_user`, `alerts_by_module`, `my_assigned_alerts`,
+`current_user_risk_scores`, `ml_model_performance` (dependen de tablas que tampoco están aplicadas).
+
+> `purge_audit_log` **requiere** `WITH (security_invoker = true)`: sin eso corre como `postgres`,
+> saltea la RLS de `audit_log` y el advisor lo marca como `security_definer_view` (ERROR).
 
 ### Políticas RLS destacadas
 
 | Tabla | Política |
 |---|---|
 | `properties` | Lectura pública de las publicadas (`TO public`); escritura autenticada |
-| `leads` | `INSERT` anónimo solo con `source IN ('landing_page','newsletter')` |
+| `leads` | `INSERT` anónimo **revocado**: el único punto de entrada de leads públicos es la edge function `contact-submit` (service role) |
 | `page_events` | RLS ON **sin policies**: `revoke all` a `anon`/`authenticated`; sólo `service_role` inserta (edge function `track-event`). La lectura va por la RPC `bh_web_metrics` |
-| `visits` | `SELECT/UPDATE` anónimo por `confirmation_token`; resto vía JOIN `agents.profile_id = auth.uid()` |
+| `visits` | `SELECT/UPDATE` anónimo por `confirmation_token`; el **agente asignado al lead** también ve y gestiona las visitas de ese lead (handoff del 01/12/2026); `DELETE` sólo `super_admin` |
 | `visit_surveys` | `SELECT` a authenticated; `INSERT/UPDATE` solo agente del lead o super_admin; público **solo** vía RPC por token (ver sección Encuesta) |
 | `owners` | `SELECT` super_admin/broker; `INSERT/UPDATE/DELETE` solo super_admin |
 | `tasaciones` | Solo `authenticated` y `service_role` (sin acceso anónimo) |
 | `portal_settings` | Lectura solo autenticada (sin fuga de secretos) |
-| `zernio_config`, `property_sequences` | Sin policies: solo `service_role` (intencional) |
+| `zernio_config` | 3 policies gated: `key='api_key'` y `role='super_admin'` → el `sync_secret` queda inaccesible para `authenticated` |
+| `property_sequences` | Sin policies: solo `service_role` (intencional) |
 | `supervision_rules` | Gestión exclusiva de `super_admin` |
+| `alquileres_snapshots` | SELECT + INSERT propios; **sin** UPDATE/DELETE para `authenticated` (inmutables por diseño) |
+| `alquileres_state` | `user_id = (select auth.uid())` — cada usuario tiene y sólo ve su fila |
+| `social_comments` | SELECT a `authenticated`; escritura sólo `service_role` (webhook + sync) |
+
+---
+
+## 🧹 Archivado, retención y Disk IO
+
+> Sección agregada el 02/12/2026. Es la doctrina operativa que sostiene el Disk IO Budget del plan
+> gratuito de Supabase (free tier: 5 GB de egress/mes, ~60 conexiones, ~6 MB/s de baseline).
+
+### El problema
+
+El **"Disk IO Budget"** se agota cuando la demanda de IO supera el presupuesto acumulado; el throughput
+vuelve al baseline cuando la demanda baja. Diagnóstico en 3 pasos (SQL de sólo lectura):
+
+1. `pg_stat_user_tables` ordenado por `seq_tup_read` → quién lee filas secuencialmente.
+2. `pg_stat_statements` por `shared_blks_read` → qué query lo provoca.
+3. `pg_stat_user_indexes` por `idx_tup_fetch` → qué índice trae filas al heap.
+
+**Causas reales encontradas el 16/11/2026**: `ml_webhook_events` (137k filas) leída en *seq scan* por
+`max(received_at)` dentro de `get_sidebar_badge_counts()` → 81 GB leídos (10,1M bloques); `ml_sync_queue`
+(85k filas, 67k `success` acumulados) sin índice por `status`; `audit_log` (161k filas, ~5k/día) con seq
+scan + sort de 11,5 s en el panel de supervisión y 19,5 s por corrida de `calculate_supervision_baselines()`.
+El detonante principal: **`last_analyze IS NULL` en casi todas las tablas** → sin estadísticas el planner no
+usa índices y todo va a seq scan. Un `ANALYZE` global (o por tabla) puede bastar para que el planner despierte.
+
+### Doctrina: **nada se borra sin copia**
+
+Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después se purga la operativa.
+
+| Tabla operativa | Tabla de archivo | Retención | Función |
+|---|---|---|---|
+| `audit_log` (>60d) | `audit_log_archive` | 60 días | `bh_archive_audit_log()` |
+| `ml_webhook_events` (procesados >21d) | `ml_webhook_events_archive` | 21 días (ruido) / 180 días (política) | `purge_ml_webhook_events()` + `bh_archive_ml_webhook_events()` |
+| `ml_sync_queue` (success >7d) | `ml_sync_queue_success_archive` | 7 días | `bh_archive_ml_sync_queue_success()` |
+| `ml_sync_history` (success >7d) | `ml_sync_history_success_archive` | 7 días | (misma función) |
+| `ml_sync_queue` (failed) | `ml_sync_queue_failed_archive` | permanente | — |
+| `supervision_baselines` | `supervision_baselines_archive` | — | `bh_baselines_archive_daily` |
+| `alquileres_snapshots` | `alquileres_snapshots_archive` | >180d **y** fuera de los 30 más recientes | `bh_archive_alquileres_snapshots()` |
+
+> ⚠️ **Orden obligatorio**: `ml_sync_history.queue_id` tiene `ON DELETE CASCADE` hacia `ml_sync_queue.id` →
+> hay que **copiar el historial ANTES** de borrar los jobs de la cola.
+
+### `audit_log` particionado por mes (migración `20261117000003`, 17/11/2026)
+
+- `audit_log` pasó a `PARTITION BY RANGE (created_at)` con particiones `audit_log_p202609`…`audit_log_p202703`
+  + `audit_log_default`.
+- **La migración crea `audit_log_new`** (tabla temporal con las particiones daughter) y al final la
+  **renombra** a `audit_log` (`ALTER TABLE ... RENAME`), junto con la PK y los 7 índices. Por eso en el repo
+  conviven los dos nombres: `audit_log_new` es el nombre **transitorio** de la fase 1.
+- **La PK pasó de `(id)` a `(id, created_at)`** (obligatorio en una tabla particionada) → ya **no** existe
+  unicidad por `id` solo. Verificado que nada en el repo hace `ON CONFLICT (id)` sobre `audit_log`.
+- **La tabla vieja NO se dropea**: quedó como `audit_log_pre_part` (159.952 filas, rollback instantáneo con
+  2 `ALTER TABLE RENAME`). El dueño puede dropearla cuando quiera para liberar 282 MB.
+- **La cadena de hashes se preservó bit a bit**: el trigger `audit_log_integrity` se creó **después** de la
+  copia y `audit_log_integrity_fn()` ahora hace `IF NEW.event_hash IS NOT NULL THEN RETURN NEW` (para que al
+  mover filas entre particiones no se recalcule). Huella verificada: `343517698059112` en origen y destino.
+- **RLS en particiones**: el padre tiene sus 4 policies (lectura sólo `super_admin`); cada partición tiene
+  RLS activada **sin policies** + `REVOKE ALL FROM anon, authenticated` → el acceso directo a una partición
+  da "permission denied" y por el padre manda la policy del padre. `CREATE TABLE ... PARTITION OF` **no**
+  hereda RLS → hay que activarla a mano en cada partición.
+- **Particiones futuras solas**: `bh_ensure_audit_log_partitions()` + cron `bh-audit-log-partitions-daily`
+  (`10 5 * * *`) → crea la partición del mes que falta y mueve del `DEFAULT` las filas de ese mes.
+- **Partition pruning verificado**: `EXPLAIN` de un rango de 30 días → "Subplans Removed: 5" + Index Only Scan.
+- La vista `purge_audit_log` **requiere** `WITH (security_invoker = true)` (si no, corre como `postgres`,
+  saltea la RLS y el advisor lo marca como `security_definer_view`).
+- La copia de 160k filas se hizo **sin los índices secundarios y sin las FKs** (sólo la PK para el
+  `ON CONFLICT`) y se reconstruyeron después (`CREATE INDEX` ~9 s por índice; `ADD CONSTRAINT ... FOREIGN KEY`
+  validada ~90 s → `NOT VALID` no existe en tablas particionadas).
+
+### Alarma propia de Disk IO (17/11/2026)
+
+- `bh_check_io_budget()` (`SECURITY DEFINER`, `search_path=''`, sólo `service_role`) mide
+  `pg_stat_database.blks_read` sobre muestras horarias en `bh_io_samples` y abre/cierra una alerta en
+  `supervision_alerts` (`alert_type='disk_io_budget'`), visible en el panel de Supervisión.
+- **Umbrales**: **100 bloques/s** (~13 % del baseline de 6 MB/s; antes el solo badge sostenía ~110) **o**
+  **150 GB/24 h**. Por debajo del umbral la alerta **se auto-resuelve**.
+- Cron `bh-io-budget-check-hourly` (`:30` cada hora). La primera corrida no alerta (no hay muestra previa) →
+  es el comportamiento esperado.
+- Retención cada 6 h + lotes: `bh-archive-retention-daily` pasó de `15 11 * * *` a `15 */6 * * *` y las
+  funciones de archivado procesan **varios lotes** por corrida (`p_batches`, default 20) → un pico de 30k
+  jobs de ML se limpia el mismo día en vez de dejar backlog.
+
+### Índices y límites (migración `20261117000001`)
+
+- Índices críticos para `ml_sync_queue(status)`, `ml_webhook_events(received_at)`, `audit_log(created_at)`,
+  etc. En el repo van **sin `CONCURRENTLY`** (no se puede en una transacción): en producción ya existen
+  (creados con `CONCURRENTLY` vía `execute_sql`); en una base nueva no hay downtime que preservar.
+- `NOW()` **no es IMMUTABLE** → no puede ir en el predicado de un índice (`42P17`). Para "visitas futuras"
+  el predicado va sólo sobre `deleted_at` y la fecha se filtra en la query.
+- **Cuidado con `.limit()` en queries que alimentan KPIs**: el Dashboard calcula `SUM(price_usd)` de **todas**
+  las properties → un `.limit()` trunca en silencio los KPI y las listas. La optimización es el **select
+  explícito de columnas**, no el recorte.
+- **Cuidado al acotar un `select` explícito**: el modal de detalle del landing lee `status`, `rooms`,
+  `year_built` y `video_url` de la MISMA fila que la card (no hace una query aparte) → si faltan esas
+  columnas, el modal abre con `undefined`. Antes de tocar un select, grepar **todos** los accesos `p.<columna>`.
+
+> **Guard**: `tests/disk-io-retention.spec.js` (50 tests estáticos) falla si alguien borra un índice crítico,
+> desvía el cron, deja de archivar antes de borrar, rompe el particionado o vuelve a poner un `.limit()`
+> silencioso en el Dashboard.
 
 ---
 
@@ -640,24 +979,30 @@ El permiso se resuelve con `profiles.role` (enum `user_role`):
 
 ## 🔒 Seguridad
 
-- **RLS en las 63 tablas (100 %)**; lectura pública solo donde corresponde.
-- **Hardening de funciones**: `search_path` fijo, `REVOKE ALL` a `PUBLIC` y `anon` en 44 funciones, con `GRANT` explícitos.
+- **RLS en las 93 tablas (100 %)** y **153 policies**; lectura pública solo donde corresponde.
+- **Hardening de funciones**: `search_path` fijo (`SET search_path = ''`), `REVOKE ALL` a `PUBLIC`, `anon` y `authenticated` en toda función nueva + `GRANT` explícitos al invocador real. Hoy: **146 funciones** en `public`, de las cuales **16** son `SECURITY DEFINER` ejecutables por `anon` (las justificadas) y **85** `SECURITY DEFINER` **sin** acceso para `anon`.
+- **⚠️ `SECURITY DEFINER` + `search_path` mutable = fuga de datos**: todo `CREATE FUNCTION` nuevo nace con `EXECUTE TO PUBLIC` por defecto (y `ALTER DEFAULT PRIVILEGES` le da también a `anon`/`authenticated`) → hay que **revocar los tres roles explícitamente** en la misma migración. Guard: `tests/security.spec.js` + re-escaneo del advisor de Supabase.
 - **XSS**: `esc()` obligatorio antes de todo `innerHTML`; `safeUrl` / `safeImageUrl` / `safeCssUrl` para atributos; `sanitizeRichText` con allowlist estricta para el CMS. Guards de regresión en `tests/security.spec.js` (CSP por página, cero handlers inline en admin, delegación `data-action`, sin secretos en `config.js`).
+- **Identificadores no declarados = ReferenceError**: los `admin-*.js` corren en `'use strict'` → toda variable usada debe estar declarada. El auditor `tests/helpers/audit-undeclared.cjs` (parser **acorn**, scopes ECMAScript reales) barre los `assets/js` y falla si aparece una asignación a un identificador no declarado. Ejemplo real (27/11/2026): `suggestHtml is not defined` dejó **todos** los paneles de lead en "Cargando…".
 - **CSP por página**: toda página HTML del repo lleva su propia meta CSP (16 páginas, incluidas 403/404 y términos; las fichas y el hub las genera `scripts/generate-ficha.mjs`). El beacon de Cloudflare se inyecta en TODAS: las CSP permiten `https://static.cloudflareinsights.com` en `script-src` y `https://static.cloudflareinsights.com https://api.cloudflareinsights.com` + `'self'` en `connect-src` (el POST va a `/cdn-cgi/rum`, mismo origen). Admin y Alquileres usan `'unsafe-inline'` documentado (handlers dinámicos, sin nonce — CSP3 ignoraría el inline si hubiera nonce). Guard en `tests/seo-estatico.spec.js` (falla si una página queda sin CSP o sin el beacon), además de los guards de `tests/security.spec.js` y `tests/captacion-medicion.spec.js`. Verificado en producción el 28/11/2026: 9 páginas con beacon 200 y POST 204 a `/cdn-cgi/rum`, cero violaciones de CSP.
 - **Autenticación por token** en portal, confirmación de visita y encuesta (RPC `SECURITY DEFINER` con validación de token/revocación/expiración dentro de cada función).
-- **Sesión cruzada por iframe**: `postMessage` con `targetOrigin` explícito y verificación de `event.origin`.
-- **Edge Functions**: `verify_jwt` según función (mapa en `deploy.yml`), chequeo de rol vía service role y rate limiting (sliding window en `rate_limit_logs`).
+- **Sesión cruzada por iframe**: `postMessage` con `targetOrigin` explícito y verificación de `event.origin` (además de `event.source === frame.contentWindow`).
+- **Edge Functions**: `verify_jwt` según función (mapa en `deploy.yml`), chequeo de rol vía service role y rate limiting (sliding window en `rate_limit_logs`). Guard en `tests/functions-deploy.spec.js` (función excluida del CI, función llamada sin JWT fuera de `NO_VERIFY`, nombres zombie).
 - **Secretos**: solo en Edge Functions (`Deno.env.get`), tokens ML cifrados con AES-256-GCM.
-- **Auditoría**: `audit_log` con cadena de integridad + `api_key_audit`.
+- **Auditoría**: `audit_log` **particionado** con cadena de integridad + `crm_envios` (traza de envíos). Nota: `audit_log` **no** tiene columna `severity` → los status van en `status`/`error_code`.
 - **HIBP**: check de contraseñas filtradas en el alta de usuario (fail-open documentado).
 
-> ✅ **Hallazgo de auditoría 2026-10-15 — RESUELTO mismo día** (migración `20261015000001_hardening_anon_execute_p1`): 12 funciones internas `SECURITY DEFINER` creadas *después* del hardening 2026-09-28 quedaban ejecutables por `anon` vía RPC. Se restringieron por invocador real (triggers/cron/edge functions), con **dos excepciones documentadas que NO se pueden revocar**: `compute_lead_score()` y `notify_new_lead()` son triggers sobre `leads`, tabla anon-writable (el formulario de contacto del landing inserta con rol anon) — anon necesita EXECUTE o se rompe el alta pública de leads. Verificado con `has_function_privilege` lista completa × 4 roles; advisor `anon_security_definer_function_executable` pasó de 25 a 15 (los restantes son las 13 RPC públicas por token + las 2 excepciones justificadas). Regla derivada: **todo trigger nuevo sobre una tabla con INSERT anónimo requiere `GRANT EXECUTE ... TO anon`** para su función.
+> ✅ **Hallazgo de auditoría 2026-10-15 — RESUELTO mismo día** (migración `20261015000001_hardening_anon_execute_p1`): 12 funciones internas `SECURITY DEFINER` creadas *después* del hardening 2026-09-28 quedaban ejecutables por `anon` vía RPC. Se restringieron por invocador real (triggers/cron/edge functions), con **dos excepciones documentadas que NO se pueden revocar**: `compute_lead_score()` y `notify_new_lead()` son triggers sobre `leads`, tabla anon-writable (el formulario de contacto del landing inserta con rol anon) — anon necesita EXECUTE o se rompe el alta pública de leads. Verificado con `has_function_privilege` lista completa × 4 roles; advisor `anon_security_definer_function_executable` pasó de 25 a 15 (los restantes son las 13 RPC públicas por token + las 2 excepciones justificadas). **Baseline vigente 02/12/2026: 16** (las 13 RPC por token + las 2 excepciones + `portal_get_liquidaciones`). Regla derivada: **todo trigger nuevo sobre una tabla con INSERT anónimo requiere `GRANT EXECUTE ... TO anon`** para su función.
 
 ---
 
-## 🖥️ Panel administrativo (15 módulos)
+## 🖥️ Panel administrativo (15 tabs)
 
 SPA con hash routing (`#tab-dashboard`) y sidebar en 4 categorías: **Principal**, **Gestión & CRM**, **Red & Difusión** y **Sistema**.
+
+> **15 tabs reales** (verificados por `data-tab` en `admin.html`, 02/12/2026). El owners **no** es un tab
+> propio desde el 17/10/2026 (es un **modo dentro del CRM**), pero `tab-alquileres` **sí** es un tab
+> (módulo embebido por iframe same-origin).
 
 | # | Módulo | Tab ID |
 |---|---|---|
@@ -666,13 +1011,13 @@ SPA con hash routing (`#tab-dashboard`) y sidebar en 4 categorías: **Principal*
 | 3 | Leads & CRM | `tab-leads` |
 | 4 | Agenda de Visitas | `tab-agenda` |
 | 5 | Tasaciones | `tab-tasaciones` |
-| 6 | Propietarios | `tab-propietarios` |
+| 6 | **Alquileres** (embebido) | `tab-alquileres` |
 | 7 | Sitio Web (CMS) | `tab-sitio-web` |
 | 8 | Portales & APIs | `tab-portales` |
-| 9 | Agentes & Brokers | `tab-agentes` |
-| 10 | Chat Redes | `tab-chat-redes` |
-| 11 | Ficha HTML | `tab-ficha-html` |
-| 12 | Contenido & Redes (YouTube + Instagram) | `tab-contenido` |
+| 9 | Chat Redes | `tab-chat-redes` |
+| 10 | Ficha HTML | `tab-ficha-html` |
+| 11 | Contenido & Redes (YouTube · Instagram · Facebook · TikTok · Consultas) | `tab-contenido` |
+| 12 | Agentes & Brokers | `tab-agentes` |
 | 13 | Usuarios & Permisos | `tab-usuarios` |
 | 14 | Configuración | `tab-configuracion` |
 | 15 | Centro de Supervisión | `tab-supervision` |
@@ -1193,7 +1538,11 @@ generado, hay que sumarlo al `git add` de `ficha-generate.yml` o nunca llega a p
 
 **Generador manual (tab Ficha HTML):** layout de dos columnas (formulario + preview 1:1, responsive 1200/1024/680px), autocompletado desde el CRM (debounce 250 ms), drag & drop de fotos y tres exportaciones: `navigator.share`, `window.print` (PDF) y HTML autocontenido descargable. Para fichas ad-hoc de propiedades no publicadas.
 
-### 🧩 Módulo Contenido & Redes (YouTube + Instagram)
+### 🧩 Módulo Contenido & Redes (YouTube · Instagram · Facebook · TikTok · Consultas)
+
+> Estado real verificado el **02/12/2026**. Las 4 plataformas tienen **backend + UI** en el panel; lo que
+> falta para cada una es **conectar la cuenta desde el dueño** (app de Meta / TikTok + credenciales).
+> Las consultas (comentarios) tienen su propia bandeja dentro del mismo tab.
 
 Publicación y gestión de videos de YouTube **sin pasar por Cloudinary**: los bytes del video van del
 navegador directo a Google (subida resumable por chunks, con cancelación y reanudación) y la
@@ -1213,16 +1562,22 @@ cargados antes que él, todos bajo `window.BH_YT`:
 | `ops` | `assets/js/yt-ops.js` | Semáforo de salud del canal, publicaciones fallidas y historial de acciones (`audit_log`) |
 | `integrations` | `assets/js/yt-integrations.js` | Ficha del video, compartir por WhatsApp, republicar y payload de publicación desde una propiedad |
 
-**Edge Functions:**
+**Edge Functions del módulo (10):**
 
 | Función | `verify_jwt` | Qué hace |
 |---|---|---|
 | `social-auth-youtube` | **OFF** | OAuth de Google (popup + `postMessage`). El callback vuelve por redirect **sin JWT** → no puede llevar `verify_jwt` ON; se protege con `state` firmado (HMAC) + `requireAdmin` en el `start` |
-| `social-auth-instagram` | **OFF** | OAuth de Meta (mismo patrón: `state` firmado + `requireAdmin`) |
+| `social-auth-instagram` | **OFF** | OAuth de Meta para Instagram (mismo patrón: `state` firmado + `requireAdmin`) |
+| `social-auth-facebook` | **OFF** | OAuth de Meta para **Páginas de Facebook** (misma app de Meta que Instagram) |
+| `social-auth-tiktok` | **OFF** | OAuth de TikTok (Login Kit + Content Posting API) |
+| `social-webhook-meta` | **OFF** | Webhook de Meta (FB + IG): verificación GET + POST firmado con `X-Hub-Signature-256` (HMAC timing-safe) |
 | `social-youtube-studio` | ON | Backend del Studio (acciones abajo) |
 | `social-publish-youtube` | ON | Sesión de subida resumable: `init` → `complete` / `fail`, más `dry_run` (simulación) |
 | `social-youtube-comments` | ON | Bandeja del canal: `comments_list`, `comments_inbox`, `comment_reply`, `comment_heart`, `comment_moderate`, `comment_lead` |
-| `social-instagram` | ON | Publicación y administración en Instagram (ver abajo) |
+| `social-comments` | ON | **Bandeja de Consultas** (FB/IG/YT): `list`, `reply`, `moderate`, `sync`, `create_lead`, `webhook_info`, `subscribe` |
+| `social-instagram` | ON | Publicación y administración en Instagram (`profile`, `media`, `upload_temp`, `create`, `status`, `publish`, `media_info`, `delete`, `cleanup_temp`) |
+| `social-facebook` | ON | Publicación en **Páginas** de Facebook: `profile`, `upload_temp`, `create`, `status`, `media_info`, `delete`, `cleanup_temp` |
+| `social-tiktok` | ON | Publicación en TikTok: `profile`, `upload_temp`, `create`, `status`, `cleanup_temp` (TikTok **no** tiene endpoint de borrado) |
 
 > ⚠️ **El `verify_jwt` de cada Edge Function lo decide `.github/workflows/deploy.yml`** (listas `NO_VERIFY` y `EXCLUDED_FUNCTIONS`), no el código: las dos de OAuth están en `NO_VERIFY` **a propósito** (el callback externo no puede mandar un JWT del panel). El resto se auto-protege con `requireAdmin` + rate limit.
 
@@ -1265,15 +1620,69 @@ cargados antes que él, todos bajo `window.BH_YT`:
   `instagram_basic`, `instagram_content_publish`, `pages_show_list`. En modo Development funciona solo
   para los administradores de la app (sin review de Meta).
 
-**Instagram (fase 2 — backend listo, publicación sin UI):** `social-instagram` expone `profile`,
-`media`, `upload_temp`, `create`, `publish`, `delete` y `cleanup_temp`. La Graph API de IG exige una
-**URL pública** de la que Meta descargue el archivo, así que las subidas desde PC van a un bucket
+**Instagram (UI completa desde el 11/11/2026):** `social-instagram` expone `profile`, `media`,
+`upload_temp`, `create`, `status`, `publish`, `media_info`, `delete` y `cleanup_temp`. La Graph API de IG
+exige una **URL pública** de la que Meta descargue el archivo, así que las subidas desde PC van a un bucket
 temporal de Supabase Storage (`social-temp`) que se borra en `cleanup_temp`; las fotos de propiedades
 reusan las URLs de Cloudinary que ya existen (no son contenido nuevo). El contenido termina viviendo
 **únicamente en Instagram** (Cloudinary no interviene, igual que en YouTube).
-**Estado en el panel:** la tarjeta "Instagram" ya ofrece **Conectar** (el OAuth funciona), pero
-**no hay pantalla de publicación**: el flujo de subida del panel es el de YouTube. Facebook y TikTok
-están marcados `available: false` → "Próximamente".
+
+**Facebook v3 (implementado el 11/11/2026 — falta conectar la página):** publica en **PÁGINAS**, no
+perfiles. El OAuth (`social-auth-facebook`) conecta **todas** las páginas que el admin administra (una fila
+por página en `social_accounts`, UNIQUE `platform`+`external_id`; desconectar las sobrantes desde Cuentas).
+El **page token** derivado de un user token largo no vence → `token_expires_at` a +10 años y **sin refresh**.
+La **FOTO es sincrónica** (`POST /{page-id}/photos` con `url` + `caption` + `published:true` → devuelve
+`post_id` directo); el **VIDEO** lo sube el server con multipart directo a `/{page-id}/videos` (descarga los
+bytes de la URL temporal/Cloudinary → doble guard de tamaño: `content-length` antes de buffer + `blob.size`
+después). Poll `status` con parser tolerante (`status_code` / `value`; busca el error en uploading/processing/
+publishing porque el objeto cambia de forma entre versiones de la API). `media_info` pide `permalink_url,link,message`
+(el POSTS devuelve `permalink_url`, las FOTOS `link` → fallback `permalink_url || link`). Errores de Graph
+en claro con `friendlyGraphError`; **code 190** = token muerto → "desconectá y volvé a conectar la página".
+
+**TikTok v4 (implementado el 11/11/2026 — falta la app):** **no** tiene endpoint de borrado (el post se
+borra desde la app de TikTok). La **FOTO sólo viaja por `PULL_FROM_URL`** (limitación de la API: TikTok
+descarga la URL → requiere **dominio verificado** en la app; Cloudinary no es verificable → opciones A/B/C
+en la guía). El **VIDEO va por `FILE_UPLOAD` en 1 chunk** (≤50 MB permitido; el server baja los bytes de la
+URL temporal/Cloudinary y los sube con PUT directo al `upload_url` firmado). Access token 2 h + **refresh
+token rotativo** (cada refresh invalida el anterior al instante → `refreshOAuthToken` lo persiste dentro
+del CAS y re-lee la fila si otra instancia refrescó primero). El poll usa `status/fetch`
+(`PUBLISH_COMPLETE` → FINISHED / `FAILED` → ERROR). El `post_id` público sólo llega si el post es
+**público** y pasó moderación (el campo trae typo REAL: `publicaly_available_post_id` — **no "corregirlo"**).
+Un post privado (app sin auditar) no trae `post_id` → se saltea el permalink sin romper la publicación.
+Scope: `user.info.basic,video.publish`; `client_key` es el `client_id` (TikTok lo llama distinto).
+Friendly errors con la acción concreta (`friendlyTikTokError`).
+
+> **Estado de las 4 plataformas (02/12/2026):**
+>
+> | Plataforma | Backend | UI | Falta |
+> |---|---|---|---|
+> | YouTube | ✅ | ✅ Studio completo | — (canal real conectado y verificado) |
+> | Instagram | ✅ | ✅ `#igCreatePanel` | **Conectar la cuenta** (app de Meta + cuenta Business/Creator) |
+> | Facebook | ✅ | ✅ `#fbCreatePanel` | **Conectar la página** (misma app de Meta) |
+> | TikTok | ✅ | ✅ `#ttCreatePanel` | **Crear la app** + conectar la cuenta |
+>
+> Guías paso a paso: `docs/integrations/CONECTAR_INSTAGRAM_FACEBOOK.md` y `docs/integrations/CONECTAR_TIKTOK.md`.
+>
+> **⚠️ Cap de video PC = 50 MB (memoria de la Edge Function, NO el límite de la API):** el archivo viaja
+> base64 en el body (~1,33×) y el decode pico usa ~2,5× el binario → con el límite de **256 MB por request**
+> un video de 100 MB revienta la función antes de decodificar. Cap 50 MB en FB/IG/TikTok. Además el wall
+> clock del plan gratuito es **150 s**: videos más pesados van a YouTube (subida directa del navegador).
+
+**Bandeja de Consultas (FB/IG/YT → lead):** tab propio dentro de Contenido (`assets/js/social-inbox.js`),
+tabela `social_comments` (UNIQUE `external_id`).
+
+| Pieza | Qué hace |
+|---|---|
+| `social-webhook-meta` | Recibe comentarios de Facebook (`object=page field=feed value.item='comment' verb='add'`) e Instagram (`object=instagram field='comments'`), firma verificada. **Nunca crea leads**: sólo deja el comentario en la bandeja |
+| `social-comments` (action `sync`) | Red de seguridad: baja los comentarios de los posts publicados de los últimos 45 días directo de la Graph API (`/{post-id}/comments`, `/{media-id}/comments` con `replies{}` anidadas) → cubre lo que Meta no entregó |
+| Acción `create_lead` | El botón "Crear lead" del comentario: crea el lead con `consent_at`, dedup 60 días por email/tel extraídos del **texto** (Meta nunca los da), timeline, primera tarea de contacto y audit `fb_comment_lead`/`ig_comment_lead` |
+| Acciones `reply` / `moderate` | Responder (`POST /{id}/comments` en FB, `POST /{id}/replies` en IG) y moderar (borrar → `dismissed` + `metadata.moderated='deleted'`; ocultar → `is_hidden`/`hide`). Las confirmaciones usan `window.__BH.showConfirmDialog` (el `confirm()` nativo está prohibido) |
+| Self-noise | Los replies propios se marcan `status='dismissed'` + `metadata.self=true` y el sync los salta (contador `self_skipped` en el toast) |
+| Realtime | Canal propio `bh-social-inbox` (social_comments **no** está en `setupCoreRealtime`) → refresca la bandeja si está visible + badge con el head-count de `status='new'` |
+| TikTok | **Sin captación por comentarios**: la Content Posting API es sólo publishing (documentado en `CONECTAR_TIKTOK.md` §14). El lead de TikTok llega por el WhatsApp del caption → alta manual con origen `tiktok` |
+| Orígenes | `youtube`, `facebook`, `instagram`, `tiktok` y `gvamax` están en las **4 listas canónicas** de origen (`ORIGINS`/`ORIGIN_LABELS`, el `<select>` del alta, el enum Zod `LeadSchema` y `SOURCE_LBL`). Guard: `tests/lead-origins.spec.js` |
+
+Guards: `tests/contenido-social-leads.spec.js` (estáticos) + `tests/contenido-consultas.spec.js` (behavioral).
 
 **Persistencia (sin migraciones):** `social_posts.content` (JSONB: metadata, score, categoría,
 flags), `app_settings` (`social_yt_stats_history`, `social_yt_categories`,
@@ -1412,7 +1821,7 @@ Antes: las 27 fichas tenían **1 link a `wa.me`, 0 teléfono y 0 formulario** �
 | `ml` | 44 | 17 en 30 días · **las consultas volvieron a entrar el 18/11** (la alarma `ml_sin_consultas` se auto-resolvió) |
 | `gvamax` | 33 | **NO son de la landing**: import de GVAmax del 26/9 mal etiquetado como `landing_page` → re-etiquetados (registro de reversión en `docs/auditoria/leads-gvamax-relabel-20261118.json`, sin PII) |
 | `manual` | 13 | |
-| `rela_zonaprop` | 11 | Altas manuales: **RELA nunca tuvo callback configurado** (0 eventos históricos) y sus 18 avisos están bloqueados por falta de pack/créditos |
+| `rela_zonaprop` | 11 | Altas manuales: **RELA nunca tuvo callback configurado** (0 eventos históricos). Sus avisos **SÍ se publican** (29 ONLINE medidos el 02/12) → lo que falta es el pack/créditos y el token de producción |
 | `landing_page` | **1** | El único lead real de la web (3/11/2026) en 12 semanas |
 
 ### 4. SEO estático (Fase 3, 19/11/2026)
@@ -1516,11 +1925,41 @@ flowchart LR
 
 **Notas en el historial del lead (2026-11-25):** el autoguardado con respuestas deja `Encuesta de visita recibida (parcial) — <property_code>` **una sola vez por encuesta** (el `id` del survey va en la descripción y se usa para dedup, así dos visitas del mismo lead no se confunden). El envío final deja la nota normal `Encuesta de visita recibida — <property_code>` con el merge completo. Las 2 parciales que ya existían en producción no reciben nota retroactiva: aparecen en el CRM desde el punto 1 y la nota se creará si el visitante vuelve a cargar algo. Guards: `tests/survey-merge.spec.js`. El conteo de respuestas usa `count(*) FROM jsonb_object_keys(...)`: `jsonb_object_length()` no existe en este Postgres y la correctiva `20261125000003` dejó el RPC ejecutable.
 
+### ⚠️ Reglas duras del 01/12/2026 — la secuencia es **agendá → visitá → encuesta**
+
+**1. Toda visita NACE agendada.** El trigger `trg_visits_scheduled_birth` (migración `20261201000004`)
+**rechaza** el INSERT de una visita cuyo estado no sea `pendiente`/`confirmada` → el alta de la Agenda ya no
+ofrece el campo estado (oculto en `admin-agenda.js`, `#visitStatusField`; en **edición** vuelve a aparecer).
+
+**2. La encuesta exige una visita `completada`.** El trigger `trg_visit_surveys_completed_visit`
+(migración `20261201000003`) exige que exista una visita **`completada`** del mismo (lead, propiedad). El
+funnel (`sendSurveyForProperty`) y el botón de la solapa Propiedades verifican lo mismo (fail-open → el
+trigger manda). Sin el "Fui"/check-out **no hay encuesta por ningún camino**. El label del enum es
+**`completada`** (verificado con `enum_range` — **NO** "realizada").
+
+> La etiqueta del chip en la UI es **"Sin visita"** (tenue) cuando no hay visita completada.
+
+**3. RLS de visitas + handoff** (migración `20261201000005`): el traspaso mueve lead + tareas pero **no** las
+visitas. Sin la rama nueva en `visits_select`/`visits_update`, el agente que recibía el lead **no veía sus
+visitas** (RLS: sólo `created_by`/`agent_id` propios) → el candado de encuestas lo bloqueaba con "sin visita
+completada" aunque existiera. Ahora el **agente ASIGNADO AL LEAD** ve y gestiona las visitas de ese lead (el
+histórico conserva su `agent_id` original; `DELETE` sigue siendo `super_admin`-only). El funnel y el reset
+comparten el helper `visitaCompletada()`.
+
+**4. Las 10 encuestas viejas sin visita completada fueron ARCHIVADAS** (01/12/2026, reversible:
+`archived_at=now()`; copia previa en `docs/backups/visit-surveys-sin-visita-20261201.json` — gitignored + traza
+en `audit_log` action `surveys_sin_visita_archivadas`). Ninguna tenía respuestas enviadas (3 con respuestas
+parciales — los datos siguen en la fila).
+
 ---
 
 ## 📐 Tasaciones (ACM)
 
-`tasacion.html` es una herramienta autónoma de Análisis Comparativo de Mercado:
+`tasacion.html` tiene **dos modos** según la sesión real (`getSession()` del propio cliente, localStorage del
+mismo origen — cubre el iframe del admin y la tab suelta del PDF; el `postMessage` `auth-session` queda como
+señal complementaria):
+
+### 🧑‍💼 Modo agente (con sesión) — el wizard ACM
 
 - **Comparables**: alta manual, extracción por URL, carga y renovación de fotos.
 - **Mapa** (Leaflet) con búsqueda por dirección (geocoding).
@@ -1531,6 +1970,30 @@ flowchart LR
 - **Fotos**: JSONB con base64 embebidas; las nuevas se comprimen client-side (`resizeImageToDataUrl`: fachada 1600 px, comparables 1400 px, JPEG q≈0.82). El listado admin **no** selecciona `data` a propósito. `valuation_usd` se calcula al guardar; el fallback que recalcula desde `data` si es NULL existe por seguridad.
 - **PDF paginado** (contrato del dueño 2026-11-17, 3 comparables = **7 hojas**): `@page margin:0` (sin leyendas de Chrome; el inset lo da `main` en mm) + título limpio en `beforeprint`. H1 portada (logo invertido 250px) · H2 cliente+inmueble+foto fachada (700px) · H3 descripción+servicios · H4 características+barrio+plano · H5 los 3 comparables a página completa (foto flotada 200px) · H6 análisis+valuación+observaciones+plan de marketing **completo** (cards marcadas `.page-six` con densidad acotada — la cadena mide ~1103px contra 1122px de hoja) · H7 contraportada (logo 150px + legal Ley 25.326 al pie). El gráfico imprime lleno (`animation:false` en print). Con 4 comparables el 4º sale en hoja propia (8 hojas). Guards: `tests/tasacion-print.spec.js`. Pendiente: logo definitivo del dueño (hoy `invert(1)` sobre el line-art blanco).
 - **Sesión** recibida del admin vía `postMessage`; notifica con `tasaciones-finalized` y `tasaciones-back`.
+- **Circuito desde el CRM**: el botón "Iniciar tasación" del panel del lead (sólo `source='tasacion'`) abre
+  `tasacion.html?lead=<uuid>` → el wizard precarga solicitante/teléfono y dirección (de la plantilla fija de la
+  solicitud). El vínculo lead→tasación vive **sólo** en `data.lead_id` (JSONB — `tasaciones` **no** tiene
+  columna `lead_id`) y el primer guardado traza "Tasación creada" en `lead_activities` (best-effort).
+  Guard: `tests/tasacion-from-lead.spec.js`.
+
+### 🌍 Modo público (sin sesión) — "PIDE, no HACE" (decisión del dueño, 02/11/2026)
+
+Sin sesión, `tasacion.html` entra en `enterPublicRequestMode()`: el **wizard NI se renderiza** (early return:
+sin carga por `?id=`, sin `recalcAll`) y se muestra un **formulario de solicitud**.
+
+- **Envío** → la edge function `tasacion-submit` (`verify_jwt` OFF, pública pre-login) crea **SOLO** el lead
+  `source='tasacion'` + una actividad en `lead_activities` con el detalle en `notes`. **NUNCA inserta en
+  `tasaciones`**: la tasación la crea después el agente desde ese lead.
+- **Payload legacy `tasacion`** (JS cacheado del modelo viejo) tolerado: sólo enriquece las notas.
+- **Seguridad**: dedup 60 días por últimos 8 dígitos de teléfono, honeypot `pr_website`, rate limit 5/h por IP,
+  consent Ley 25.326, UTMs de URL o `bhGetUtm()`.
+- **SEO** reescrito a "Pedí tu tasación" (indexable, en `sitemap.xml`).
+- **Tests**: `tests/tasacion-request.spec.js` (estáticos + behavioral con route mockeado) + los 2 de tasación en
+  `tests/pages.spec.js`. La fake session es el objeto session **plano** en
+  `localStorage.sb-rnldqiwwzhjnurkguihu-auth-token` con JWT de `exp` futuro (con `exp` vencido intentaría
+  refresh con red y volaría el modo).
+
+> **Regla**: el tasacionero es herramienta **interna de los agentes**. El visitante **pide**; el agente **hace**.
 
 ---
 
@@ -1753,6 +2216,36 @@ Decidir: (a) un solo operador (borrar las filas de prueba) o (b) set compartido 
 
 Los tokens se guardan cifrados (AES-256-GCM) y nunca llegan al frontend. Estados de `ml_questions` en minúsculas (`unanswered`/`answered`); `ml_listings` usa `ml_status`/`last_sync`.
 
+### ⚠️ Dos tablas trackean el estado ML — y el estado guardado es una conjetura
+
+`ml_listings.ml_status` es lo que lee el módulo Propiedades; `property_ml_meta.status` lo refresca `ml-sync`.
+**Las dos divergen con facilidad** (sólo `ml-publish` escribía la primera; sólo `ml-sync` la segunda).
+
+- **Regla**: el estado guardado vale **sólo hasta el siguiente evento de ML**. Sin verificación continua es
+  una conjetura → nunca se escribe el estado a mano: se encola `ml_enqueue(property_id,'update',ml_item_id)`
+  y ML re-reporta su estado real a **ambas** tablas.
+- **Re-sync de divergencias (auditoría 02/12/2026):** había 7 filas con `ml_listings.ml_status` ≠
+  `property_ml_meta.status` (6 con meta NULL + 1 `closed`/`active`). Se encolaron los jobs 180538–180544
+  (traza `ml_divergence_resync` en `audit_log`) y el resultado **verificado** fue **0 divergencias**: 6
+  activas/activas + DA-P0001 cerrada/cerrada (ML confirma el item `closed`; ya estaba dada de baja).
+- ⚠️ Un meta con `ml_item_id=NULL` (PR-P0001, publicación fallida) **no es sincronizable**: no hay item que
+  consultar → su fix está en el **bloqueo de publicación**, no en el sync.
+- **Items CERRADOS en ML** rechazan updates con 400 engañosos (`field_not_updatable` 240 /
+  `item.price.not_modifiable` 339), idénticos a los de pre-activación → `ml-sync` parsea las `references`,
+  reintenta sin los campos bloqueados y, ante fallo, hace un GET best-effort para registrar el estado REAL.
+- **Quitar un item sin activar**: DELETE → 405 (no "closed" mentiroso) → `fetchItemStatus` hace GET
+  best-effort, `closeMlItem` lanza `close_blocked_unactivated:<estado>:<mensaje>` y el remove path responde
+  **409** `{code:'ML_ITEM_NOT_ACTIVATED'}` (accionable); el 404 conserva el clean-close.
+- **Emojis en la descripción = update muerto**: ML rechaza `plain_text` con emojis/pictogramas (400
+  `DESCRIPTION_PLAIN_TEXT_NOT_ALLOWED`) y el update llega **sin descripción**. `toMlPlainText()` en
+  `_shared/ml.ts` se aplica en **todos** los envíos; el CRM/ficha/landing conservan el texto original.
+- **Cola `ml_sync_queue` con dedup**: el eco sync→ML→webhook→enqueue generaba 42.676 jobs para **una**
+  propiedad (la cola procesa 120/hora y los updates nunca llegaban). `ml_enqueue`/`ml_enqueue_batch` ahora
+  ignoran el insert si ya hay un job `pending`/`processing` para la misma propiedad+operación. Cola sana:
+  `count(*) WHERE status='pending'` < 20.
+- **Borrado manual pendiente del dueño**: cerrar las publicaciones huérfanas DA-P0019/21/22/03 en el panel
+  de ML antes de republicar. **"Importar desde ML" duplica propiedades** → no usar para esas.
+
 ---
 
 ## 📰 Integración Clasificados La Voz (publicación asistida + automatizada)
@@ -1825,6 +2318,111 @@ npm run lavoz:estado   # sólo lectura: la cola de avisos en la terminal
 
 ---
 
+## 🔗 Integración RELA (ZonaProp)
+
+> Sección agregada el 02/12/2026. RELA tenía 20 menciones sueltas en el README pero **ninguna sección**:
+> es un módulo completo (5 tablas, 4 edge functions, preflight, catálogo, callbacks y SLA de primer contacto).
+
+**Estado (02/12/2026, medido contra producción):** la integración está **implementada, publicada y
+verificada**: hay **29 avisos `PUBLISHED`/`ONLINE`** en `rela_listings`, **3 `PENDING`**, **2 `UNPUBLISHED`/
+`OFFLINE`** y **13 `BLOCKED`** (12 por propiedades ya vendidas = no publicables + 1 por zona sin mapear).
+`rela_config` ya apunta a **producción** (`environment='production'`, `base_url=https://api-zp-open.navent.com`,
+`codigo_inmobiliaria=30662083`, `plan_default=SIMPLE`, `contacto_telefono` **configurado**,
+`dry_run=false`). Ver "Lo que sigue pendiente" más abajo.
+
+### Componentes
+
+| Componente | Ubicación | Rol |
+|---|---|---|
+| Proxy API | `supabase/functions/rela-proxy` | Operaciones RELA desde el panel (OAuth, catálogo, sync, preflight, publish) |
+| Callbacks | `supabase/functions/rela-callbacks` | Recibe los callbacks de publicación de RELA |
+| Ingesta de contactos | `supabase/functions/rela-contacts` | **Único** punto de ingesta de consultas de RELA → CRM |
+| Sync periódico | `supabase/functions/rela-sync` | Cron de sincronización de avisos |
+| Mapper canónico | `supabase/functions/_shared/rela.mapper.ts` | `esPublicable()` + `preflightRela()` (puro, testeado) |
+| Ingesta de leads | `supabase/functions/_shared/rela-leads.ts` | `ingestRelaContact()` → crea/consolida el lead |
+| Tablas | `rela_config`, `rela_tokens`, `rela_catalog_cache`, `rela_listings`, `rela_webhook_events` | 5 tablas con RLS |
+| Panel | tab **Portales** → sección RELA (`admin-portales.js`) | Preflight, catálogo, sincronización, estado |
+| Guías | `docs/integrations/RELA.md` · `docs/integrations/RELA-CORTE-A-PRODUCCION.md` | Estado, configuración y corte a producción |
+
+### El preflight (sólo lectura) y la regla "publicable"
+
+El botón **"Validar todos"** (Portales → RELA) llama a la action `preflight` de `rela-proxy`: **no llama a
+RELA, no publica y no escribe** `rela_listings`. Clasifica en **listos / bloqueados (con el motivo exacto) /
+fuera de cola** y agrupa las zonas sin mapear con los avisos que dependen de cada una.
+
+> ⚠️ **"Bloqueado" ≠ "no publicable"** (fix 07/11/2026): el panel decía "18 bloqueados" cuando el problema
+> real eran **5 avisos** — 13 filas eran propiedades ya vendidas (nunca se publican → quedan fuera de la
+> cola, no son un error). Además, un dry-run sobre una propiedad vendida **pisaba a `BLOCKED` una fila
+> `PUBLISHED`** (se perdía el estado de un aviso vivo). Corregido en 3 capas: la RPC `rela_portal_status()`
+  (nueva métrica `not_publishable`), el `rela-proxy` (guard `esPublicable()` **antes** del upsert + nunca
+> pisar `PUBLISHED`) y el mapper canónico. **Guard de drift**: `tests/rela-preflight.spec.js` falla si las
+> dos copias de la regla se divergen.
+
+**Zonas resueltas (09/11/2026):** la sandbox volvió (venía caída con HTTP 521) y se caminó el árbol de
+Córdoba → **Villa Carlos Paz = `V1-C-1002226`**. En sus 39 barrios **no existen** `loma del tigre`,
+`la alfonsina` ni `san javier del lago` → patrón `sin_equualencia`: los 3 se mapean a la ciudad y el barrio
+real queda en la descripción del aviso. `ubicacion_map` quedó en **20 zonas**. Para leer la API desde la
+base, `net.http_get` **exige** `timeout_milliseconds := 30000` (el default de 5 s de pg_net expira).
+
+### Lo que sigue pendiente (comercial, no técnico)
+
+- **La publicación funciona** (auditoría del 02/12/2026): 29 avisos `PUBLISHED`/`ONLINE` (19 `SIMPLE`,
+  9 `DESTACADO`, 1 `HOME`), con **6 publicaciones exitosas el 01–02/12**. DA-P0001 quedó `UNPUBLISHED`/
+  `OFFLINE` (ya había perdido su slot).
+- **⚠️ Los "3 zombies" se resolvieron solos**: DA-P0002 y HS-P0002 hoy están `PUBLISHED`/`ONLINE` y son
+  gestionables → son avisos importados legítimos de propiedades activas: **no pedir su borrado a Navent**.
+- **⚠️ `ERR-0500` ("Elige el tipo de transaccion") en HS-P0003 es el engaño documentado de "sin créditos"**
+  (lógica en `rela-proxy` L702-723): el mapper **siempre** manda `operacion: VENTA` derivado de
+  `properties.status` → no es un problema de payload ni de `listing_type`.
+- **Token de sandbox contra API de producción**: `rela_tokens.access_token` (obtenido el 30/11/2026, vigente
+  hasta 2036) es del ambiente **sandbox**, pero `rela_config.base_url` ya es **producción** → las consultas
+  directas desde la base dan **401 `invalid_token`**. La única forma de consultar la disponibilidad real es el
+  botón **Stock** del panel (200 = binding OK).
+- **Créditos/pack**: QuintoAndar cerró el ticket `SP-61526` como *"Resuelta — Esperando por el cliente"*
+  (esperan que se contrate el pack). El borrador de seguimiento está en
+  `docs/integrations/RELA-EMAIL-SP61526-SEGUIMIENTO-20261202.md`; el plan, en
+  `docs/integrations/RELA-PLAN-20261202.md`.
+- **Binding con QuintoAndar**: `GET /v1/inmobiliarias/30662083/disponibilidad` → 409 *"no pertenece a la
+  integracion 20354"*; `GET /v1/inmobiliarias` → `{"total":0}`; `GET /v1/configuracion/callbacks` → 500 (falta
+  permiso de administración de la integración). Se verifica con el botón **Stock** del panel → 200 = binding OK.
+- **API**: el host de **producción** es `https://api-zp-open.navent.com` (401 sin token; los tokens son por
+  ambiente). Configuración: `RELA_BASE_URL` + `environment=production` + credenciales de producción.
+- **El token de RELA está en claro** en `rela_tokens.access_token` → se consulta el catálogo **desde la base**
+  con `net.http_get`; el token nunca sale al navegador.
+- **Hilo con el proveedor**: email enviado el 09/11/2026 con asunto exacto
+  `SP-61526 Fwd: Solicitud de información para integración con Zonaprop` (firmado por Facundo Herrera
+  Orquera). Copia: `docs/integrations/RELA-EMAIL-QUINTOANDAR.md`.
+
+### SLA de primer contacto (02/12/2026)
+
+**Hallazgo P1**: los leads RELA nacían **sin tarea ni `next_followup_at`** (11 de 12 en `nuevo` sin tarea,
+12/12 sin plazo) → el motor de alertas los ignoraba por diseño y nadie los atendía.
+
+- **Fix**: `ingestRelaContact()` (en `_shared/rela-leads.ts`) es el **único** punto de ingesta (callbacks +
+  cron `rela-sync` + botón `rela-contacts` pasan por ahí) → ahora llama a `ensureFirstContactTask()` en
+  **ambos** caminos (lead nuevo y consolidado) con `channelLabel: 'ZonaProp'`. **NO** se pasa `assignedTo`:
+  el helper relee el `assigned_to` real del lead (el reparto puede haberlo cambiado).
+- **Backfill de los existentes**: `docs/auditoria/rela-sla-backfill-20261202.sql` (idempotente, ejecutado
+  con OK del dueño: 6 tareas + 2 `next_followup_at`, traza `rela_sla_backfill` en `audit_log`). Semántica
+  idéntica al helper: no terminales, `last_contacted_at IS NULL`, con teléfono o email, dedup por tarea
+  "Primer contacto%" viva.
+- **Chip "Sin primer contacto"**: filtro en el CRM (`crmNoContactWrap` en `admin.html` +
+  `_noContactFilter` en `admin-crm.js`) → leads abiertos con `last_contacted_at IS NULL`, **cualquier
+  origen**, con conteo GLOBAL en el chip (head count, no hereda los otros filtros; en 0 se oculta salvo que
+  esté activo). El badge de Bandeja ya contaba los `nuevo` sin contacto (4º componente de `mi_bandeja`).
+- **Guards**: `tests/rela-contacts-poll.spec.js` (SLA en `ingestRelaContact`) + `tests/crm-no-contact.spec.js`.
+  ⚠️ `tests/tipo-cliente-colega.spec.js` evalúa `applyBaseFilters` en sandbox → si se agrega una flag nueva
+  de filtro hay que declararla en su sandbox.
+
+### Errores en el panel
+
+`relaFriendlyError()` en `admin-portales.js` traduce el crudo a un mensaje accionable ("La API de ZonaProp
+está caída…"). Se aplica en el embudo único `relaApiCall` (401/409/521/red), en el toast de Catálogos (los 5
+fallando a la vez muestra el motivo real, no "5 con error") y en el de Reconciliar (si **toda** la lista vino
+con error ya no dice "N avisos consultados" — mentía).
+
+---
+
 ## 💬 Chat omnicanal (Zernio)
 
 **Estado:** API key activa en producción (envío saliente operativo). Entrada de mensajes vía `zernio-sync` (cron cada 2 min): pull incremental de conversaciones con actividad nueva → los INSERT disparan el realtime del panel. El webhook push (`zernio-webhook`) está construido y verificado, pero requiere configuración manual en el dashboard de Zernio (acceso del dueño) — ver `CONECTAR_ZERNIO_CHAT.md` §4.
@@ -1849,7 +2447,7 @@ npm run lavoz:estado   # sólo lectura: la cola de avisos en la terminal
 - **Anomalías** estadísticas/ML vía cron SQL `supervision-anomalies-15min` + baselines hourly.
 - **Risk scoring** por usuario con factores explicables.
 - **Notificaciones**: canal actual = **digest semanal vía Brevo** (cron `supervision-digest-weekly`, lunes 11:00 UTC = 08:00 ART) a la casilla compartida de los dueños (`bienenhaus.propiedades@gmail.com`, en `app_settings.integrations.supervision_digest_recipients`). `supervision-notify`, `supervision-notifications` y `supervision-ml-anomaly` quedaron como stubs 410.
-- **API de consulta** (`supervision-api`, verify_jwt ON, límite 60 req/min).
+- **API de consulta** (`supervision-api`, `verify_jwt` **OFF** en producción — valida `super_admin` + rol dentro de la función, límite 60 req/min; el README decía "ON" y era stale).
 - **Retención y purga**: `purge_supervision_daily` (usa `COALESCE(resolved_at, dismissed_at, created_at)` — la tabla no tiene `updated_at`).
 - **UI**: `admin-supervision-panel.js` es un shim (gate `super_admin` + delegación); la UI real vive en `admin-supervision.js` (Equipo/Feed/Errores/Alertas). El panel viejo de ~90 KB fue retirado.
 
@@ -1868,41 +2466,118 @@ npm run lavoz:estado   # sólo lectura: la cola de avisos en la terminal
 | `rate-limit.ts` | Sliding window log en `rate_limit_logs` |
 | `audit.ts` | `auditEvent`, `auditSensitiveAction`, `trackToolUsage`, `auditError` |
 
-### Funciones versionadas en el repo (48) y estado de deploy
+### Funciones versionadas en el repo (70) y estado de deploy
 
-**Estado verificado contra producción el 2026-11-11**: 65 funciones deployables en el repo (`supabase/functions/*` con `index.ts`) + `tmp-gen-jwt` y `cta-test`, leftovers de debug que viven **solo en el dashboard** como stubs 410 y deben borrarse manualmente. El CI deploya todas las del repo en cada push a `main` con el mapa `verify_jwt` de `deploy.yml`; solo `convert-image` queda en `EXCLUDED_FUNCTIONS` (nunca se deploya desde CI). **Guard global**: `tests/functions-deploy.spec.js` falla si una función queda excluida sin motivo documentado, si una función llamada sin JWT (cron/trigger/webhook/callback/pre-login) falta en `NO_VERIFY`, o si alguna de las dos listas tiene nombres zombie.
+**Estado verificado contra producción el 02/12/2026** (`list_edge_functions`): **70 funciones deployables**
+en el repo (`supabase/functions/*` con `index.ts`) y **72 desplegadas** = **69 del repo** + **3 legacy** que
+viven **solo en el dashboard** como stubs 410 (`tmp-gen-jwt`, `cta-test` y `visits-reminders` — borrado manual
+pendiente). La 70ª del repo, `convert-image`, está en `EXCLUDED_FUNCTIONS` → nunca se deploya.
+El CI deploya todas las demás en cada push a `main` con el mapa `verify_jwt` de `deploy.yml`.
+**Guard global**: `tests/functions-deploy.spec.js` falla si una función queda excluida sin motivo documentado, si una función
+llamada sin JWT (cron/trigger/webhook/callback/pre-login) falta en `NO_VERIFY`, o si alguna de las dos
+listas tiene nombres zombie.
 
-| Función | JWT | Propósito |
+> ⚠️ **Semántica del flag `verify_jwt` (trampa del CLI)**: `supabase functions deploy` **sin**
+> `--no-verify-jwt` **NO resetea** un flag ya existente (producción conservó el OFF de un deploy manual
+> durante 5 corridas de CI aunque el repo decía ON) y una función **nueva** sin flag nace con
+> `verify_jwt` ON. La lista `NO_VERIFY` de `deploy.yml` es la **única fuente de verdad** del mapa real.
+
+> 📋 **Tabla completa: una fila por función (70)**, con el `verify_jwt` real leído de `deploy.yml` y el
+> propósito de cada una. El guard `tests/readme-freshness.spec.js` (check 10) falla si esta tabla y
+> `deploy.yml` dejan de coincidir. Las 3 legacy que sólo viven en el dashboard (`tmp-gen-jwt`, `cta-test`,
+> `visits-reminders`) **no** están en la tabla porque no tienen código en el repo.
+
+| Función | `verify_jwt` | Propósito |
 |---|---|---|
-| `backup-snapshot` | OFF (cron) | Snapshot lógico diario 04:00 ART → bucket privado `backups` (retención 30 días) |
-| `check-password-hash` | OFF | HIBP k-anonymity (pre-login) |
-| `cloudinary-sign` | OFF (valida el JWT dentro de la función) | Firma uploads con allowlist de carpetas |
-| `ficha` | OFF | Redirector legado `/ficha?code=X` → ficha estática |
-| `ficha-publish` | — | **Stub 410 deprecado** (2026-10-11): el pipeline canónico es `scripts/generate-ficha.mjs` vía CI |
-| `ics-feed` | OFF (token en la URL) | Calendario ICS por agente — los clientes externos (Google Calendar/Apple/Outlook) se suscriben con `?token=<agents.ics_token>` y no pueden mandar JWT |
-| `manage-users` | OFF (valida JWT + rol dentro) | `invite`, `create-direct`, `set-role`, `update-user`, `update-self` |
-| `ml-oauth` · `ml-callback` | OFF (OAuth) | Conexión OAuth 2.0 con Mercado Libre |
-| `ml-webhook` | OFF | Notificaciones ML: `questions` (claim + auto-reply, nunca crea leads) y `vis_leads` (identity gate + consolidación) |
-| `ml-sync` · `ml-questions-sweep` · `ml-portal-status` | OFF (cron/panel) | Sync bidireccional, barrido de preguntas, estado del panel |
-| `ml-sync-import` | ON (acepta JWT o `x-sync-secret`) | Importación inversa desde el panel admin |
-| `ml-publish` · `ml-api` · `ml-auth` · `ml-config` · `ml-categories` · `ml-listing-types` · `ml-metrics` · `ml-answer-question` · `ml-bulk-enqueue` · `ml-revoke-tokens` · `ml-import-listings` · `ml-disconnect` | mixto | Suite ML (publicación, catálogos, métricas, respuestas, tokens cifrados) |
-| `monthly_commission_liquidation` · `trigger_commission_on_close` | OFF (cron/evento) | Liquidación mensual y comisión al cerrar |
-| `cron_exclusivity_renewals` · `owner-tasks-reminder` · `visits-process-reminders` | OFF (cron) | Recordatorios de exclusividades, tareas y visitas. ⚠️ La función `visits-reminders` es huérfana (el cron del mismo nombre llama a `visits-process-reminders`) — borrado manual pendiente |
-| `notify-new-lead` | OFF (trigger SQL) | Email de lead nuevo al agente (Brevo). La llama el trigger `notify_new_lead()` sobre `leads` via pg_net, sin JWT — con verify_jwt ON la plataforma responde 401 y los emails mueren en silencio (drift repo↔producción alineado 2026-11-11) |
-| `track-event` | OFF (pública, pre-login) | **Medición first-party del sitio** (18/11/2026): recibe los eventos de `assets/js/tracking.js` (whitelist de 17 eventos, rate limit 60/min, sin IP ni PII) y los escribe en `page_events`. **Sin JWT a propósito**: la llama el visitante anónimo; con verify_jwt ON el gateway responde 401 y el sitio vuelve a quedar sin medición, en silencio |
-| `rela-callbacks` · `rela-sync` · `rela-proxy` | mixto | Integración RELA (OAuth, sync, proxy de publicación) |
-| `lavoz-proxy` | ON | Clasificados La Voz — publicación **asistida**: arma el aviso (texto + fotos con la portada primero) y trackea estado/vencimiento (La Voz no tiene API) |
-| `supervision-api` | OFF (valida super_admin dentro) | API externa del Centro de Supervisión (rate limit 60/min) |
-| `supervision-digest` | OFF (cron) | **Digest semanal** (lunes 08:00 ART) a `bienenhaus.propiedades@gmail.com` vía Brevo |
-| `supervision-notify` · `supervision-notifications` · `supervision-ml-anomaly` | — | **Stubs 410 deprecados** (Fase 2, 2026-10-12): el digest semanal reemplazó a notify/notifications; la detección ML la hace el cron SQL `supervision-anomalies-15min` |
-| `zernio-proxy` | OFF (valida JWT + rol staff dentro) | `send_message`, `mark_read`, `typing`, `list_accounts`, `backfill_*`, `diagnose` (super_admin; broker: send/typing/mark_read en conversaciones propias) |
-| `zernio-sync` | OFF | Cron cada 2 min: pull incremental de Zernio → realtime del panel (puentea la falta de webhook push; secret `x-sync-secret` en `zernio_config`) |
-| `zernio-webhook` | OFF | Recibe webhooks (HMAC timing-safe, dedup, persistencia) — pendiente registrar en el dashboard de Zernio |
-| `zernio-webhook-test` | OFF | Test de configuración |
+| `agent-daily-digest` | **OFF** (cron) | Digest diario por agente ("Mi día": tareas, visitas, leads) — 08:00 ART, `x-sync-secret` |
+| `alquileres-contract-reminder` | **OFF** (cron) | Avisos de vencimiento de contratos de alquiler → tareas del CRM (08:00 ART) |
+| `alquileres-month-reminder` | **OFF** (cron) | Recordatorio de cierre de mes de la administración de alquileres (días 2 y 3, 12:00 ART) |
+| `alquileres-portal-publish` | **ON** | Publica la liquidación de alquiler en el portal del propietario (el controlador lo llama con el JWT del operador) |
+| `backup-snapshot` | **OFF** (cron) | Snapshot lógico diario 04:00 ART → bucket privado `backups` (retención 30 días) |
+| `check-password-hash` | **OFF** (pre-login) | HIBP k-anonymity: consulta el hash de la contraseña antes del login (sin exponerla) |
+| `cloudinary-sign` | **OFF** (valida el JWT dentro) | Firma de uploads a Cloudinary con allowlist de carpetas (subida directa desde el navegador) |
+| `contact-submit` | **OFF** (pública, pre-login) | **ÚNICO punto de entrada de leads públicos**: honeypot, rate limit 5/h por IP, dedup 60 días (email / últimos 8 dígitos), `consent_at`, UTMs y `kind: 'whatsapp'`. NUNCA revocar su RLS de INSERT |
+| `convert-image` | — (excluida) | Conversor de imágenes. Única función en `EXCLUDED_FUNCTIONS` → **no se deploya desde CI** |
+| `cron_exclusivity_renewals` | **OFF** (cron) | Renovaciones de exclusividad (avisa y crea tareas) |
+| `exclusive-expiry-alert` | **OFF** (cron) | Aviso de exclusividad por vencer + tarea al agente (excluye propietarios inactivos) |
+| `ficha` | **OFF** (legado) | Redirector `/ficha?code=X` → la ficha estática (`/fichas/CODE.html`) |
+| `ficha-publish` | **ON** (stub 410) | **Stub 410** deprecado (2026-10-11): el pipeline canónico es `scripts/generate-ficha.mjs` vía CI |
+| `ics-feed` | **OFF** (token en la URL) | Calendario ICS por agente — los clientes externos (Google/Apple/Outlook) piden `?token=<agents.ics_token>` y no pueden mandar JWT |
+| `lavoz-proxy` | **ON** | Clasificados La Voz — publicación **asistida**: arma el aviso (texto + fotos con la portada primero) y trackea estado/vencimiento (La Voz no tiene API) |
+| `lead-tasks-reminder` | **OFF** (cron) | Recordatorio real de tareas de lead (`lead_tasks.remind_before_minutes` + `reminder_sent_at`), cada 15 min |
+| `manage-users` | **OFF** (valida JWT + rol dentro) | Usuarios: `invite`, `create-direct`, `set-role`, `update-user`, `update-self` |
+| `ml-answer-question` | **ON** | Responde una consulta de ML con la plantilla de auto-reply |
+| `ml-api` | **ON** | Proxy de la API de Mercado Libre (catálogos, ítems, preguntas) |
+| `ml-auth` | **ON** | Verificación de credenciales y estado de la conexión ML |
+| `ml-bulk-enqueue` | **ON** | Encola en lote operaciones de sync/publicación (`ml_sync_queue`) |
+| `ml-callback` | **OFF** (OAuth) | Callback OAuth de Mercado Libre: guarda los tokens cifrados en `ml_connection` |
+| `ml-categories` | **ON** | Catálogo de categorías de ML (cacheado en `ml_listings`) |
+| `ml-config` | **ON** | Configuración de la conexión ML (incluye auto-reply y settings) |
+| `ml-disconnect` | **ON** (valida JWT/rol dentro) | Desconecta la cuenta de ML y revoca los tokens |
+| `ml-import-listings` | **ON** | Importa listings de ML a propiedades (**duplica**: no usar en publicaciones huérfanas) |
+| `ml-listing-types` | **ON** | Catálogo de tipos de publicación de ML |
+| `ml-metrics` | **ON** | Métricas de ML para el panel (consultas, publicaciones, sincronizaciones) |
+| `ml-oauth` | **OFF** (OAuth) | Conexión OAuth 2.0 con Mercado Libre (inicio del flujo; el callback es `ml-callback`) |
+| `ml-portal-status` | **OFF** (panel) | Estado del portal ML (credenciales, estado de sync, consulta de listings; con `leads=1&import=1` reinyecta el historial) |
+| `ml-publish` | **OFF** (panel) | Publicación y actualización de items en ML (valida descripción sin emojis: `toMlPlainText`) |
+| `ml-questions-sweep` | **OFF** (cron) | Barrido de consultas ML cada 10 min (**red de seguridad** si ML cae: reinyecta al webhook) |
+| `ml-revoke-tokens` | **ON** | Revoca los tokens guardados de la conexión ML |
+| `ml-sync` | **OFF** (cron) | Sync bidireccional de publicaciones (cola `ml_sync_queue`, dedup por propiedad+operación) |
+| `ml-sync-import` | **ON** (JWT o `x-sync-secret`) | Importación inversa desde el panel admin |
+| `ml-vis-sweep` | **OFF** (cron) | Barrido de `vis/leads` de los últimos 3 días (red de seguridad de las consultas con identidad) |
+| `ml-webhook` | **OFF** (webhook externo) | Notificaciones de ML: `questions` (claim + auto-reply, **nunca** crea leads) y `vis_leads` (identity gate + consolidación) |
+| `monthly_commission_liquidation` | **OFF** (cron) | Liquidación mensual de comisiones (día 1, 02:00 UTC) |
+| `notify-new-lead` | **OFF** (trigger SQL) | Email de lead nuevo al agente (Brevo). La llama el trigger `notify_new_lead()` vía pg_net, **sin JWT** → con `verify_jwt` ON el gateway responde 401 y los emails mueren en silencio |
+| `owner-tasks-reminder` | **OFF** (cron) | Recordatorio de tareas de propietarios (`owner_tasks`), cada 15 min; excluye propietarios inactivos |
+| `process-retention-policies` | **OFF** | **Stub aspiracional**: requiere la tabla `trash_retention_policies` que nunca existió — documentada, no usar |
+| `rela-callbacks` | **OFF** (callback de QuintoAndar) | Callbacks de RELA (publicación, consultas, stock) → ingestión al CRM |
+| `rela-contacts` | **ON** (panel) | Ingesta de contactos de RELA → CRM con **SLA de primer contacto** (`ensureFirstContactTask`). El cron `rela-contacts-poll` llama a `rela-sync` con `x-sync-secret` |
+| `rela-proxy` | **ON** | Proxy de la API de RELA para el panel (preflight, prepare, confirm, unpublish) |
+| `rela-sync` | **OFF** (cron) | Sync de avisos RELA (publicables vs. bloqueados) |
+| `social-auth-facebook` | **OFF** (OAuth (callback sin JWT)) | OAuth de Meta para **Páginas de Facebook** (misma app que Instagram) |
+| `social-auth-instagram` | **OFF** (OAuth (callback sin JWT)) | OAuth de Meta para Instagram (mismo patrón: `state` firmado + `requireAdmin`) |
+| `social-auth-tiktok` | **OFF** (OAuth (callback sin JWT)) | OAuth de TikTok (Login Kit + Content Posting API) |
+| `social-auth-youtube` | **OFF** (OAuth (callback sin JWT)) | OAuth de Google (YouTube): popup + `postMessage`; el callback vuelve por redirect sin JWT → se protege con `state` firmado (HMAC) + `requireAdmin` en el `start` |
+| `social-comments` | **ON** | **Bandeja de Consultas** (FB/IG/YT): `list`, `reply`, `moderate`, `sync`, `create_lead`, `webhook_info`, `subscribe` |
+| `social-facebook` | **ON** | Publicación en **Páginas** de Facebook: `profile`, `upload_temp`, `create`, `status`, `media_info`, `delete`, `cleanup_temp` |
+| `social-instagram` | **ON** | Publicación y administración en Instagram (`profile`, `media`, `upload_temp`, `create`, `status`, `publish`, `media_info`, `delete`, `cleanup_temp`) |
+| `social-publish-youtube` | **ON** | Subida **resumable** a YouTube (bytes directo del navegador a Google, nunca por Supabase/Cloudinary): `init` → `complete` / `fail`, más `dry_run` |
+| `social-tiktok` | **ON** | Publicación en TikTok: `profile`, `upload_temp`, `create`, `status`, `cleanup_temp` (**no** hay endpoint de borrado en TikTok) |
+| `social-webhook-meta` | **OFF** (webhook externo) | Webhook de Meta (FB + IG): verificación GET + POST firmado con `X-Hub-Signature-256` (HMAC timing-safe). **Nunca crea leads**: deja el comentario en la bandeja |
+| `social-youtube-comments` | **ON** | Comentarios del canal: `comments_list`, `comments_inbox`, `comment_reply`, `comment_heart`, `comment_moderate`, `comment_lead` |
+| `social-youtube-studio` | **ON** | Backend del Studio de YouTube (`channel`, `videos`, `analytics`, `playlists`, `videos_sync_public`, `settings_*`, `audit_log`, …) |
+| `supervision-api` | **OFF** (valida `super_admin` dentro) | API externa del Centro de Supervisión (rate limit 60/min) |
+| `supervision-digest` | **OFF** (cron) | **Digest semanal** (lunes 08:00 ART) a `bienenhaus.propiedades@gmail.com` vía Brevo |
+| `supervision-ml-anomaly` | **OFF** (stub 410) | **Stub 410** deprecado: la detección ML la hace el cron SQL `supervision-anomalies-15min` |
+| `supervision-notifications` | **OFF** (stub 410) | **Stub 410** deprecado: las preferencias viven en `app_settings`, no en `notification_preferences` |
+| `supervision-notify` | **OFF** (stub 410) | **Stub 410** deprecado (Fase 2, 2026-10-12): lo reemplaza el digest semanal |
+| `tasacion-submit` | **OFF** (pública, pre-login) | Pedido de tasación del sitio público: crea **lead** (`source='tasacion'`) + actividad. **NUNCA** inserta en `tasaciones` (el wizard es del agente) |
+| `track-event` | **OFF** (pública, pre-login) | Medición first-party sin cookies: recibe los eventos de `assets/js/tracking.js` (whitelist de 17, rate limit 60/min, sin IP/PII) y los escribe en `page_events` |
+| `trigger_commission_on_close` | **OFF** (evento / cron) | Genera la comisión del agente al cerrar una operación |
+| `visits-process-reminders` | **OFF** (cron) | Procesa los recordatorios de visita (24 h y 2 h antes) y las reprogramaciones |
+| `zernio-proxy` | **OFF** (valida JWT + rol staff dentro) | Chat: `send_message`, `mark_read`, `typing`, `list_accounts`, `backfill_*`, `diagnose` (super_admin; broker: send/typing/mark_read en conversaciones propias) |
+| `zernio-sync` | **OFF** (cron) | Pull incremental de Zernio cada 2 min → INSERTs que disparan el realtime del panel (secret `x-sync-secret` en `zernio_config`) |
+| `zernio-webhook` | **OFF** (webhook externo) | Recibe webhooks de Zernio (HMAC timing-safe, dedup, persistencia) — **pendiente registrar** en el dashboard de Zernio |
+| `zernio-webhook-test` | **OFF** | Test de configuración del webhook de Zernio |
 
-### Crons activos verificados (2026-11-11, `pg_cron`)
+### Crons activos verificados (02/12/2026, `pg_cron` — 34 jobs, todos activos)
 
-`backup-snapshot-daily` (07:00 UTC) · `evaluate-supervision-rules` (cada 5 min) · `supervision-anomalies-15min` · `supervision-baselines-hourly` · `supervision-digest-weekly` (lunes 11:00 UTC) · `purge-supervision-daily` · `purge-rate-limit-logs` · `ml-sync-every-5-min` · `ml-questions-sweep` (cada 10 min) · `ml-vis-sweep-every-30-min` (cada 30 min, red de seguridad de leads ML) · `ml-webhook-events-purge-daily` · `exclusive-expiry-alert-daily` · `zernio-sync-every-2-min` · `visits-reminders` (cron → llama a la función `visits-process-reminders`) · `owner-tasks-reminder` (cada 15 min) · `survey-reminders-daily` (15:00 UTC) · `crm-followup-alerts` · `crm-overdue-visits` (hourly) · `crm-stale-leads` (lunes) · `monthly-commission-liquidation` (día 1, 02:00 UTC) · **`bh-captacion-health-hourly` (`'20 * * * *'`)** — alarma de captación (ML/RELA/web) con auto-resolve. **21 jobs, todos activos** — los 10 HTTP tienen su target en `NO_VERIFY` de `deploy.yml` con headers correctos.
+| Grupo | Jobs |
+|---|---|
+| **Mercado Libre** | `ml-sync-every-5-min` (`*/5`) · `ml-questions-sweep` (`*/10`) · `ml-vis-sweep-every-30-min` (`*/30`, red de seguridad de leads ML) · `ml-webhook-events-purge-daily` (07:45) |
+| **Zernio** | `zernio-sync-every-2-min` (`*/2`) |
+| **Visitas y encuestas** | `visits-reminders` (`*/15` → llama a `visits-process-reminders`) · `survey-reminders-daily` (15:00 UTC) |
+| **Tareas y leads** | `owner-tasks-reminder` (`*/15`) · `lead-tasks-reminder` (`*/15`) · `lead-reparto-daily` (12:05 ART) · `agent-daily-digest` (11:00 UTC) · `crm-followup-alerts` (12:00) · `crm-stale-leads` (lunes 12:00) · `crm-overdue-visits` (`15 * * * *`) · `crm-operacion-proactiva` (14:30) |
+| **Alquileres** | `alquileres-month-reminder` (`0 15 2,3 * *` = días 2 y 3, 12:00 ART) · `alquileres-contract-reminder` (11:00 UTC) · `bh-alquileres-snapshots-retention` (11:15 UTC) |
+| **Supervisión** | `evaluate-supervision-rules` (`*/5`) · `supervision-anomalies-15min` (`*/15`) · `supervision-baselines-hourly` (`5 * * * *`) · `supervision-digest-weekly` (lunes 11:00 UTC) · `purge-supervision-daily` (06:00) · `bh-baselines-archive-daily` (04:15) · `bh-cron-health-15min` (`*/15`, guardián de crons) |
+| **RELA** | `rela-contacts-poll` (`*/10`, ingesta de consultas → CRM con SLA) |
+| **Exclusividad y comisiones** | `exclusive-expiry-alert-daily` (12:00) · `monthly-commission-liquidation` (día 1, 02:00 UTC) |
+| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) |
+| **Captación** | `bh-captacion-health-hourly` (`20 * * * *`, alarma ML/RELA/web con auto-resolve) |
+| **Backups** | `backup-snapshot-daily` (07:00 UTC → bucket privado `backups`, retención 30 días) |
+
+> ⚠️ Los jobs HTTP de `pg_cron` se crean **después** del deploy de la edge function que llaman: si el job
+> existe y la función todavía no está deployada, la llamada da 404 **en silencio**.
 
 > ⚠️ **Patrón obligatorio en crons con `net.http_post`** (fix 2026-10-15, migración `20261015000004`): URL **hardcodeada** + auth por `x-sync-secret` leído de `zernio_config(key='sync_secret')` en runtime. `current_setting('app.settings.*')` es NULL en este proyecto y rompió 4 crons en total (ml-questions-sweep 2026-10-08, digest semanal con 401 silencioso, owner-tasks-reminder con 3.999 fallos, monthly-commission en no-op). Verificar la entrega con la respuesta real en `net._http_response`, no con el estado del cron (el SQL solo encola el request).
 
@@ -1939,7 +2614,7 @@ npm run lavoz:estado   # sólo lectura: la cola de avisos en la terminal
 | `20260828_fix_owners_rls` | RLS de owners |
 | `20260830_fix_properties_public_read` | Lectura pública de propiedades |
 | `20260901000001_fix_p0_security_and_functional` | Hardening P0 (RLS, REVOKEs, vistas, policies anon) |
-| *(…101 migraciones intermedias, ver `supabase/migrations/` — total 105)* | ML completo (sync, webhooks, questions, tokens cifrados), Zernio chat (5 tablas + realtime + publication), CRM revamp (stages canónicos, scoring, tareas), Agenda v2 (QR, recordatorios cron), RELA, encuesta de visita (`visit_surveys` + RPC por token + archivado + set v3), portal del propietario v2 (RPCs por token hardening), crons (backup, reminders, crm-*), deal room (`lead_offers`), historial de precios, lost reason |
+| *(…migraciones intermedias, ver `supabase/migrations/` — **204 archivos** en total)* | ML completo (sync, webhooks, questions, tokens cifrados), Zernio chat (5 tablas + realtime + publication), CRM revamp (stages canónicos, scoring, tareas), Agenda v2 (QR, recordatorios cron), RELA, encuesta de visita (`visit_surveys` + RPC por token + archivado + set v3), portal del propietario v2 (RPCs por token hardening), crons (backup, reminders, crm-*), deal room (`lead_offers`), historial de precios, lost reason |
 | `20261012000001_supervision_engine_fixes` | Motor de reglas: `filter.equals` con whitelist + fix de purga (`COALESCE` de fechas) |
 | `20261012000002_portal_tasaciones_type` | Portal lee tasaciones según `type` (alquiler=ARS / venta=USD) |
 | `20261012000003_survey_questions_v3` | Set de preguntas v3 de la encuesta (RPC replace full-set) |
@@ -1957,6 +2632,14 @@ npm run lavoz:estado   # sólo lectura: la cola de avisos en la terminal
 | `20261118000005_page_events.sql` | **Medición first-party** (Fase 2): tabla `page_events` (RLS ON sin policies, sólo service_role) + RPC `bh_web_metrics(p_dias)` (`SECURITY DEFINER`, `search_path=''`, authenticated+service_role) |
 | `20261118000006_web_metrics_days_fix.sql` | **Fix del clamp de días**: la 005 escribía `GREATEST(LEAST(x,1),90)` → siempre 90 días, ignorando el parámetro |
 | `20261118000007_web_metrics_event_filter_fix.sql` | **Fix del filtro de evento**: el `FROM` de la agregación filtraba por `event='page_view'` → los contadores de WhatsApp y formularios daban **siempre 0** |
+| `20261117000001_disk_io_retention_indexes.sql` | **Retención de logs + índices** (Disk IO): tablas `*_archive` espejo, funciones `bh_archive_*`, índices críticos de `ml_sync_queue`/`ml_webhook_events`/`audit_log`, `bh_check_io_budget()` + alarma propia |
+| `20261117000002_io_alarm_retention_loop.sql` | Alarma de IO con auto-resolve + retención cada 6 h con **lotes** (`p_batches`) |
+| `20261117000003_audit_log_partitioning.sql` | **`audit_log` particionado por mes**: PK `(id, created_at)`, 7 particiones + `default`, RLS por partición, `bh_ensure_audit_log_partitions()`, `purge_audit_log` con `security_invoker`, copia de rollback `audit_log_pre_part` |
+| `20261129000005_*.sql` | Corrección de FKs sin índice (`unindexed_foreign_keys` → 0) |
+| `20261201000003_survey_requiere_visita_completada.sql` | **Regla dura (01/12/2026)**: la encuesta exige una visita `completada` del mismo (lead, propiedad) — trigger `trg_visit_surveys_completed_visit` |
+| `20261201000004_visits_nacen_agendadas.sql` | **Regla dura (01/12/2026)**: toda visita **nace agendada** — trigger `trg_visits_scheduled_birth` rechaza el INSERT fuera de `pendiente`/`confirmada` |
+| `20261201000005_*.sql` | **RLS de visitas por handoff**: el agente **asignado al lead** ve y gestiona las visitas de ese lead (el histórico conserva su `agent_id`; `DELETE` sigue siendo `super_admin`-only) |
+| `20261130000001_*.sql` · `20261130000002_*.sql` · `20261201000001_*.sql` · `20261201000002_*.sql` | **RELA**: RPC de preflight (`rela_portal_status` con `not_publishable`), reglas de publicabilidad, `contacto_telefono` y **SLA de primer contacto** (`ingestRelaContact` → `ensureFirstContactTask`) |
 
 > ⚠️ **Drift conocido (auditoría 2026-10-15)**: la publicación realtime de `lead_properties`, `lead_tasks`, `lead_activities` y `owner_tasks` se aplicó directo en producción vía MCP **sin archivo de migración** (el cambio está activo y verificado en `supabase_realtime`, pero no es reproducible desde el repo). Pendiente: crear la migración equivalente para que un rebuild desde cero quede idéntico.
 
@@ -2067,7 +2750,28 @@ await mutate('properties', () =>
 
 ### Realtime
 
-`setupCoreRealtime` suscribe 16 tablas de la publicación `supabase_realtime`: `properties`, `leads`, `visits`, `agents`, `owners`, `tasaciones`, `commissions`, `commission_liquidations`, `commission_payments`, `lead_properties`, `lead_tasks`, `lead_activities`, `owner_tasks` y las 3 de Zernio — para mantener varias pestañas sincronizadas sin polling. El CRM refresca con **debounce de 500 ms** (`debouncedCRMRefresh`) y con guards de modo (`loadLeads` no pisa la vista de propietarios y viceversa). Patrón actual: full-refresh por cambio (evitar N+1 en renders grandes — deuda conocida).
+La publicación `supabase_realtime` de producción tiene **17 tablas** (verificado el 02/12/2026 contra
+`pg_publication_tables`): los 14 del núcleo + las 3 de Zernio.
+
+| Canal | Tablas suscritas | Dónde |
+|---|---|---|
+| `bh-core-realtime` (`setupCoreRealtime`) | **14**: `visits`, `leads`, `properties`, `agents`, `owners`, `owner_tasks`, `lead_properties`, `lead_tasks`, `lead_activities`, `tasaciones`, `commissions`, `commission_liquidations`, `commission_payments`, `rela_listings` | `assets/js/admin-app.js` |
+| Canal de Chat Redes | **2**: `zernio_messages`, `zernio_conversations` | `admin-app.js` (`loadChatRedes`) |
+| `bh-social-inbox` | **1**: `social_comments` (sólo `INSERT`) | `assets/js/social-inbox.js` |
+
+> ⚠️ **Cada tabla va en su propio `.on()`**: supabase-js v2 ya no acepta `table: [array]` en un solo `.on()` —
+> la suscripción muere en silencio y el canal desaparece de `getChannels()` (bug real: murió el realtime de todo
+> el admin). El canal core se crea **en el top-level del IIFE** y se llama desde `showApp` con `try/catch`
+> (nunca rompe el boot).
+
+El CRM refresca con **debounce de 500 ms** (`debouncedCRMRefresh`) y con guards de modo (`loadLeads` no pisa la
+vista de propietarios y viceversa). Patrón actual: full-refresh por cambio (evitar N+1 en renders grandes —
+deuda conocida).
+
+> ⚠️ **Observación 02/12/2026**: `social_comments` **no está** en la publicación `supabase_realtime` de
+> producción (las 17 tablas verificadas no la incluyen) → el canal `bh-social-inbox` no debería recibir eventos
+> `INSERT` en vivo y la bandeja de Consultas refresca por polling/pulso, no en tiempo real. Verificado contra
+> `pg_publication_tables`; pendiente de confirmar en el panel.
 
 ### Helpers de seguridad (`window.BHUtils`)
 
@@ -2119,24 +2823,50 @@ supabase functions deploy <slug> --no-verify-jwt  # webhooks y cron
 ## 🧪 Testing y CI
 
 ```bash
-npm run lint    # node --check sobre admin-app.js y landing-app.js
-npm test        # Playwright (65 tests: 62 activos + 3 de admin que requieren BH_TEST_ADMIN_EMAIL/PASSWORD)
-npm run test:unit  # tests unitarios node --test (utils.js) — existe pero aún no corre en CI
+npm run lint        # node --check sobre admin-app.js y landing-app.js
+npm test            # Playwright: 101 specs (los de admin requieren BH_TEST_ADMIN_EMAIL / BH_TEST_ADMIN_PASSWORD)
+npm run test:unit   # tests unitarios node --test (5 archivos: utils.js, mapper de La Voz, etc.)
+npm run syntax      # node --check de TODOS los JS del repo (scripts/syntax-run-all.mjs)
 ```
 
-La suite E2E corre **en modo lectura** contra producción (RLS protege las escrituras) y cubre:
+**Estado real (02/12/2026, corrida completa): 1.159 tests · 1.156 passed · 3 skipped · 0 failed.**
+El repo tiene **101 specs** Playwright (100 previos + el
+guard anti-drift de este README) + **5 suites**
+unitarias `node --test` + **15 harnesses** de browser (HTML que evalúan el JS real contra un cliente Supabase
+falso).
 
-- Catálogo con propiedades publicadas y búsqueda.
-- Presencia del formulario de contacto.
-- CSP de las 5 páginas públicas + `admin.html` (sin nonce/unsafe-inline en las públicas).
-- Regresión de delegación `data-action` y whitelist.
-- Smoke de tasaciones, portal, confirmar-visita, fichas, propietarios, agenda, CRM y flujo de leads.
-- Keepalive del autoguardado de la encuesta.
-- Guards de seguridad: sin handlers inline, sin secretos en `config.js`.
+> Los 3 skipped son tests que dependen de credenciales del panel (`BH_TEST_ADMIN_EMAIL` /
+> `BH_TEST_ADMIN_PASSWORD`): sin sesión de admin no se pueden correr.
 
-> ⚠️ **Deuda conocida**: al ser read-only, los flujos de **escritura** (CRUD, estados de modales, realtime) no tienen cobertura automatizada — los últimos bugs (stacking z-index del confirm, shorthand `expires_at`, realtime CRM) ocurrían en esa zona ciega y se detectaron a mano.
+### Qué cubre la suite
 
-**CI** (`.github/workflows/deploy.yml`): `node --check` + `npm test` con Chromium headless; luego deploya TODAS las Edge Functions del repo (mapa `verify_jwt` en `NO_VERIFY`/`EXCLUDED_FUNCTIONS`) y auto-bumpea los cache busters. `html-validate` corre como informativo. `ficha-generate.yml` corre aparte (cada 30 min + `repository_dispatch`).
+| Área | Specs |
+|---|---|
+| **Páginas públicas** | `pages.spec.js` (catálogo, formularios, CSP), `captacion-medicion.spec.js` (tracking + handoff), `seo-estatico.spec.js` (hub, fichas, CSP, beacon), `tasacion-request.spec.js` |
+| **CRM / leads** | `crm-lead-panel.spec.js` (behavioral con acorn), `mi-dia.spec.js`, `mi-bandeja.spec.js`, `lead-batch.spec.js`, `lead-espera.spec.js`, `siguiente-accion.spec.js`, `lead-origins.spec.js`, `tipo-cliente-colega.spec.js`, `crm-no-contact.spec.js`, `crm-owners-status.spec.js`, `crm-owners-ui.spec.js`, `crm-owners-modal.spec.js` |
+| **Agenda / visitas / encuestas** | `survey-merge.spec.js`, guards de la encuesta y de la Agenda, `tasacion-print.spec.js`, `tasacion-from-lead.spec.js` |
+| **Alquileres** | `alquileres-module.spec.js` (80 guards + 2 behaviorales) |
+| **ML** | `ml-publication-fixes.spec.js`, `stage-enum-contract.spec.js`, guards de sync/webhook |
+| **Portales** | `lavoz-module.spec.js`, `rela-preflight.spec.js`, `rela-contacts-poll.spec.js` |
+| **Contenido / redes** | `contenido-facebook.spec.js` (28), `contenido-tiktok.spec.js` (33), `contenido-social-leads.spec.js`, `contenido-consultas.spec.js`, `yt-reconcile.spec.js` |
+| **Infraestructura** | `functions-deploy.spec.js` (mapa `verify_jwt`), `disk-io-retention.spec.js` (50), `css-structure.spec.js` (parseo real en CSSOM), `security.spec.js`, `admin-auth-client.spec.js` (singleton GoTrue), `readme-freshness.spec.js` (anti-drift de este README) |
+
+> ⚠️ **Deuda conocida**: al ser read-only, los flujos de **escritura** (CRUD, estados de modales, realtime) no
+> tienen cobertura automatizada — los últimos bugs (stacking z-index del confirm, shorthand `expires_at`,
+> realtime CRM) ocurrían en esa zona ciega y se detectaron a mano. Desde 2026-11 el proyecto的趋势 es
+> sumar **harnesses con cliente Supabase falso** (`tests/helpers/fake-postgrest.js`) para cubrir lógica de UI
+> sin tocar producción.
+
+**CI** (`.github/workflows/deploy.yml`): `node --check` + `npm test` con Chromium headless; luego deploya
+TODAS las Edge Functions del repo (mapa `verify_jwt` en `NO_VERIFY`/`EXCLUDED_FUNCTIONS`) y auto-bumpea los
+cache busters. `html-validate` corre como informativo. `ficha-generate.yml` corre aparte (cada 30 min +
+`repository_dispatch`).
+
+### ⚠️ Guard anti-drift de documentación
+
+`tests/readme-freshness.spec.js` falla si este README declara un número que **ya no coincide con el repo**
+(migraciones, edge functions, specs, tablas del catálogo, funciones de la tabla de Edge Functions, etc.).
+Es la red que evita que las cifras envejezcan otra vez.
 
 ---
 
@@ -2176,9 +2906,17 @@ La suite E2E corre **en modo lectura** contra producción (RLS protege las escri
 | Notificaciones push reales (Web Push / VAPID) | Futuro | Service Worker pendiente |
 | `usd_rate` sin uso en tarjetas del landing | Feature | Conectar `fmtARS` cuando se necesite |
 | Advisor: `pg_net`/`pg_trgm` en schema `public` | Info | Requeridas por Edge Functions / búsqueda trigram |
-| Advisor: **19 tablas RLS sin policies** (club service_role: `ml_oauth_states`, `rela_tokens`, `rela_webhook_events`, `zernio_webhook_events`, `zernio_config`, `ml_webhook_events`, `property_sequences`, las 4 `*_archive` de logs, `bh_io_samples`, `alquileres_portal_liquidaciones`, `alquileres_snapshots_archive`, las 7 particiones de `audit_log`, `audit_log_default` y **`page_events`**) | Intencional | Sólo `service_role`. Las tablas de archivo y las de auditoría por partición están bloqueadas a propósito; `page_events` escribe sólo la edge function `track-event` y se lee por la RPC `bh_web_metrics` |
+| Advisor: **21 tablas RLS sin policies** (club service_role: `alquileres_portal_liquidaciones`, `alquileres_snapshots_archive`, `audit_log_archive`, `audit_log_default`, las 7 particiones `audit_log_p202609…audit_log_p202703`, `bh_io_samples`, `ml_oauth_states`, `ml_sync_history_success_archive`, `ml_sync_queue_failed_archive`, `ml_sync_queue_success_archive`, `ml_webhook_events_archive`, `page_events`, `rela_tokens`, `supervision_baselines_archive`, `zernio_webhook_events`) | Intencional | Sólo `service_role`. Las tablas de archivo y las de auditoría por partición están bloqueadas a propósito; `page_events` escribe sólo la edge function `track-event` y se lee por la RPC `bh_web_metrics` |
 | **ALQUILERES — 12 hallazgos de la auditoría 2026-11-18** (ver la sección del módulo) | Varios | **9 RESUELTOS** el 18/11: (P2) la fila de prueba deja de recibir recordatorios y de tapar los KPIs (criterio "administración activa" = `props` + `corr.n`); `importar()` ahora deja respaldo previo; (P3) `revoke update, delete` a `authenticated` en `alquileres_snapshots`; purga de snapshots **archivando antes de borrar** (cron diario); `esc()` en el concepto de los ítems extra y en `p.ult`; detección de build viejo con banner "Recargar ahora"; espejo de `localStorage` liviano. **3 siguen abiertos a propósito**: podar `S.live` automáticamente (perdería las copias exactas de los meses que el dueño pidió conservar), hash no criptográfico de la firma (riesgo muy bajo) y el recordatorio que no re-avisa de un mes cerrado y modificado (el aviso es orientativo, no de control). **PENDIENTE DE OK DEL DUEÑO**: borrar la fila vacía de `helmutscheibengraf@yahoo.com.ar` y la fila de prueba de `hfacundo45@gmail.com` (ya neutralizadas por el criterio nuevo; no se borra data sin aprobación) |
 | **ALQUILERES — decisión "personal vs compartido"** | Producto / arquitectura | Abierta desde el 14/11: hoy cada usuario tiene su propia administración (1 fila por usuario). El badge ya es por-usuario, pero la tarjeta de KPIs del Dashboard usa "la fila no vacía más reciente" → con 2 operadores puede alternar. Decidir: un solo operador (limpiar filas de prueba) o set compartido con permisos por rol |
+| **RELA — sin pack/créditos de producción** | Comercial (no técnico) | QuintoAndar cerró el ticket `SP-61526` como *"Resuelta — Esperando por el cliente"*. **La publicación YA funciona** (29 avisos ONLINE medidos el 02/12) → lo que falta es el contrato de pack/créditos. Hilo abierto con Bryan Díaz (jira@navent.atlassian.net) |
+| **Meta (IG/FB) y TikTok — cuentas sin conectar** | Producto | Las 3 plataformas tienen backend + UI listas; falta que el dueño cree la app y autorice la cuenta. Guías: `CONECTAR_INSTAGRAM_FACEBOOK.md` · `CONECTAR_TIKTOK.md` |
+| **ROOMIX — sólo un email-borrador preparado** | Producto | No hay integración ni API; hoy no es un módulo |
+| **ROOMIX / `process-retention-policies`** | Limpieza | La segunda es un **stub aspiracional** (requiere la tabla `trash_retention_policies` que nunca existió) — dejar documentada, no usar |
+| **Tablas declaradas en el repo pero no aplicadas en producción** | Reproducibilidad | `user_risk_scores`, `api_key_audit`, `ml_model_metrics`, `ml_predictions_log` (y sus 6 vistas) se crearon por dashboard y **no** tienen `CREATE TABLE` en las migraciones → un rebuild desde cero quedaría incompleto. Mapa: `docs/audit/MAPA_MIGRACIONES.md` |
+| **`audit_log_pre_part` (159.952 filas, 282 MB)** | Espacio en disco | Tabla de rollback del particionado. El dueño puede dropearla cuando quiera (no se borra sin OK) |
+| **`social_comments` fuera de la publicación `supabase_realtime`** | Funcional (Consultas) | El canal `bh-social-inbox` suscribe `INSERT` sobre `social_comments`, pero la tabla **no** está en la publicación (verificado 02/12/2026 contra `pg_publication_tables`) → la bandeja de Consultas no debería refrescar en vivo. Confirmar en el panel y, si es el caso, agregar la tabla a la publicación + migración idempotente |
+| **`docs/integrations/ROOMIX-EMAIL-BORRADOR.md` sin versionar** | Documentación | El archivo existe en el working tree pero está **untracked** → el link de este README rompería para quien clonee el repo. Versionarlo o sacar el link |
 
 ---
 
@@ -2218,20 +2956,52 @@ La suite E2E corre **en modo lectura** contra producción (RLS protege las escri
 
 ## 📖 Documentación complementaria
 
+### Guías de integración (para el dueño)
+
+| Documento | Contenido |
+|---|---|
+| [`docs/integrations/CONECTAR_INSTAGRAM_FACEBOOK.md`](docs/integrations/CONECTAR_INSTAGRAM_FACEBOOK.md) | **Instagram + Facebook (una sola app de Meta)**: checklist dividido dueño/agente, redirect URIs exactas, productos y permisos, cuenta IG Business/Creator, página de Facebook donde el dueño sea admin, piloto con 1 post real y troubleshooting |
+| [`docs/integrations/CONECTAR_TIKTOK.md`](docs/integrations/CONECTAR_TIKTOK.md) | **TikTok (app propia)**: Login Kit + Content Posting API (Direct Post), redirect URI exacta, credenciales en `app_settings.social_tiktok`, **dominio verificado** (obligatorio sólo para fotos), auditoría de posts públicos y troubleshooting |
+| [`docs/integrations/RELA.md`](docs/integrations/RELA.md) | **RELA / ZonaProp**: arquitectura, configuración, catálogo, publicación y estado del vínculo con QuintoAndar |
+| [`docs/integrations/RELA-CORTE-A-PRODUCCION.md`](docs/integrations/RELA-CORTE-A-PRODUCCION.md) | **RELA: paso a producción** (de sandbox a `api-zp-open.navent.com`) |
+| [`docs/integrations/RELA-EMAIL-QUINTOANDAR.md`](docs/integrations/RELA-EMAIL-QUINTOANDAR.md) | Hilo `SP-61526` con QuintoAndar (pack/créditos, credenciales de producción, 3 zonas extra) |
+| [`docs/integrations/RELA-PLAN-20261202.md`](docs/integrations/RELA-PLAN-20261202.md) | Auditoría RELA del 02/12/2026: 29 avisos ONLINE, 3 PENDING, plan de publicación |
+| [`docs/integrations/RELA-EMAIL-SP61526-SEGUIMIENTO-20261202.md`](docs/integrations/RELA-EMAIL-SP61526-SEGUIMIENTO-20261202.md) | Borrador del email de seguimiento a Navent (SP-61526) |
+| [`docs/integrations/CONECTAR_ZERNIO_CHAT.md`](docs/integrations/CONECTAR_ZERNIO_CHAT.md) | **Zernio**: conectar la API key y registrar el webhook push (§4 — lo hace el dueño desde el dashboard) |
+| [`docs/integrations/VERIFICAR_GSC.md`](docs/integrations/VERIFICAR_GSC.md) | Verificación de Google Search Console por DNS TXT (paso pendiente del dueño) |
+| [`docs/integrations/ROOMIX-EMAIL-BORRADOR.md`](docs/integrations/ROOMIX-EMAIL-BORRADOR.md) | Borrador de email para ROOMIX — **no hay integración**: es sólo un contacto comercial preparado |
+| [`docs/marketing/GOOGLE_BUSINESS_PROFILE.md`](docs/marketing/GOOGLE_BUSINESS_PROFILE.md) | Ficha de Google Business Profile |
+
+### Auditorías y Diagnósticos
+
 | Documento | Contenido |
 |---|---|
 | [`docs/audit/AUDITORIA_COMPLETA_2026-10-15.md`](docs/audit/AUDITORIA_COMPLETA_2026-10-15.md) | **Auditoría completa del proyecto** (score 79/100 con desglose por dimensión, hallazgos P1/P2/P3 y roadmap priorizado) |
-| [`docs/alquileres/MEJORAS_PROPUESTAS.md`](docs/alquileres/MEJORAS_PROPUESTAS.md) | **Módulo de Alquileres**: revisión técnica del 14/11/2026 + las 8 mejoras propuestas (A–H) y su estado de implementación. La referencia completa del módulo está en la [sección del README](#-administración-de-alquileres-módulo-alquileres) |
+| [`docs/audit/AUDITORIA_CONTENIDO_2026-11-11.md`](docs/audit/AUDITORIA_CONTENIDO_2026-11-11.md) | **Auditoría del módulo Contenido & Redes** (IG v2, Facebook v3, TikTok v4, bandeja de Consultas) |
 | [`docs/audit/AUDITORIA_YOUTUBE_50_MEJORAS_2026-10-30.md`](docs/audit/AUDITORIA_YOUTUBE_50_MEJORAS_2026-10-30.md) | **Auditoría de las 50 mejoras del módulo Contenido/YouTube** (Studio v2, comentarios, analítica, canal público, cola de publicación) |
-| [`docs/CIERRE_PROYECTO_2026-10.md`](docs/CIERRE_PROYECTO_2026-10.md) | **Cierre del proyecto para el dueño**: entregables, cómo usar cada módulo nuevo y pendientes que solo él puede resolver |
+| [`docs/audit/MAPA_MIGRACIONES.md`](docs/audit/MAPA_MIGRACIONES.md) | **Mapa de migraciones**: qué está en el repo y qué se creó por dashboard (gap de reproducibilidad) |
+| [`docs/auditoria/modulos-2026-11-24/`](docs/auditoria/modulos-2026-11-24/) | Auditorías por módulo (4 documentos) |
+| [`docs/auditoria/modulos-2026-11-26/`](docs/auditoria/modulos-2026-11-26/) | Auditorías por módulo (2 documentos) |
+| [`docs/auditoria/rela-sla-backfill-20261202.sql`](docs/auditoria/rela-sla-backfill-20261202.sql) | Backfill idempotente del SLA de primer contacto de RELA (ejecutado con OK del dueño) |
+| [`docs/leads-duplicados-2026-11-08.md`](docs/leads-duplicados-2026-11-08.md) | Análisis de duplicados de leads (48 de 124 en 38 grupos) |
+| [`docs/audit/`](docs/audit/) · [`docs/auditoria/`](docs/auditoria/) | Todas las auditorías históricas del sistema |
+
+### Operación y entregables
+
+| Documento | Contenido |
+|---|---|
+| [`docs/BACKUPS.md`](docs/BACKUPS.md) | Qué se respalda, dónde y cómo restaurar (snapshots de Alquileres, backup-snapshot diario, tablas `*_archive`) |
+| [`docs/alquileres/MEJORAS_PROPUESTAS.md`](docs/alquileres/MEJORAS_PROPUESTAS.md) | **Módulo de Alquileres**: revisión técnica del 14/11/2026 + las 8 mejoras propuestas (A–H) y su estado. La referencia completa está en la [sección del README](#-administración-de-alquileres-módulo-alquileres) |
+| [`docs/CIERRE_PROYECTO_2026-10.md`](docs/CIERRE_PROYECTO_2026-10.md) | **Cierre del proyecto para el dueño**: entregables, cómo usar cada módulo nuevo y pendientes que sólo él puede resolver |
 | [`docs/GUIA_ENCUESTA_VISITA.md`](docs/GUIA_ENCUESTA_VISITA.md) | Guía de uso de la Encuesta de Visita (HOJA DE VISITA) para el equipo |
-| [`docs/COTIZACION_PROYECTO_COMPLETA_2026-10.md`](docs/COTIZACION_PROYECTO_COMPLETA_2026-10.md) | Valorización completa módulo por módulo (octubre 2026) |
 | [`docs/AGENDA_CALENDARIO.md`](docs/AGENDA_CALENDARIO.md) · [`docs/AUDITORIA_PORTALES_APIS.md`](docs/AUDITORIA_PORTALES_APIS.md) · [`docs/AUDITORIA_USUARIOS_CONFIG.md`](docs/AUDITORIA_USUARIOS_CONFIG.md) | Guías y auditorías por módulo |
 | [`docs/GUIA_GOOGLE.md`](docs/GUIA_GOOGLE.md) · [`docs/COTIZACION_PLATAFORMA_BH.md`](docs/COTIZACION_PLATAFORMA_BH.md) | Google Business / cotización de plataforma |
+| [`docs/COTIZACION_PROYECTO_COMPLETA_2026-10.md`](docs/COTIZACION_PROYECTO_COMPLETA_2026-10.md) | Valoración completa módulo por módulo (octubre 2026) |
 | [`docs/CLOUDFLARE_SETUP.md`](docs/CLOUDFLARE_SETUP.md) | Configuración de Cloudflare Pages |
-| [`docs/integrations/`](docs/integrations/) | Integraciones: Zernio (chat) y RELA |
-| [`docs/audit/`](docs/audit/) | Auditorías históricas del sistema |
 | [`docs/referencias/`](docs/referencias/) | Material de referencia del dueño (especificaciones originales) |
+
+> Los backups con datos reales viven **fuera del repo** (`docs/backups/` está en `.gitignore`) por la
+> doctrina "nada se borra sin copia" y la Ley 25.326.
 
 ---
 
@@ -2239,6 +3009,7 @@ La suite E2E corre **en modo lectura** contra producción (RLS protege las escri
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-02 | — | **README: auditoría de cobertura + documentación completa de los módulos faltantes** (sólo documentación; **cero cambios de código y cero migraciones**). Se auditó el README línea por línea contra el repo y contra **producción** (SQL de sólo lectura vía MCP) y se encontraron **3 clases de problemas**: módulos enteros sin documentar, cifras desactualizadas y contradicciones internas. **Lo que se agregó**: (1) **sección "🧭 Estado del sistema (verificado)"** al inicio, con las cifras medidas contra producción el 02/12/2026 (**93 tablas** con RLS 100 %, **153 policies**, **146 funciones**, **34 crons**, **17 tablas realtime**, **70 edge functions** en el repo / **72** desplegadas, **204 migraciones**, **101 specs** + 5 unitarios + 15 harnesses, **1.159 tests** (1.156 passed + 3 skipped), **15 tabs** del panel) + el baseline del advisor (**anon-SECDEF 16**, `search_path_mutable` 0, `rls_enabled_no_policy` **21** con la lista exacta de las 21 tablas del club). (2) **Secciones nuevas**: "**🧹 Archivado, retención y Disk IO**" (`audit_log` **particionado** con PK `(id, created_at)`, las 4 tablas `*_archive`, la doctrina "nada se borra sin copia", la alarma `bh_check_io_budget` con sus umbrales, los límites de `.limit()` en KPIs), "**🔗 Integración RELA (ZonaProp - QuintoAndar)**" (estado real, preflight vs. "publicable", el bloqueo comercial del pack, las 5 tablas, las 4 edge functions y el **SLA de primer contacto** del 02/12), y la reescritura de "**Contenido & Redes**" (Instagram con UI, **Facebook v3**, **TikTok v4**, **Bandeja de Consultas** con `social_comments` + `social-webhook-meta` + `social-inbox.js`, tabla de las 10 funciones sociales con su `verify_jwt`). (3) **Reglas duras del 01/12/2026** en Encuesta/Visitas (toda visita **nace agendada**, la encuesta exige visita **`completada`**, RLS del handoff, las 10 encuestas archivadas) y el **modelo público "PIDE, no HACE"** de las tasaciones (`tasacion-submit` crea lead, **nunca** tasación). (4) **Catálogo exhaustivo de las 93 tablas** con el número real de policies por tabla, agrupadas por dominio (núcleo, CMS, redes, Zernio, supervisión, ML, RELA, La Voz, Alquileres, captación) + las 4 vistas reales en producción y las 7 declaradas pero no aplicadas. (5) **Cifras corregidas**: 114→**204** migraciones, 48/58/65→**70** edge functions, 63→**93** tablas, 32 specs→**100**, "65 tests"→**1.076**, 21→**34** crons (con la tabla completa por grupo), "14/15 módulos"→**15 tabs** (con `tab-alquileres` que faltaba), advisor 15/16→**16/21**. (6) **Contradicciones internas resueltas**: Zernio ("fuera de alcance" vs. "API key activa"), `supervision-api` (`verify_jwt` ON vs. OFF), Contenido (IG/FB/TikTok marcados como no implementados), el conteo de módulos y el de tests. (7) **Páginas QR** (`qr-propiedad.html`, `qr-tasacion.html`) agregadas a "Páginas y URLs", al árbol del proyecto y a la lista de scripts públicos; `cookie-banner.js`, `analytics.js`, `tracking.js`, `wa-handoff.js`, `tasacion-calc.js`, `disable-search-autocomplete.js` y `social-inbox.js` documentados; `qr-tasacion` y `qr-propiedad` con su UTMs de canal offline. (8) **Los 15 módulos del panel** con su tabla real (líneas exactas), el **orden de carga** de los 33 `<script>` de `admin.html` y la lista de los 9 scripts de tooling. (9) **Documentación complementaria** reorganizada en 3 bloques (guías de integración para el dueño · auditorías · operación) e indexadas las 12 guías que faltaban (IG/FB, TikTok, RELA ×3, ROOMIX, GSC, Google Business, BACKUPS, MAPA_MIGRACIONES, auditorías por módulo). (10) **Changelog** y **tabla de deudas** actualizados con lo que quedó abierto (pack de RELA, `contacto_telefono`, cuentas Meta/TikTok sin conectar, ROOMIX sin integración, las 4 tablas del repo no aplicadas, `audit_log_pre_part`). (11) **Nuevo guard**: `tests/readme-freshness.spec.js` (**10 checks estáticos**, sólo leen el repo) → falla si (a) las cifras del bloque de estado no coinciden con el repo (migraciones, edge functions, specs, tabs), (b) una Edge Function del repo no está documentada, (c) una tabla creada por migración no está documentada, (d) un script de `assets/js` no está documentado, (e) una página HTML del root no está en "Páginas y URLs", (f) un tab del panel no está documentado, (g) queda una cifra vieja flotando (fuera del Changelog, que es histórico), (h) un link interno del índice no resuelve, (i) el índice no lista todas las secciones y (j) el **`verify_jwt`** que declara la tabla de Edge Functions no coincide con `deploy.yml` → **las cifras no vuelven a envejecer**. (12) **Tabla de Edge Functions completa**: se reemplaza la tabla agrupada por **una fila por función (70)**, con su `verify_jwt` real (generada desde `deploy.yml`, la fuente de verdad) y su propósito — antes faltaban **16 funciones** en la tabla (`contact-submit`, `convert-image`, `exclusive-expiry-alert`, `ml-vis-sweep`, las 4 de OAuth social, `social-webhook-meta`, `social-comments`, `social-facebook`, `social-instagram`, `social-publish-youtube`, `social-tiktok`, `social-youtube-comments`, `social-youtube-studio`) y 6 tenían el flag ambiguo ("mixto"/"—"). (13) **Sección "Realtime" corregida**: el canal core `setupCoreRealtime` suscribe **14** tablas (no 16) y las 3 de Zernio van en su propio canal; se documentó el **hallazgo de que `social_comments` no está en la publicación `supabase_realtime`** → el canal `bh-social-inbox` no debería recibir eventos en vivo (queda anotado en la tabla de deudas para confirmar en el panel). (14) Índice con **37 entradas = 37 secciones H2** (verificado con un slug estilo `github-slugger`) y `supervision-api` corregido (`verify_jwt` OFF en producción, no ON). (15) **Sección RELA reescrita con la medición real del 02/12/2026** (contra producción): la publicación **SÍ funciona** → **29 avisos `PUBLISHED`/`ONLINE`** (19 `SIMPLE` / 9 `DESTACADO` / 1 `HOME`), 3 `PENDING`, 2 `UNPUBLISHED`, 13 `BLOCKED` (12 por propiedades vendidas + 1 por zona sin mapear); `rela_config` ya en **producción** con `contacto_telefono` **configurado** (el README decía `null`); el `ERR-0500` de HS-P0003 es el engaño documentado de "sin créditos"; DA-P0002 y HS-P0002 **no** son zombies que haya que borrar. **Sin cambios de código de la aplicación, sin migraciones, sin deploy.** |
 | 2026-11-29 | — | **Cierre de auditoría: bug del cron proactivo, mejoras de agente y triaje de performance**. **P0 corregido** — `crm-operacion-proactiva` (jobid 46) fallaba desde el 28/11 con `supervision_alerts_assigned_to_fkey`: `supervision_alerts.assigned_to` apunta a `auth.users.id` pero `crm_alertas_a_tareas()` escribía un `agents.id`; la conversión de alertas en tareas no producía ninguna tarea. Migración `20261129000004`: mapeo `agents.profile_id` con fallback al `super_admin`, join corregido en `crm_escalar_tareas_vencidas()`, misma firma/permisos. Verificado: dry-run 5/13, 13/13 agentes con `profile_id` válido, `BEGIN…ROLLBACK` con 11+13+13 escrituras temporales y 0 persistentes; corrida real del 29/11 14:30 UTC `succeeded`: 13 tareas `[alert:]`, 13 alertas en `assigned`, 0 en `open`, `cron_failed` resuelta y 11 escaladas abiertas (vs 5 del dry-run previo, mismo fix, sin regresión). **P2/P3/P6/P9** — vencimientos de contratos de alquiler a tareas del CRM (jobid 48, edge `alquileres-contract-reminder` con `verify_jwt:false`; 2 tareas reales para `5-2` y `3-0`, la segunda con `ownerMap` cerrado y snapshot/auditoría), dudas de alta en el CRM resueltas por el agente sin fusión automática, by-pass legado de encuestas y panel solo lectura de divergencias/tour/coordenadas/ML. Suite `TZ=UTC`: **1076 passed, 3 skipped, 0 failed**. **Sólo lectura** — 233 eventos ML `failed` del 14–16/11 son timeouts ya reconciliados (items `active`, cola sana: 14 pendientes); no se borró nada. **Aplicado con OK del dueño** — migración `20261129000005` + 7 guards: retención de `supervision_baselines` (266k filas / 101 MB) con copia previa, conservación de 5.386 baselines referenciadas por anomalías, cron jobid 49 y los 4 índices de FK del advisor (advisor `unindexed_foreign_keys` 0) |
 | 2026-11-26 | — | **CRM: tipo de cliente "Colega / Corredor" + filtro por tipo; La Voz: ícono con estado real y fecha de vencimiento** (3 pedidos del empleador en un día). **(1) Tipo de cliente `colega`**: los colegas/corredores nos ingresan un lead porque buscan una propiedad **para un cliente propio**; hasta ahora ese lead se mezclaba con compradores/inquilinos. Nuevo valor en `leads.tipo_cliente` (CHECK migrado de forma aditiva en `20261126000001_leads_tipo_cliente_colega.sql`, aplicada en producción: **0 filas tocadas**), opción en el alta (`admin.html` + Zod `LeadSchema`), en el panel lateral del CRM y en el chip de la lista (etiqueta "Colega / Corredor", color propio). **No deriva operación** (un colega puede buscar en venta o en alquiler) → la `operation_type` del lead **se conserva** en vez de pisarse con `null` (fix en el alta y en `collectSideForm`). Las sugerencias de propiedades no filtran por operación cuando el lead es `colega`. **(2) Filtro por tipo de cliente** en la barra de filtros del CRM (`#crmTipoClienteFilter`, `eq('tipo_cliente')`) — el export CSV respeta el mismo filtro. **(3) Ícono de La Voz con estado real**: la fila de Propiedades leía `lavoz_listings`? No: el ícono era **rojo fijo** (`#E4002B`) y el estado vive en otra tabla → nunca podía distinguir un aviso publicado. Ahora la fila lee `lavoz_listings` (si la tabla no se puede leer, la lista NO se rompe) y el ícono pinta **rojo = sin publicar, verde = ya publicado, ámbar = vence en ≤7 días, gris = vencido**; un aviso con link + fecha de publicación cuenta como publicado aunque un `prepare` viejo lo haya degradado a `ready` (misma regla que el server). Se refresca solo al confirmar/despublicar desde Portales (`window.adminApp.refreshLavozIcons`). **(4) Fecha real de vencimiento**: el modal "Marcar publicado" tenía sólo "Duración (10/30 días)" y el server calculaba `publicado + días`, así que cualquier diferencia con el portal dejaba al CRM mintiendo. Nuevo campo **"Vence el (fecha real en La Voz)"** (`input type=date`, prefilled con el vencimiento vigente o hoy + duración): se escribe la fecha que muestra el portal (*Finaliza dd/mm/aaaa*) y **manda** sobre la duración (si el campo está vacío, se usa la duración). El server valida (`validarVencimiento`: fecha futura, ≤400 días, 'YYYY-MM-DD' = fin de ese día). Tests: `tests/tipo-cliente-colega.spec.js` (7), `tests/lavoz-estado-visual.spec.js` (7, behavioral de la función de color), más guards nuevos en `tests/lavoz-module.spec.js`, `tests/lavoz-confirm.spec.js` y `tests/lead-cliente-operacion.spec.js` |
 | 2026-11-18 (3) | — | **Captación: el sitio deja de perder el tráfico y el contacto en WhatsApp** (Fases 1 y 2 de un frente nuevo, con auditoría de fondo previa). **Diagnóstico (lo importante: el dato de partida era FALSO)**: el README decía "landing 0/mes"; en realidad los 34 leads con `source='landing_page'` eran **35 filas importadas de GVAmax el 26/9 mal etiquetadas** — el lead real de la web es **1 en 12 semanas** (3/11/2026). Sin tráfico indexado (`site:bienenhaus.com.ar` → 0 resultados; la home no enlaza las fichas en HTML estático → 27 huérfanas para el crawler) y **sin medición** (GA4/Clarity sólo con consentimiento `'all'` → `bhTrack` era un no-op). Y lo peor: las 27 fichas tenían **1 link a `wa.me`, 0 teléfono y 0 formulario** → todo el contacto se perdía en el chat. **Fase 1 — estado de captación**: RPC `bh_captacion_status()` (ML/RELA/web: consultas reales, no "conectado"), RPC `bh_check_captacion_health()` (`SECURITY DEFINER`, `search_path=''`, sólo `service_role`, auto-resolve) + cron `bh-captacion-health-hourly` (`'20 * * * *'`) + panel en Portales. La alarma real `ml_sin_consultas` (severity high) se abrió el 18/11 y **se auto-resolvió el mismo día** (volvieron las consultas de ML: 17 leads en 30 días, último 18/11 10:21). **Fase 2 — medición first-party**: tabla `page_events` (RLS ON sin policies, sólo `service_role`; **sin** IP, user-agent, email ni teléfono), edge function pública `track-event` (whitelist de 17 eventos, rate limit 60/min, rechaza eventos inventados con 400), cliente `assets/js/tracking.js` (sin cookies, `session_id` UUID en `sessionStorage`, opt-out `bh_track_optout` + botón "No medirme" en el pie), RPC `bh_web_metrics(p_dias)` y panel "Métricas del sitio" (7/30 días). **Handoff de WhatsApp**: `assets/js/wa-handoff.js` — modal con **1 campo** (teléfono) + consentimiento → lead (`source='whatsapp'`, propiedad resuelta por código `DA-P0002`) → chat precargado; con **"Prefiero no dejar mis datos"** que sigue al chat sin registrar (**la conversión nunca se frena**); el chat se abre **antes** del POST (popup blocker). `contact-submit` acepta `kind:'whatsapp'` (no exige email, exige `consent:true`). **Re-etiquetado GVAmax** (autorizado): 35 leads `landing_page` → `gvamax` (33 activos + 2 en papelera); **nada se borró**; registro de reversión (sólo IDs, sin PII) en `docs/auditoria/leads-gvamax-relabel-20261118.json`. **Bugs propios detectados al verificar en producción** (los 3 van en migraciones nuevas — una migración aplicada NO se edita): el clamp de días de `bh_web_metrics` estaba al revés (`GREATEST(LEAST(x,1),90)` → siempre 90 días, `20261118000006`) y su `FROM` filtraba por `event='page_view'` → los contadores de WhatsApp y formularios daban **siempre 0** (`20261118000007`). **Aviso de privacidad** actualizado (sección 7 "Medición propia" + 7 bis del handoff). **Tests**: `tests/captacion-medicion.spec.js` (22), `tests/captacion-panel.spec.js` (10), `tests/wa-handoff.spec.js` (9 behavioral + estáticos) → suite completa **733 passed, 0 failed, 3 skipped**. **Pendiente del dueño**: activar el beacon de Cloudflare Web Analytics (la CSP ya lo permite) y revisar el panel de ML |
