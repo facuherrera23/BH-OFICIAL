@@ -102,6 +102,98 @@ test.describe('CRM — el panel del lead abre (guard de ReferenceError)', () => 
     expect(errores).toEqual([]);
   });
 
+  test('SEGUIMIENTO: tareas + actividad + visitas en el mismo feed y el filtro funciona', async ({ page }) => {
+    // 1/12 — pedido del empleador: "Historial" y "Tareas" ya NO son dos cajas
+    // separadas. Un solo listado "Seguimiento" con los tres tipos de ítem y
+    // filtro Todo / Tareas / Actividad. Este test corre el módulo REAL y
+    // verifica el comportamiento (no sólo que el string exista).
+    const errores = await boot(page);
+    // CSS real del panel: el filtro oculta por regla, no por JS.
+    await page.addStyleTag({ path: path.join(ROOT, 'assets', 'css', 'admin.css') });
+    await page.evaluate(() => {
+      window.BH_CRM.open('22222222-2222-2222-2222-222222222222');
+    });
+    await page.waitForFunction(() => {
+      const p = document.getElementById('crmSidePanel');
+      return !!p && p.innerHTML.indexOf('Lead Con Sugerencias') !== -1;
+    }, { timeout: 10000 });
+
+    await page.click('#crmSidePanel [data-crm-tab="tasks"]');
+    await page.waitForTimeout(200);
+
+    const inicial = await page.evaluate(() => {
+      const p = document.getElementById('crmSidePanel');
+      const feed = p.querySelector('#crmTab-tasks .crm-timeline--seguimiento');
+      const items = feed ? Array.from(feed.querySelectorAll('.crm-interaction')) : [];
+      return {
+        titulo: (p.querySelector('.crm-seg-title') || {}).textContent || '',
+        tab: (p.querySelector('[data-crm-tab="tasks"]') || {}).textContent || '',
+        items: items.length,
+        tareas: feed ? feed.querySelectorAll('.crm-tl-task').length : 0,
+        visitas: feed ? feed.querySelectorAll('.crm-tl-visit').length : 0,
+        // actividad = ítems que no son tarea ni visita
+        actividad: items.filter((el) => !el.classList.contains('crm-tl-task') && !el.classList.contains('crm-tl-visit')).length,
+        texto: feed ? feed.textContent : '',
+        chips: Array.from(p.querySelectorAll('.crm-seg-chip')).map((c) => c.textContent.trim()),
+        badges: Array.from(p.querySelectorAll('.crm-seg-badge')).map((c) => c.textContent.trim()),
+        tabBadge: (() => { const b = p.querySelector('#crmTabSegBadge'); return b ? { txt: b.textContent, visible: b.style.display !== 'none' } : null; })(),
+        // Una sola columna/box (sin las dos columnas de antes)
+        cols: p.querySelectorAll('#crmTab-tasks .crm-tasks-col').length
+      };
+    });
+
+    expect(inicial.titulo).toContain('Seguimiento');
+    expect(inicial.tab).toContain('Seguimiento');
+    expect(inicial.chips).toEqual(['Todo', 'Tareas', 'Actividad']);
+    expect(inicial.cols).toBe(1);
+    // Los tres tipos conviven en el mismo feed.
+    expect(inicial.tareas).toBe(1);
+    expect(inicial.visitas).toBe(1);
+    expect(inicial.actividad).toBe(2);
+    expect(inicial.items).toBe(4);
+    expect(inicial.texto).toContain('Llamar a seguir');
+    expect(inicial.texto).toContain('Visita: Completada');
+    expect(inicial.texto).toContain('Llamada realizada');
+    // Badges + contador de la pestaña (1 tarea abierta).
+    expect(inicial.badges[0]).toBe('1 tarea abierta');
+    expect(inicial.badges[1]).toBe('2 registros');
+    expect(inicial.tabBadge).toEqual({ txt: '1', visible: true });
+
+    // Filtro "Tareas": sólo tareas visibles.
+    await page.click('#crmSidePanel [data-seg-filter="tareas"]');
+    await page.waitForTimeout(120);
+    const enTareas = await page.evaluate(() => {
+      const feed = document.querySelector('#crmSidePanel .crm-timeline--seguimiento');
+      const visibles = Array.from(feed.querySelectorAll('.crm-interaction')).filter((el) => getComputedStyle(el).display !== 'none');
+      return { clase: feed.className, visibles: visibles.length, soloTareas: visibles.every((el) => el.classList.contains('crm-tl-task')) };
+    });
+    expect(enTareas.clase).toContain('f-tareas');
+    expect(enTareas.visibles).toBe(1);
+    expect(enTareas.soloTareas).toBe(true);
+
+    // Filtro "Actividad": sólo historial/visitas visibles.
+    await page.click('#crmSidePanel [data-seg-filter="actividad"]');
+    await page.waitForTimeout(120);
+    const enActividad = await page.evaluate(() => {
+      const feed = document.querySelector('#crmSidePanel .crm-timeline--seguimiento');
+      const visibles = Array.from(feed.querySelectorAll('.crm-interaction')).filter((el) => getComputedStyle(el).display !== 'none');
+      return { clase: feed.className, visibles: visibles.length, sinTareas: visibles.every((el) => !el.classList.contains('crm-tl-task')) };
+    });
+    expect(enActividad.clase).toContain('f-actividad');
+    expect(enActividad.visibles).toBe(3);
+    expect(enActividad.sinTareas).toBe(true);
+
+    // Volver a "Todo" restaura los 4.
+    await page.click('#crmSidePanel [data-seg-filter="todo"]');
+    await page.waitForTimeout(120);
+    const todos = await page.evaluate(() => {
+      const feed = document.querySelector('#crmSidePanel .crm-timeline--seguimiento');
+      return Array.from(feed.querySelectorAll('.crm-interaction')).filter((el) => getComputedStyle(el).display !== 'none').length;
+    });
+    expect(todos).toBe(4);
+    expect(errores).toEqual([]);
+  });
+
   test('guard estático: todo identificador asignado está declarado en su scope', async () => {
     // Análisis real de scopes con acorn (el parser de V8, incluido en Node).
     // Detecta la clase de bug del 2026-11-27 en TODOS los assets/js, no sólo
@@ -201,6 +293,28 @@ test.describe('CRM — la encuesta requiere visita completada', () => {
     expect(fn).toContain('visitaCompletada(lead.id, propId)');
     expect(fn).toContain('data-survey-sin-visita');
     expect(fn).toContain('cerrá la segunda visita');
+  });
+
+  test('SEGUIMIENTO: historial + tareas unificados en un solo feed (1/12)', () => {
+    // Pedido del empleador: no más dos cajas separadas. Un solo feed a ancho
+    // completo llamado "Seguimiento", con el nombre visible (icono + badge de
+    // tareas abiertas en la pestaña) y filtro Todo / Tareas / Actividad.
+    expect(crmSrc).toContain('<i class="fas fa-stream"></i> Seguimiento');
+    expect(crmSrc).toContain('id="crmTabSegBadge"');
+    // Ya no existen las dos columnas con títulos separados.
+    expect(crmSrc).not.toContain('crm-timeline--historial');
+    expect(crmSrc).not.toContain("crm-timeline--cards");
+    // Un solo feed que une TODO (actividades + visitas + tareas).
+    expect(crmSrc).toContain('var segHtml = buildUnifiedTimeline(activities, visits, tasks, lead.id)');
+    expect(crmSrc).toContain('crm-timeline--seguimiento');
+    // Filtro por clase del contenedor (sobrevive a los re-renders).
+    expect(crmSrc).toContain('data-seg-filter="todo"');
+    expect(crmSrc).toContain('function aplicarSegFiltro');
+    expect(crmSrc).toContain('function bindSegFiltros');
+    // Los dos refrescos de antes reconstruyen el MISMO feed.
+    expect(crmSrc).toContain('async function refreshSeguimiento(leadId, panel)');
+    expect(crmSrc).toContain('async function refreshTasksInPanel(leadId, panel) { return refreshSeguimiento(leadId, panel); }');
+    expect(crmSrc).toContain('async function refreshTimelineInPanel(leadId, panel) { return refreshSeguimiento(leadId, panel); }');
   });
 
   test('el botón "Encuesta" por propiedad sólo se muestra con visita completada (o encuesta activa)', () => {

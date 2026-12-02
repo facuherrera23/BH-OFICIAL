@@ -105,7 +105,31 @@
         is_published: true, deleted_at: null, image_urls: []
       }
     ],
-    lead_activities: [], lead_properties: [], visits: [],
+    /* 1/12 — SEGUIMIENTO: el feed unificado se prueba con actividad + una
+       visita además de la tarea, para verificar que los tres tipos conviven
+       en el mismo listado y que el filtro Todo/Tareas/Actividad funciona. */
+    lead_activities: [
+      {
+        id: 'act-1', lead_id: '22222222-2222-2222-2222-222222222222',
+        activity_type: 'note', title: 'Llamada realizada',
+        description: 'Prefiere visitar el sábado.', created_by: 'agente-1',
+        created_at: '2026-11-25T12:00:00Z'
+      },
+      {
+        id: 'act-2', lead_id: '22222222-2222-2222-2222-222222222222',
+        activity_type: 'status_change', title: 'Etapa: calificado',
+        description: null, created_by: 'agente-1',
+        created_at: '2026-11-24T12:00:00Z'
+      }
+    ],
+    lead_properties: [], visits: [
+      {
+        id: 'visit-1', lead_id: '22222222-2222-2222-2222-222222222222',
+        property_id: 'prop-1', visit_date: '2026-11-26T15:00:00Z',
+        status: 'completada', notes: 'Vio la casa con la familia.',
+        agent_id: 'agente-1', created_by: 'agente-1'
+      }
+    ],
     lead_tasks: [
       { id: 'tarea-1', lead_id: '22222222-2222-2222-2222-222222222222', title: 'Llamar a seguir', status: 'pendiente', due_at: '2026-11-27T12:00:00Z' }
     ],

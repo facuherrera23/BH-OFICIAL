@@ -2761,6 +2761,10 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
   var suggestHtml = '';
   var siguientesAcciones = siguientesAccionesDe(lead, props, visits, tasks);
   var accionesHtml = siguientesAccionesHtml(siguientesAcciones, lead);
+  /* 1/12 — el badge de la pestaña "Seguimiento" cuenta tareas abiertas.
+     Se computa acá (renderSide) porque el botón de la pestaña se arma en
+     este scope, ANTES de delegar el cuerpo a sideBodyHtml(). */
+  var tareasAbiertas = (tasks || []).filter(function (t) { return t.status === 'pendiente' || t.status === 'en_progreso'; }).length;
   if (propMatches && propMatches.length) {
     suggestHtml = '<div class="crm-side-section"><h4 class="crm-side-section-title crm-suggest-title"><i class="fas fa-wand-magic-sparkles" style="color:#8b5cf6; margin-right:4px;"></i> Propiedades Sugeridas</h4>' +
       '<div id="crmSuggestWrap">' + renderPropSuggestions(propMatches) + '</div></div>';
@@ -2825,16 +2829,20 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
       contactSectionHtml(lead, (props && props[0]) || null, props) +
       '<div class="crm-modal-tabs">' +
         '<button type="button" class="crm-tab-btn is-active" data-crm-tab="data">Datos Principales</button>' +
-        '<button type="button" class="crm-tab-btn" data-crm-tab="tasks">Tareas</button>' +
+        /* 1/12 (pedido del empleador): "Tareas" + "Historial" se unifican en
+           un solo feed "Seguimiento". El nombre va más visible (icono +
+           badge de tareas abiertas) porque es la pestaña del día a día. */
+        '<button type="button" class="crm-tab-btn crm-tab-btn--seg" data-crm-tab="tasks"><i class="fas fa-stream"></i> Seguimiento<span class="crm-tab-badge" id="crmTabSegBadge"' + (tareasAbiertas > 0 ? '' : ' style="display:none;"') + '>' + tareasAbiertas + '</span></button>' +
         '<button type="button" class="crm-tab-btn" data-crm-tab="props">Propiedades</button>' +
       '</div>' +
-      sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, buildUnifiedTimeline(activities, visits, []), tasks, props, suggestHtml, offerHtml, (activities || []).length) +
+      sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits, tasks, props, suggestHtml, offerHtml, (activities || []).length) +
       '<div class="crm-side-save"><button class="btn-luxury-action" id="crmSideSaveBtn" style="width:100%;">Guardar cambios</button></div>' +
     '</div>' +
     '</div>';
   panel.dataset.leadId = lead.id;
   panel.querySelector('.crm-side-close').addEventListener('click', closeDetailPanel);
   bindSideTabs(panel);
+  bindSegFiltros(panel);
   panel.querySelectorAll('[data-action="removeProp"]').forEach(function (b) {
     b.addEventListener('click', function () { unlinkProperty(lead.id, this.dataset.propId, panel); });
   });
@@ -2873,7 +2881,7 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
   });
   bindOfferActions(panel, lead, offers);
   if (activities.length === TIMELINE_PAGE) {
-    var tl = panel.querySelector('#crmTab-tasks .crm-timeline--historial');
+    var tl = panel.querySelector('#crmTab-tasks .crm-timeline--seguimiento');
     if (tl) {
       var moreBtn = document.createElement('button');
       moreBtn.type = 'button';
@@ -2885,8 +2893,13 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
         var extra = await getLeadActivities(lead.id, activities.length);
         if (extra.length) {
           activities = activities.concat(extra);
-          tl.innerHTML = buildUnifiedTimeline(activities, visits, []);
+          /* 1/12: feed UNIFICADO — al cargar más historial se reconstruye
+             con las tareas también (si no, desaparecían del feed). */
+          tl.innerHTML = buildUnifiedTimeline(activities, visits, tasks, lead.id);
+          aplicarSegFiltro(panel);
+          updateSegBadges(panel, tasks, activities);
           bindTlTaskActions(panel, lead.id);
+          bindAgendaActions(panel, lead.id);
         }
         if (extra.length < TIMELINE_PAGE) moreBtn.remove();
         else { moreBtn.disabled = false; tl.appendChild(moreBtn); }
@@ -2894,14 +2907,19 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
       tl.appendChild(moreBtn);
     }
   }
-  /* Ajustar la altura de las dos columnas (tareas + historial) */
+  /* Ajustar la altura del feed de seguimiento */
   setTimeout(function () { adjustTasksGridLayout(panel); }, 60);
 }
 
-function sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, timelineHtml, tasks, props, suggestHtml, offerHtml, histCount) {
+function sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits, tasks, props, suggestHtml, offerHtml, histCount) {
   var propOpts = (props || []).map(function (p) {
     return '<option value="' + p.property_id + '">' + esc(p.property_title || 'Propiedad') + '</option>';
   }).join('');
+  /* 1/12 — SEGUIMIENTO: historial + tareas unificados en un solo feed
+     cronológico (más reciente primero). Las visitas ya formaban parte del
+     historial; ahora las tareas se intercalan en la misma línea. */
+  var segHtml = buildUnifiedTimeline(activities, visits, tasks, lead.id);
+  var tareasAbiertas = (tasks || []).filter(function (t) { return t.status === 'pendiente' || t.status === 'en_progreso'; }).length;
   return '' +
     '<div class="crm-tab-content" id="crmTab-data">' +
       '<div class="crm-side-section">' +
@@ -2984,12 +3002,20 @@ function sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, timelineHtml, tasks
       '</div>' +
       '<div class="crm-tasks-grid">' +
         '<div class="crm-tasks-col">' +
-          '<h4 class="crm-side-section-title crm-tasks-col-title">Tareas' + (tasks.length > 3 ? ' <span class="crm-tasks-col-count">' + tasks.length + '</span>' : '') + '</h4>' +
-          '<div class="crm-timeline crm-timeline--cards">' + (tasks.length ? buildUnifiedTimeline([], [], tasks, lead.id) : '<div class="crm-tasks-empty"><i class="fas fa-list-check"></i><span>Sin tareas.</span></div>') + '</div>' +
-        '</div>' +
-        '<div class="crm-tasks-col">' +
-          '<h4 class="crm-side-section-title crm-tasks-col-title">Historial' + (histCount ? ' <span class="crm-tasks-col-count">' + histCount + '</span>' : '') + '</h4>' +
-          '<div class="crm-timeline crm-timeline--historial">' + (timelineHtml || buildTimelineHTML([])) + '</div>' +
+          '<div class="crm-seg-head">' +
+            '<h4 class="crm-side-section-title crm-seg-title"><i class="fas fa-stream"></i> Seguimiento' +
+              '<span class="crm-seg-badges">' +
+                '<span class="crm-seg-badge" id="crmSegTareasBadge">' + tareasAbiertas + (tareasAbiertas === 1 ? ' tarea abierta' : ' tareas abiertas') + '</span>' +
+                '<span class="crm-seg-badge crm-seg-badge--soft" id="crmSegHistBadge">' + histCount + (histCount === 1 ? ' registro' : ' registros') + '</span>' +
+              '</span>' +
+            '</h4>' +
+            '<div class="crm-seg-filtros" role="group" aria-label="Filtrar seguimiento">' +
+              '<button type="button" class="crm-seg-chip is-active" data-seg-filter="todo">Todo</button>' +
+              '<button type="button" class="crm-seg-chip" data-seg-filter="tareas">Tareas</button>' +
+              '<button type="button" class="crm-seg-chip" data-seg-filter="actividad">Actividad</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="crm-timeline crm-timeline--seguimiento">' + segHtml + '</div>' +
         '</div>' +
       '</div>' +
     '</div>' +
@@ -6224,9 +6250,8 @@ function bindLeadTaskForm(panel, lead) {
         if (ins.error) throw new Error(ins.error.message);
         await syncLeadFollowup(leadId);
         toast('Tarea creada.', 'success');
-        // Refrescar solo la lista de tareas y el historial en el panel actual
-        await refreshTasksInPanel(leadId, panel);
-        refreshTimelineInPanel(leadId, panel);
+        // 1/12: un solo refresco del feed unificado (tareas + actividad + visitas)
+        await refreshSeguimiento(leadId, panel);
       } else if (action === 'visit') {
         if (!due) { toast('Seleccioná fecha y hora.', 'error'); return; }
         var propSel = panel.querySelector('#leadTaskProp');
@@ -6345,52 +6370,73 @@ function bindTlTaskActions(panel, leadId) {
     b.addEventListener('click', function (e) {
       e.stopPropagation();
       doPosponer(b, async function () {
-        await refreshTasksInPanel(leadId, panel);
-        await refreshTimelineInPanel(leadId, panel);
+        await refreshSeguimiento(leadId, panel);
       });
     });
   });
 }
 
-/* Refresca el HISTORIAL (timeline) dentro del panel sin cerrarlo.
-   Se llama después de guardar una nota, tarea o cualquier actividad. */
-async function refreshTimelineInPanel(leadId, panel) {
-  try {
-    var acts = await getLeadActivities(leadId);
-    var visits = await getLeadVisits(leadId);
-    var tl = panel.querySelector('.crm-timeline--historial');
-    if (!tl) return;
-    tl.innerHTML = buildUnifiedTimeline(acts, visits, []);
-    /* Actualizar el contador del historial */
-    var histCol = tl.closest('.crm-tasks-col');
-    if (histCol) {
-      var countEl = histCol.querySelector('.crm-tasks-col-count');
-      if (countEl) countEl.textContent = (acts || []).length;
-    }
-  } catch (e) {
-    console.warn('[crm] refreshTimelineInPanel:', e.message);
-  }
-}
-
-/* Refresca SOLO la lista de tareas dentro del panel actual (sin cerrar/abrir
-   el panel ni cambiar de pestaña). Re-fetch de lead_tasks → re-render del
-   contenedor .crm-timeline--cards → re-bind de acciones. */
-async function refreshTasksInPanel(leadId, panel) {
-  var cardsWrap = panel.querySelector('.crm-timeline--cards');
-  if (!cardsWrap) return;
+/* 1/12 — SEGUIMIENTO: reconstruye el feed unificado (tareas + actividad +
+   visitas) dentro del panel, sin cerrarlo. Reemplaza a los dos refrescos
+   de antes (tareas / historial por separado): un solo render consistente,
+   con badges y filtro reaplicados y acciones re-bindeadeadas. */
+async function refreshSeguimiento(leadId, panel) {
+  var feed = panel.querySelector('.crm-timeline--seguimiento');
+  if (!feed) return;
   try {
     var r = await db().from('lead_tasks').select('id, lead_id, title, description, priority, status, due_at, completed_at, type, contact_type, assigned_to, completed_note').eq('lead_id', leadId)
       .order('completed_at', { ascending: false, nullsLast: true })
       .order('due_at', { ascending: true });
     if (r.error) throw new Error(r.error.message);
     var tasks = r.data || [];
-    cardsWrap.innerHTML = tasks.length
-      ? buildUnifiedTimeline([], [], tasks, leadId)
-      : '<div class="crm-tasks-empty"><i class="fas fa-list-check"></i><span>Sin tareas. Creá una con el campo de arriba.</span></div>';
+    var acts = await getLeadActivities(leadId);
+    var visits = await getLeadVisits(leadId);
+    feed.innerHTML = buildUnifiedTimeline(acts, visits, tasks, leadId);
+    updateSegBadges(panel, tasks, acts);
+    aplicarSegFiltro(panel);
     bindTlTaskActions(panel, leadId);
+    bindAgendaActions(panel, leadId);
   } catch (e) {
-    console.warn('[crm] refreshTasksInPanel:', e.message);
+    console.warn('[crm] refreshSeguimiento:', e.message);
   }
+}
+/* Alias para los llamadores existentes (tareas y timeline). */
+async function refreshTasksInPanel(leadId, panel) { return refreshSeguimiento(leadId, panel); }
+async function refreshTimelineInPanel(leadId, panel) { return refreshSeguimiento(leadId, panel); }
+
+/* Badges del feed: tareas abiertas, registros y el contador en la pestaña. */
+function updateSegBadges(panel, tasks, acts) {
+  var abiertas = (tasks || []).filter(function (t) { return t.status === 'pendiente' || t.status === 'en_progreso'; }).length;
+  var tb = panel.querySelector('#crmSegTareasBadge');
+  if (tb) tb.textContent = abiertas + (abiertas === 1 ? ' tarea abierta' : ' tareas abiertas');
+  var hb = panel.querySelector('#crmSegHistBadge');
+  if (hb) hb.textContent = (acts || []).length + ((acts || []).length === 1 ? ' registro' : ' registros');
+  var tab = panel.querySelector('#crmTabSegBadge');
+  if (tab) {
+    tab.textContent = String(abiertas);
+    tab.style.display = abiertas > 0 ? '' : 'none';
+  }
+}
+
+/* Filtro del feed (Todo / Tareas / Actividad) por clase del contenedor:
+   sobrevive a los re-renders porque se reaplica en refreshSeguimiento. */
+function aplicarSegFiltro(panel) {
+  var feed = panel.querySelector('.crm-timeline--seguimiento');
+  if (!feed) return;
+  var activo = panel.querySelector('.crm-seg-chip.is-active');
+  var f = activo ? activo.dataset.segFilter : 'todo';
+  feed.classList.remove('f-tareas', 'f-actividad');
+  if (f === 'tareas') feed.classList.add('f-tareas');
+  if (f === 'actividad') feed.classList.add('f-actividad');
+}
+function bindSegFiltros(panel) {
+  panel.querySelectorAll('.crm-seg-chip').forEach(function (b) {
+    b.addEventListener('click', function () {
+      panel.querySelectorAll('.crm-seg-chip').forEach(function (x) { x.classList.remove('is-active'); });
+      this.classList.add('is-active');
+      aplicarSegFiltro(panel);
+    });
+  });
 }
 
 /* Editar una tarea desde el timeline: abre el modal de edición de CrmTasks,
