@@ -81,6 +81,32 @@ test.describe('RELA — captación de contactos por polling', () => {
     expect(SHARED).toContain('("cerrado_ganado","cerrado_perdido")');
   });
 
+  test('SLA: TODO lead RELA nace con tarea "Primer contacto" y reloj (auditoría 2026-12-02)', () => {
+    // El punto único es ingestRelaContact (callbacks + cron + botón pasan por
+    // acá): debe llamar al helper compartido en los DOS caminos — lead nuevo y
+    // consolidado — con el mismo canal que muestran los demás orígenes.
+    expect(SHARED).toContain("import { ensureFirstContactTask } from './firstContact.ts';");
+    const llamadas = SHARED.match(/await ensureFirstContactTask\(/g) || [];
+    expect(llamadas.length).toBe(2);
+    expect(SHARED).toContain("channelLabel: 'ZonaProp'");
+    // Lead nuevo: la llamada va DESPUÉS del insert y ANTES del return.
+    const iInsert = SHARED.indexOf(".from('leads')");
+    const iAlta = SHARED.indexOf('ensureFirstContactTask(supabase, String(lead.id)');
+    const iReturn = SHARED.indexOf("return { lead_id: String(lead.id), created: true, consolidated: false };");
+    expect(iAlta).toBeGreaterThan(iInsert);
+    expect(iAlta).toBeLessThan(iReturn);
+    // Consolidado: la llamada va tras el merge (reinicio del reloj si nunca
+    // hubo contacto — mismo criterio que contact-submit para dups).
+    const iMerge = SHARED.indexOf('mergeRelaEventIntoLead(supabase, String(existing.id)');
+    const iDup = SHARED.indexOf('ensureFirstContactTask(supabase, String(existing.id)');
+    expect(iDup).toBeGreaterThan(iMerge);
+    // El helper compartido existe y es best-effort (no lanza): si la tarea
+    // falla, el lead igual entra al CRM.
+    const fc = read('supabase', 'functions', '_shared', 'firstContact.ts');
+    expect(fc).toContain('export async function ensureFirstContactTask(');
+    expect(fc).toContain('export const FIRST_CONTACT_TASK_TITLE =');
+  });
+
   test('rela-contacts exige JWT y rol, y audita preview e importación', () => {
     expect(CONTACTS).toContain("WRITE_ROLES = ['super_admin', 'broker']");
     expect(CONTACTS).toContain("auth.startsWith('Bearer ')");

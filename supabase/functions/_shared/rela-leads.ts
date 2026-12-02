@@ -24,6 +24,7 @@
    ============================================================ */
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { ensureFirstContactTask } from './firstContact.ts';
 
 type Db = SupabaseClient;
 
@@ -179,7 +180,15 @@ async function mergeRelaEventIntoLead(
 }
 
 /* Punto único de entrada: crea o consolida el lead a partir de un contacto.
-   Equivalente al handleContact del callback, pero reutilizable por el poll. */
+   Equivalente al handleContact del callback, pero reutilizable por el poll.
+
+   SLA de primer contacto (auditoría 2026-12-02): este es el ÚNICO punto de
+   ingesta de RELA (callbacks, poll del cron y botón del panel pasan por acá).
+   Todo lead creado o re-contactado arranca el reloj igual que ML/web/redes:
+   lead_task "Primer contacto" (120 min) + next_followup_at. Antes los leads
+   RELA nacían sin plazo y el motor de alertas los ignoraba por diseño
+   (mismo patrón que se corrigió para ML el 2026-11-02). Best-effort: si falla,
+   el lead igual entra (ensureFirstContactTask no lanza). */
 export async function ingestRelaContact(
   supabase: Db,
   opts: {
@@ -211,6 +220,14 @@ export async function ingestRelaContact(
         noteText: mensaje || 'Interesado vía contacto de Zonaprop',
         propertyContext: propContext,
       });
+      /* Re-contacto: si el lead nunca fue contactado, esta consulta reinicia
+         el reloj del SLA (mismo criterio que contact-submit/ml-webhook).
+         assigned_to NO se pasa: el helper lo relee del lead real (el reparto
+         puede haberlo cambiado respecto del agente de la propiedad). */
+      await ensureFirstContactTask(supabase, String(existing.id), {
+        phone,
+        channelLabel: 'ZonaProp',
+      });
       return { lead_id: String(existing.id), created: false, consolidated: ok };
     }
   }
@@ -231,6 +248,12 @@ export async function ingestRelaContact(
     .select('id')
     .single();
   if (error) throw error;
+  /* SLA: el lead RELA nace con tarea "Primer contacto" (120 min) y
+     next_followup_at. Igual que ML/web/redes. Best-effort (no lanza). */
+  await ensureFirstContactTask(supabase, String(lead.id), {
+    phone,
+    channelLabel: 'ZonaProp',
+  });
   return { lead_id: String(lead.id), created: true, consolidated: false };
 }
 
