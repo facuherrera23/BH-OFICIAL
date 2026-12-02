@@ -269,6 +269,14 @@ Cada HTML tiene su meta CSP propia. Al agregar cualquier recurso externo (API, t
 - **⚠️ NUNCA anidar backticks dentro de `${}`** en un template literal de `admin-portales.js`: rompe el parseo (`SyntaxError: Missing } in template expression`) y `node --check` lo detecta. Para HTML con listas, armar los textos **fuera** del template y concatenar.
 - **Guard de drift**: la regla "publicable" está duplicada a propósito (`_shared/rela.mapper.ts` = canónico testeado; copia inline en `rela-proxy` porque el deploy no empaqueta `_shared`). `tests/rela-preflight.spec.js` falla si las dos copias se divergen.
 
+## RELA — SLA de primer contacto (2026-12-02, auditoría)
+
+- **Hallazgo P1**: los leads RELA nacían SIN tarea ni `next_followup_at` (11 de 12 en `nuevo` sin tarea, 12/12 sin plazo) — el motor de alertas los ignoraba por diseño. `ensureFirstContactTask` estaba cableado en web/ML/redes/tasación pero NO en RELA.
+- **Fix**: `ingestRelaContact` en `_shared/rela-leads.ts` es el ÚNICO punto de ingesta (callbacks + cron `rela-sync` + botón `rela-contacts` pasan por ahí) → ahora llama a `ensureFirstContactTask` en AMBOS caminos (lead nuevo y consolidado) con `channelLabel: 'ZonaProp'`. NO pasar `assignedTo`: el helper relee el `assigned_to` real del lead (el reparto puede haberlo cambiado). Commit `e98c20b`.
+- **Backfill de los existentes**: `docs/auditoria/rela-sla-backfill-20261202.sql` (idempotente, ejecutado con OK del dueño: 6 tareas + 2 `next_followup_at`, traza `rela_sla_backfill` en audit_log). Semántica idéntica al helper: no terminales, `last_contacted_at IS NULL`, con teléfono o email, dedup por tarea "Primer contacto%" viva.
+- **Chip "Sin primer contacto"** (commit `419faa0`): filtro en el CRM (`crmNoContactWrap` en admin.html + `_noContactFilter` en admin-crm.js) — leads abiertos con `last_contacted_at IS NULL`, cualquier origen, con conteo GLOBAL en el chip (head count, no hereda los otros filtros; en 0 se oculta salvo que esté activo). El badge de Bandeja ya contaba los `nuevo` sin contacto (4º componente de `mi_bandeja`); el chip es la forma de LISTARLOS.
+- **Guard**: `tests/rela-contacts-poll.spec.js` (SLA en ingestRelaContact) + `tests/crm-no-contact.spec.js` (estáticos + harness `tests/helpers/crm-no-contact-harness.html`). OJO: `tests/tipo-cliente-colega.spec.js` evalúa `applyBaseFilters` en sandbox → si se agrega una flag nueva de filtro hay que declararla en su sandbox (falló con `_noContactFilter is not defined`).
+
 ## Orígenes de lead — lista canónica (2026-11-06)
 
 - `leads.source` es **TEXT libre** (sin enum ni CHECK) → agregar un origen NO requiere migración ni tocar RLS.
