@@ -92,6 +92,12 @@ var _hasFollowupFilter = false;
    El filtro aplica el origen 'ml' él mismo (por eso el select de origen se
    ignora mientras el chip está activo). */
 var _mlUntouchedFilter = false;
+/* Chip "Sin primer contacto" (auditoría 2026-12-02, Ola 1): leads ABIERTOS que
+   nunca fueron contactados (last_contacted_at NULL), de CUALQUIER origen. Es
+   la bandeja de trabajo del SLA: el lead tiene tarea "Primer contacto" pero la
+   conversación todavía no arrancó. A diferencia del chip ML, no fuerza origen:
+   el filtro muestra el panfleto completo de la inmobiliaria. */
+var _noContactFilter = false;
 /* P1-7 (2026-11-27): selección de leads para las acciones en lote.
    Es un Set de ids (no un array) para no duplicar y para quitar en O(1). */
 var _batchSel = new Set();
@@ -295,6 +301,13 @@ function applyBaseFilters(q) {
     var mlCut = new Date(Date.now() - 2 * 86400000).toISOString();
     q = q.eq('source', 'ml')
          .or('last_contacted_at.is.null,last_contacted_at.lt.' + mlCut)
+         .not('stage', 'in', '("cerrado_ganado","cerrado_perdido")');
+  }
+  if (_noContactFilter) {
+    /* Bandeja "Sin primer contacto" (auditoría 2026-12-02): leads abiertos
+       que NUNCA fueron contactados, cualquier origen. El sort default 'prox'
+       ya ordena NULLS FIRST → los sin próxima tarea quedan arriba. */
+    q = q.is('last_contacted_at', null)
          .not('stage', 'in', '("cerrado_ganado","cerrado_perdido")');
   }
   if (_showTrash) return q.not('deleted_at', 'is', null);
@@ -884,6 +897,7 @@ async function loadLeads() {
     renderLeadList(c);
     updateKpis();
     pintarBadgeBandeja(); /* contador del botón con el cache del sidebar RPC */
+    refreshNoContactCount(); /* contador del chip "Sin primer contacto" */
     actualizarDupHint();  /* Capa B: aviso inline de duplicados en la búsqueda (best-effort) */
     var sub = $id('crmSubtitle');
     if (sub) sub.textContent = _showTrash ? _totalRows + ' eliminados' : _totalRows + ' prospectos';
@@ -3513,6 +3527,23 @@ if (search) search.addEventListener('input', function () {
       loadLeads();
     });
   }
+  /* Chip "Sin primer contacto" (auditoría 2026-12-02): leads abiertos que
+     nunca fueron contactados, con conteo global en el propio chip. Mismo
+     patrón que el chip ML (reusa .crm-followup-chip, sin tocar admin.css). */
+  if (!$id('crmNoContactFilter') && $id('crmNoContactWrap')) {
+    $id('crmNoContactWrap').innerHTML = '<label class="crm-followup-chip">' +
+      '<input type="checkbox" id="crmNoContactFilter">' +
+      '<span>Sin primer contacto<span id="crmNoContactCount"></span></span></label>';
+  }
+  var noContact = $id('crmNoContactFilter');
+  if (noContact && !noContact.dataset.bound) {
+    noContact.dataset.bound = '1';
+    noContact.addEventListener('change', function () {
+      _noContactFilter = !!this.checked;
+      _page = 1;
+      loadLeads();
+    });
+  }
   var oaSel = $id('crmOwnerAgentFilter');
   if (oaSel && !oaSel.dataset.bound) {
     oaSel.dataset.bound = '1';
@@ -3664,7 +3695,7 @@ function _syncHeader() {
   var newOwnerCrm = $id('btnNewOwnerCrm');
   var titleEl = $id('crmTitle');
   var searchEl = $id('crmSearch');
-  var leadOnly = ['crmStatusFilter', 'crmOriginFilter', 'crmTipoOperacionFilter', 'crmTipoClienteFilter', 'crmAgentFilter', 'crmFollowupWrap', 'crmMlUntouchedWrap'];
+  var leadOnly = ['crmStatusFilter', 'crmOriginFilter', 'crmTipoOperacionFilter', 'crmTipoClienteFilter', 'crmAgentFilter', 'crmFollowupWrap', 'crmMlUntouchedWrap', 'crmNoContactWrap'];
   var ownerOnly = ['crmOwnerAgentFilter', 'crmOwnerExclFilter', 'crmOwnerTaskFilter', 'crmOwnerStatusFilter'];
   if (btn) {
     /* Pedido del empleador: el botón del modo contrario avisa tareas vencidas
@@ -5093,6 +5124,28 @@ async function miDiaReactivar(btn, body, sub, soloPropio, render) {
 
 /* Contador del botón: lee el cache del sidebar RPC (get_sidebar_badge_counts
    v4 devuelve 'mi_bandeja' con el MISMO alcance que la bandeja). Sin llamada extra. */
+/* Contador del chip "Sin primer contacto" (head count, barato): número GLOBAL
+   de leads abiertos nunca contactados — no hereda los demás filtros (es la
+   tarea pendiente de la inmobiliaria, mismo criterio que los badges del
+   sidebar). Se oculta en 0, salvo que el filtro esté activo (si no, el
+   usuario no podría desactivarlo). Best-effort: si falla, el chip queda sin
+   número y sigue funcionando como filtro. */
+function refreshNoContactCount() {
+  var wrap = $id('crmNoContactWrap');
+  if (!wrap) return;
+  db().from('leads').select('id', { count: 'exact', head: true })
+    .is('last_contacted_at', null)
+    .is('deleted_at', null)
+    .not('stage', 'in', '("cerrado_ganado","cerrado_perdido")')
+    .then(function (res) {
+      var n = (res && res.count) || 0;
+      var cnt = $id('crmNoContactCount');
+      if (cnt) cnt.textContent = n ? ' (' + n + ')' : '';
+      wrap.style.display = (n || _noContactFilter) ? '' : 'none';
+    })
+    .catch(function (_e) { /* silencioso: el chip no es crítico */ });
+}
+
 function pintarBadgeBandeja() {
   var btn = $id('crmBandejaBtn');
   if (!btn) return;

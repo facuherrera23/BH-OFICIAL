@@ -187,6 +187,7 @@ test.describe('Tipo de cliente — Colega / Corredor', () => {
       console,
       $id: (id) => selects[id] || null,
       _mlUntouchedFilter: false,
+      _noContactFilter: false,
       _hasFollowupFilter: false,
       _kpiFilter: null,
       _kpiTaskIds: null,
