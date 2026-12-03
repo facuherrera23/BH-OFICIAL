@@ -4141,6 +4141,14 @@ on(chip, 'click', () => {
         });
       }
 
+      /* Orden por actividad reciente también al re-renderizar (enviar un
+         mensaje o un update realtime debe subir la conversación arriba). */
+      conversations = conversations.slice().sort((a, b) => {
+        const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
+        const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
+        return tb - ta;
+      });
+
       if (!conversations.length) {
         listEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:40px 20px; color:var(--text-dim);">' + ((_chatSearchTerm || _chatPlatformFilter !== 'all') ? 'Sin resultados para el filtro activo' : 'No hay conversaciones') + '</div>';
         _chatUnreadTotal = (_chatConversationsCache || []).reduce((sum, c) => sum + (c.unread_count || 0), 0);
@@ -4366,6 +4374,34 @@ on(chip, 'click', () => {
       const scheduleVisitBtn = $('#btnChatScheduleVisit');
       const assignBrokerBtn = $('#btnChatAssignBroker');
 
+      /* Cerrar conversación (03/12/2026): la pasa a status='closed' y la saca
+         de la bandeja de abiertas. Reversible si el contacto escribe de nuevo
+         (el sync la reabre). */
+      const closeConvBtn = $('#btnChatClose');
+      if (closeConvBtn) {
+        closeConvBtn.onclick = async () => {
+          if (!_chatCurrentConv) return;
+          const ok = window.__BH?.showConfirmDialog
+            ? await window.__BH.showConfirmDialog({ title: 'Cerrar conversación', message: 'Se cierra la conversación y sale de la bandeja de abiertas. Si el contacto escribe de nuevo, vuelve a abrirse.', confirmText: 'Cerrar', danger: true })
+            : true;
+          if (!ok) return;
+          try {
+            const { error } = await window.supabaseClient
+              .from('zernio_conversations').update({ status: 'closed' }).eq('id', _chatCurrentConv.id);
+            if (error) throw error;
+            _chatConversationsCache = (_chatConversationsCache || []).filter(c => c.id !== _chatCurrentConv.id);
+            _chatCurrentConv = null;
+            headerEl.style.display = 'none';
+            composerEl.style.display = 'none';
+            messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:60px 20px; color:var(--text-dim); flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;"><i class="fas fa-comments" style="font-size:48px; opacity:0.3;"></i><p>Selecciona una conversación para comenzar</p></div>';
+            renderConversations();
+            showToast('Conversación cerrada', 'success');
+          } catch (err) {
+            showToast('No se pudo cerrar: ' + err.message, 'error');
+          }
+        };
+      }
+
       if (createLeadBtn) {
         createLeadBtn.onclick = async () => {
           if (!_chatCurrentConv) return;
@@ -4515,6 +4551,18 @@ on(chip, 'click', () => {
       if (host && host.parentElement) host.parentElement.insertBefore(banner, host);
     }
 
+    /* Fecha+hora en mensajes de OTROS días (03/12/2026): solo HH:MM para los de
+       hoy; "dd/mm hh:mm" para los de días anteriores (contexto temporal real). */
+    function fmtMsgTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      const now = new Date();
+      const sameDay = d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      const time = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+      if (sameDay) return time;
+      return d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) + ' ' + time;
+    }
+
     function bubbleHtml(m) {
       const isOut = m.direction === 'out';
       const ticks = getTicks(m.status);
@@ -4526,7 +4574,7 @@ on(chip, 'click', () => {
             ${renderBody(m)}
           </div>
           <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:10px; color:var(--text-dim); ${isOut ? 'justify-content:flex-end;' : ''}">
-            <span>${m.occurred_at ? new Date(m.occurred_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+            <span>${fmtMsgTime(m.occurred_at)}</span>
             ${isOut ? `<span class="tick-icon ${m.status || ''}">${ticks}</span>` : ''}
           </div>
         </div>
@@ -4614,6 +4662,37 @@ on(chip, 'click', () => {
       }
     }
 
+    /* Comprimir una imagen para el chat: canvas a 1440px máx y JPEG 0.85.
+       Si el archivo es un GIF se devuelve sin comprimir (conserva animación). */
+    async function compressChatImage(file) {
+      if (/gif/i.test(file.type)) {
+        const r = new FileReader();
+        return new Promise((res, rej) => { r.onload = () => res(r.result); r.onerror = () => rej(new Error('Error leyendo archivo')); r.readAsDataURL(file); });
+      }
+      const dataUrl = await new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(r.result); r.onerror = () => rej(new Error('Error leyendo archivo'));
+        r.readAsDataURL(file);
+      });
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const max = 1440;
+            const scale = Math.min(1, max / Math.max(img.width, img.height));
+            const w = Math.round(img.width * scale);
+            const h = Math.round(img.height * scale);
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', 0.85));
+          } catch (_) { resolve(dataUrl); }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+    }
+
     /* Typing indicator (03/12/2026): al escribir en el composer, avisa a Zernio
        para que el contacto vea "escribiendo…" en su app. Throttle 4 s por
        conversación y silencioso si falla (es un indicador, no un mensaje). */
@@ -4650,12 +4729,21 @@ on(chip, 'click', () => {
 
       let attachmentPayload = null;
       if (file) {
-        const reader = new FileReader();
-        const dataUrl = await new Promise((res, rej) => {
-          reader.onload = () => res(reader.result);
-          reader.onerror = () => rej(new Error('Error leyendo archivo'));
-          reader.readAsDataURL(file);
-        });
+        let dataUrl;
+        if (file.type.startsWith('image/') && file.size > 300 * 1024) {
+          /* Comprimir la imagen antes de subirla (03/12/2026): la Inbox API
+             acepta data URLs, pero una foto de 8 MB en base64 pesa ~11 MB y
+             tarda/falla. Se reescala a 1440px y JPEG 0.85 (mismo criterio que
+             tasaciones). Los GIFs NO se recomprimen (perderían la animación). */
+          dataUrl = await compressChatImage(file);
+        } else {
+          const reader = new FileReader();
+          dataUrl = await new Promise((res, rej) => {
+            reader.onload = () => res(reader.result);
+            reader.onerror = () => rej(new Error('Error leyendo archivo'));
+            reader.readAsDataURL(file);
+          });
+        }
         attachmentPayload = {
           url: dataUrl,
           type: file.type.startsWith('image') ? 'image' : file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'file',
@@ -4695,8 +4783,24 @@ on(chip, 'click', () => {
         if (data.window_closed) {
           const platform = data.platform || 'whatsapp'; const msg = platform === 'instagram' ? 'Instagram: ventana de 24h cerrada (esperá a que el contacto te escriba)' : 'Ventana de 24h de WhatsApp cerrada: puede requerir plantilla aprobada'; showToast(msg, 'warning');
         }
-        // El mensaje real (con su id definitivo y ticks) llega vía Realtime,
-        // que reemplaza esta burbuja optimista — ver setupRealtime().
+
+        /* ÉXITO: marcar la burbuja optimista como ENVIADA de inmediato (si el
+           realtime tarda, no queda un spinner "enviando" para siempre) y
+           actualizar el preview de la conversación en la lista. El mensaje
+           real con su id definitivo llega por Realtime y la reemplaza. */
+        const sentTempEl = messagesEl.querySelector(`[data-temp-id="${tempId}"]`);
+        if (sentTempEl) {
+          const ticksEl = sentTempEl.querySelector('.tick-icon');
+          if (ticksEl) { ticksEl.className = 'tick-icon sent'; ticksEl.innerHTML = getTicks('sent'); }
+        }
+        const cachedConv = (_chatConversationsCache || []).find(c => c.id === _chatCurrentConv.id);
+        if (cachedConv) {
+          cachedConv.last_message_at = new Date().toISOString();
+          cachedConv.last_message_preview = (text || '[Adjunto]').slice(0, 119);
+          cachedConv.unread_count = 0;
+          // Reordenar la lista: la conversación con actividad propia sube arriba.
+          renderConversations();
+        }
       } catch (err) {
         _pendingSendTempId = null;
         showToast('Error enviando: ' + err.message, 'error');
@@ -4961,7 +5065,7 @@ on(chip, 'click', () => {
           ${renderBody(m)}
         </div>
         <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:10px; color:var(--text-dim); ${m.direction === 'out' ? 'justify-content:flex-end;' : ''}">
-          <span>${new Date(m.occurred_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>
+          <span>${fmtMsgTime(m.occurred_at)}</span>
           ${m.direction === 'out' ? `<span class="tick-icon ${m.status || ''}">${ticks}</span>` : ''}
         </div>
       `;

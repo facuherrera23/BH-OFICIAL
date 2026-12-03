@@ -237,4 +237,32 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
     });
     expect(preview).toContain('Terreno El Cedrón');
   });
+
+  test('cerrar conversación la saca de la bandeja de abiertas', async ({ page }) => {
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('Santiago Rubio'));
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('Santiago Rubio'));
+      if (target) target.click();
+    });
+    await page.waitForFunction(() => document.getElementById('btnChatClose') !== null);
+    await page.evaluate(() => { document.getElementById('btnChatClose').click(); });
+    // El botón abre el modal de confirmación real (showConfirmDialog): hay que
+    // confirmarlo para que cierre.
+    await page.waitForFunction(() => document.getElementById('confirmOk') !== null);
+    await page.evaluate(() => { document.getElementById('confirmOk').click(); });
+    await page.waitForFunction(() => {
+      const t = document.getElementById('chatConversationsList')?.textContent || '';
+      return !t.includes('Santiago Rubio');
+    });
+    const lista = await page.evaluate(() => document.getElementById('chatConversationsList').textContent);
+    expect(lista).not.toContain('Santiago Rubio');
+  });
 });

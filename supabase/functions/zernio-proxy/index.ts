@@ -436,6 +436,13 @@ async function actSendMessageWithAttachment(body: Record<string, unknown>, userI
 
     if (!conversationId) throw new Error('conversationId requerido');
     if (!attachmentUrl && !text) throw new Error('Se requiere texto o adjunto');
+    /* Cap de tamaño del adjunto (03/12/2026): la Inbox API acepta data URLs en
+       base64, pero un archivo grande en base64 pesa ~1.33× y el edge function
+       tiene memoria limitada. El cliente comprime imágenes a 1440px; esto es
+       el freno del lado del servidor para no cargar un binario gigante. */
+    if (attachmentUrl && attachmentUrl.length > 14 * 1024 * 1024) {
+        throw new Error('El adjunto supera el máximo permitido (~10 MB). Comprimí la imagen o enviá un archivo más chico.');
+    }
 
     const { data: conv, error: convErr } = await supabase
         .from('zernio_conversations')
