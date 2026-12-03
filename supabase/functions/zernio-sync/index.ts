@@ -202,6 +202,101 @@ Deno.serve(async (req: Request) => {
     }
 
     const t0 = Date.now();
+
+    /* MODO DIAGNOSE (03/12/2026): la Inbox API de Zernio cambió de forma y hay
+       que ver la respuesta CRUDA para arreglar los mappers (backfill 500 y
+       mensajes que no entran). Se invoca con el mismo x-sync-secret del cron:
+       body { action: 'diagnose' } → devuelve la primera página cruda + una
+       prueba de upsert de UNA conversación (idempotente, service role).
+       Read-only sobre Zernio; la key nunca sale del servidor. */
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    if (body.action === 'diagnose') {
+        const r = await zernioGet('/inbox/conversations', apiKey);
+        const d = r.data as Record<string, unknown> | null;
+        const items = (d?.conversations ?? d?.data ?? (Array.isArray(d) ? d : [])) as Array<Record<string, unknown>>;
+        const first = Array.isArray(items) ? items[0] : null;
+        let upsertProbe: Record<string, unknown> = { skipped: true };
+        if (first) {
+            const platform = normalizePlatform(first.platform);
+            const accountId = str(first.accountId ?? first.account_id);
+            const probe = {
+                id: str(first.id),
+                account_id: accountId,
+                contact_name: str(first.participantName ?? first.contact_name ?? first.name),
+                contact_handle: str(first.participantUsername ?? first.contact_handle ?? first.handle),
+                platform,
+                last_message_at: first.updatedTime ?? first.last_message_at ?? null,
+                last_message_preview: str(first.lastMessage ?? first.last_message_preview),
+                unread_count: Number(first.unreadCount ?? first.unread_count ?? 0),
+                status: 'open',
+                raw: first,
+            };
+            const { error } = await supabase.from('zernio_conversations').upsert(probe, { onConflict: 'id' });
+            upsertProbe = error ? { ok: false, error: error.message } : { ok: true };
+        }
+        return new Response(JSON.stringify({
+            ok: r.ok, status: r.status,
+            items_count: Array.isArray(items) ? items.length : null,
+            first_conversation_raw: first,
+            updatedTime_tipo: first ? typeof first.updatedTime : null,
+            updatedTime_valor: first?.updatedTime ?? null,
+            upsert_probe: upsertProbe,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
+    /* BACKFILL DE MENSAJES (03/12/2026): el cron solo trae mensajes de las
+       conversaciones con actividad NUEVA (updatedTime > espejo), así que las
+       conversaciones importadas antes de que existiera el sync quedaron para
+       siempre con "Sin mensajes aún" (40 mensajes para 17 conversaciones —
+       la mayoría vacías). El dueño abre el chat y no ve nada: eso es el
+       "no funciona" del módulo, no un bug de UI.
+       body { action: 'backfill_messages' } → trae los mensajes de TODAS las
+       conversaciones (dedup por platform_message_id, igual que el cron).
+       Limitado a `limit` conversaciones por corrida para no pasar el wall
+       clock del plan free; el resto queda para la siguiente llamada. */
+    if (body.action === 'backfill_messages') {
+        const limit = Math.max(1, Math.min(50, Number(body.limit ?? 25) || 25));
+        const { data: convs } = await supabase
+            .from('zernio_conversations')
+            .select('id, account_id, platform, contact_name')
+            .order('last_message_at', { ascending: false, nullsFirst: false })
+            .limit(limit);
+        let inserted = 0;
+        let procesadas = 0;
+        const detalles: Array<Record<string, unknown>> = [];
+        for (const c of (convs ?? []) as Array<Record<string, unknown>>) {
+            const payload: ConvPayload = {
+                id: String(c.id),
+                accountId: String(c.account_id ?? ''),
+                platform: String(c.platform ?? ''),
+                participantName: String(c.contact_name ?? ''),
+                participantUsername: '',
+                updatedTime: '',
+                lastMessage: '',
+                unreadCount: 0,
+                status: 'active',
+            };
+            const n = await syncConversationMessages(apiKey, payload);
+            inserted += n;
+            procesadas++;
+            detalles.push({ id: payload.id, nuevos: n });
+        }
+        return new Response(JSON.stringify({ ok: true, conversaciones: procesadas, mensajes_nuevos: inserted, detalles }), {
+            status: 200, headers: { 'content-type': 'application/json' },
+        });
+    }
+
+    if (body.action === 'diagnose_messages') {
+        const convId = String(body.conversationId ?? '');
+        const accountId = String(body.accountId ?? '');
+        const params = new URLSearchParams({ sortOrder: 'asc', accountId });
+        const r = await zernioGet(`/inbox/conversations/${convId}/messages?${params.toString()}`, apiKey);
+        return new Response(JSON.stringify({
+            ok: r.ok, status: r.status,
+            raw: r.data,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
     const convs = await fetchAllConversations(apiKey);
     if (convs.length === 0) {
         log('warn', { error: 'sin conversaciones o fallo de API', duration_ms: Date.now() - t0 });
@@ -222,12 +317,29 @@ Deno.serve(async (req: Request) => {
     let updatedConvs = 0;
     let newMessages = 0;
 
+    /* AUTO-CURACIÓN (03/12/2026): el sync solo traía mensajes de conversaciones
+       con actividad NUEVA, así que una conversación importada sin mensajes
+       quedaba VACÍA para siempre ("Sin mensajes aún" — el motivo real del
+       "no funciona" del módulo). Ahora también se importan los mensajes de
+       las conversaciones que NO tienen ninguno en la DB, aunque no hayan
+       cambiado. Limitado a 3 por corrida (wall clock del plan free). */
+    const { data: withMessages } = await supabase
+        .from('zernio_messages')
+        .select('conversation_id')
+        .not('conversation_id', 'is', null)
+        .limit(5000);
+    const convsConMensajes = new Set((withMessages ?? []).map((r: { conversation_id: string }) => r.conversation_id));
+    let backfills = 0;
+
     for (const conv of convs) {
         const m = mirror.get(conv.id);
         const mirrorTs = m?.last_message_at ? Date.parse(m.last_message_at) : 0;
         const remoteTs = conv.updatedTime ? Date.parse(conv.updatedTime) : 0;
         const changed = !m || remoteTs > mirrorTs;
-        if (!changed) continue;
+        const vacia = !convsConMensajes.has(conv.id);
+        if (!changed && !vacia) continue;
+        if (!changed && vacia && backfills >= 3) continue;
+        if (!changed && vacia) backfills++;
 
         /* asegurar la cuenta (FK de la conversación) */
         const { data: acc } = await supabase
