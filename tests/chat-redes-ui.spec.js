@@ -295,14 +295,20 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
     const visibles = await page.evaluate(() => Array.from(document.querySelectorAll('#chatMessages .chat-bubble')).filter(b => b.style.display !== 'none').length);
     expect(visibles).toBeLessThan(total);
 
-    // Limpiar la búsqueda → vuelven todas.
+    // Limpiar la búsqueda → vuelven TODAS las burbujas cargadas a ser visibles.
+    // (El infinite scroll puede haber cargado más mensajes al subir al input:
+    // es el comportamiento deseado, así que no se exige un conteo fijo.)
     await page.evaluate(() => {
       const el = document.getElementById('chatMsgSearch');
       el.value = '';
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await page.waitForTimeout(500);
-    const todas = await page.evaluate(() => Array.from(document.querySelectorAll('#chatMessages .chat-bubble')).filter(b => b.style.display !== 'none').length);
-    expect(todas).toBe(total);
+    const estado = await page.evaluate(() => {
+      const bubbles = Array.from(document.querySelectorAll('#chatMessages .chat-bubble'));
+      const visibles = bubbles.filter(b => b.style.display !== 'none').length;
+      return { total: bubbles.length, visibles };
+    });
+    expect(estado.visibles).toBe(estado.total);
   });
 });

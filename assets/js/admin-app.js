@@ -3947,6 +3947,7 @@ window.exportAnomaliesCSV = async function() {
   let _chatUnreadTotal = 0;
   let _pendingSendTempId = null;
   let _chatListenersBound = false;
+  let _chatShowClosed = false; /* toggle "Ver cerradas" (bandeja de archivadas) */
   let _lastIncomingToastAt = 0;
 
   window.__chatTeardown = function () {
@@ -3987,6 +3988,31 @@ async function loadChatRedes() {
       } catch (_) { /* audio no disponible: no bloquea nada */ }
     }
 
+    /* Notificaciones desktop nativas (03/12/2026): si la pestaña del admin está
+       en segundo plano y llega un mensaje entrante, se muestra una notificación
+       del navegador (además del toast y el blip). Permiso pedido una sola vez
+       al entrar al chat. Si el usuario no la concede, queda solo el toast. */
+    let _chatNotifAsked = false;
+    function ensureChatNotificationPermission() {
+      try {
+        if (_chatNotifAsked || !('Notification' in window)) return;
+        _chatNotifAsked = true;
+        if (Notification.permission === 'default') Notification.requestPermission();
+      } catch (_) { /* no-op */ }
+    }
+    function notifyChatDesktop(contactName, preview) {
+      try {
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        if (!document.hidden) return; // solo si la pestaña está en segundo plano
+        const n = new Notification(contactName || 'Nuevo mensaje', {
+          body: (preview || '').slice(0, 120),
+          tag: 'bh-chat-' + Date.now(),
+          icon: '/assets/images/favicon.ico',
+        });
+        n.onclick = () => { window.focus(); n.close(); };
+      } catch (_) { /* no-op */ }
+    }
+
     /* Paginación del chat: los ÚLTIMOS 50 mensajes + "Cargar anteriores".
        Declarado al INICIO del módulo (antes de cualquier await) para que no
        quede en TDZ si algo falla durante el boot. */
@@ -4015,6 +4041,9 @@ async function loadChatRedes() {
     headerEl.style.display = 'none';
     composerEl.style.display = 'none';
     messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:60px 20px; color:var(--text-dim); flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;"><i class="fas fa-comments" style="font-size:48px; opacity:0.3;"></i><p>Selecciona una conversación para comenzar</p></div>';
+
+    // Permiso de notificaciones desktop (una sola vez al entrar al chat).
+    ensureChatNotificationPermission();
 
     // Cargar cuentas para filtro
     const { data: accounts } = await window.supabaseClient
@@ -4118,6 +4147,19 @@ on(chip, 'click', () => {
       sendBtn?.addEventListener('click', sendMessage);
       markReadBtn?.addEventListener('click', markReadCurrent);
 
+      // Toggle "Ver cerradas" (bandeja de archivadas).
+      const showClosedChk = $('#chatShowClosed');
+      if (showClosedChk && !showClosedChk.dataset.bound) {
+        showClosedChk.dataset.bound = '1';
+        showClosedChk.addEventListener('change', () => {
+          _chatShowClosed = !!showClosedChk.checked;
+          _chatCurrentConv = null;
+          headerEl.style.display = 'none';
+          composerEl.style.display = 'none';
+          loadConversations();
+        });
+      }
+
       _chatListenersBound = true;
     }
 
@@ -4139,7 +4181,7 @@ on(chip, 'click', () => {
         const { data, error } = await window.supabaseClient
           .from('zernio_conversations')
           .select('id, account_id, contact_name, contact_handle, contact_avatar, platform, last_message_at, last_message_preview, unread_count, status')
-          .eq('status', 'open')
+          .eq('status', _chatShowClosed ? 'closed' : 'open')
           .order('last_message_at', { ascending: false, nullsFirst: false })
           .limit(100);
         if (error) throw error;
@@ -4417,20 +4459,32 @@ on(chip, 'click', () => {
       const scheduleVisitBtn = $('#btnChatScheduleVisit');
       const assignBrokerBtn = $('#btnChatAssignBroker');
 
-      /* Cerrar conversación (03/12/2026): la pasa a status='closed' y la saca
-         de la bandeja de abiertas. Reversible si el contacto escribe de nuevo
-         (el sync la reabre). */
+      /* Cerrar / reabrir conversación (03/12/2026): el botón alterna según el
+         estado. Cerrar la archiva; reabrir la devuelve a la bandeja de abiertas. */
       const closeConvBtn = $('#btnChatClose');
       if (closeConvBtn) {
+        const isClosed = data.status === 'closed';
+        closeConvBtn.innerHTML = isClosed ? '<i class="fas fa-box-open"></i>' : '<i class="fas fa-box-archive"></i>';
+        closeConvBtn.title = isClosed ? 'Reabrir conversación' : 'Cerrar conversación';
+        closeConvBtn.style.color = isClosed ? 'var(--accent)' : 'var(--warning)';
         closeConvBtn.onclick = async () => {
           if (!_chatCurrentConv) return;
+          const cerrar = _chatCurrentConv.status !== 'closed';
           const ok = window.__BH?.showConfirmDialog
-            ? await window.__BH.showConfirmDialog({ title: 'Cerrar conversación', message: 'Se cierra la conversación y sale de la bandeja de abiertas. Si el contacto escribe de nuevo, vuelve a abrirse.', confirmText: 'Cerrar', danger: true })
+            ? await window.__BH.showConfirmDialog({
+                title: cerrar ? 'Cerrar conversación' : 'Reabrir conversación',
+                message: cerrar
+                  ? 'Se cierra la conversación y sale de la bandeja de abiertas. Si el contacto escribe de nuevo, vuelve a abrirse.'
+                  : 'La conversación vuelve a la bandeja de abiertas.',
+                confirmText: cerrar ? 'Cerrar' : 'Reabrir',
+                danger: cerrar,
+              })
             : true;
           if (!ok) return;
           try {
+            const nuevoEstado = cerrar ? 'closed' : 'open';
             const { error } = await window.supabaseClient
-              .from('zernio_conversations').update({ status: 'closed' }).eq('id', _chatCurrentConv.id);
+              .from('zernio_conversations').update({ status: nuevoEstado }).eq('id', _chatCurrentConv.id);
             if (error) throw error;
             _chatConversationsCache = (_chatConversationsCache || []).filter(c => c.id !== _chatCurrentConv.id);
             _chatCurrentConv = null;
@@ -4438,9 +4492,9 @@ on(chip, 'click', () => {
             composerEl.style.display = 'none';
             messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:60px 20px; color:var(--text-dim); flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;"><i class="fas fa-comments" style="font-size:48px; opacity:0.3;"></i><p>Selecciona una conversación para comenzar</p></div>';
             renderConversations();
-            showToast('Conversación cerrada', 'success');
+            showToast(cerrar ? 'Conversación cerrada' : 'Conversación reabierta', 'success');
           } catch (err) {
-            showToast('No se pudo cerrar: ' + err.message, 'error');
+            showToast('No se pudo cambiar el estado: ' + err.message, 'error');
           }
         };
       }
@@ -4654,6 +4708,22 @@ on(chip, 'click', () => {
         if (hasMore) {
           const btn = $('#btnChatLoadOlder');
           if (btn) btn.onclick = () => loadOlderMessages(convId);
+        }
+        /* Infinite scroll (03/12/2026): al llegar ARRIBA de todo se cargan los
+           mensajes anteriores automáticamente. Solo en un scroll-up REAL
+           (scrollTop previo > 0 → ahora 0), NO al abrir la conversación (que
+           arranca en scrollTop 0 y cargaría los viejos de más). */
+        if (!messagesEl.dataset.infiniteBound) {
+          messagesEl.dataset.infiniteBound = '1';
+          let lastScrollTop = 0;
+          messagesEl.addEventListener('scroll', debounce(() => {
+            const st = messagesEl.scrollTop;
+            const subio = lastScrollTop > 0 && st <= 0;
+            lastScrollTop = st;
+            if (subio && document.getElementById('btnChatLoadOlder')) {
+              loadOlderMessages(_chatCurrentConv?.id);
+            }
+          }, 250));
         }
         wireAttachmentFallbacks(messagesEl);
         wireFichaPreviews(messagesEl);
@@ -5186,6 +5256,7 @@ on(chip, 'click', () => {
           const toastOk = now - _lastIncomingToastAt > 3000; // throttle
           if (toastOk) _lastIncomingToastAt = now;
           if (isIncoming && toastOk) playChatNotification();
+          if (isIncoming) notifyChatDesktop(_chatCurrentConv?.contact_name || m.contact_name || 'Nuevo mensaje', m.body || m.last_message_preview || '');
           if (!_chatCurrentConv || m.conversation_id !== _chatCurrentConv.id) {
             loadConversations(); // actualizar badge
             if (isIncoming && toastOk) showToast('Nuevo mensaje entrante', 'info');
