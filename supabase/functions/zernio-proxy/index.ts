@@ -316,7 +316,10 @@ async function actSendMessage(body: Record<string, unknown>, userId: string): Pr
         method: 'POST',
         body: JSON.stringify({
             accountId: conv.account_id,
-            text: text,
+            /* BUG REAL (03/12/2026): Zernio exige el campo `message`, NO `text`
+               — con `text` toda la API devolvía 400 missing_required_field
+               ("Message, attachment, or interactive content is required"). */
+            message: text,
         }),
     });
 
