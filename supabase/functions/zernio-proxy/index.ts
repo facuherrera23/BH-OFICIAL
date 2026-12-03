@@ -444,12 +444,15 @@ async function actSendMessageWithAttachment(body: Record<string, unknown>, userI
     if (!conv) throw new Error('Conversacion no encontrada');
     if (!conv.account_id) throw new Error('Conversacion sin account_id');
 
-    const payload: Record<string, unknown> = { text: text || ' ' };
+    /* Mismo bug que actSendMessage (03/12/2026): el texto va en `message`, no
+       `text`. Y el adjunto va como array `attachments` (formato de la Inbox
+       API), no como objeto `attachment`. */
+    const payload: Record<string, unknown> = { accountId: conv.account_id, message: text || ' ' };
     if (attachmentUrl) {
-        payload.attachment = { type: attachmentType, url: attachmentUrl };
+        payload.attachments = [{ type: attachmentType, url: attachmentUrl }];
     }
 
-    const res = await zernioRequest(`/inbox/conversations/${conversationId}/messages?accountId=${encodeURIComponent(conv.account_id)}`, {
+    const res = await zernioRequest(`/inbox/conversations/${conversationId}/messages`, {
         method: 'POST',
         body: JSON.stringify(payload),
     });
