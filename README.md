@@ -78,7 +78,7 @@
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **204** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **205** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **103** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 5 unitarios `node --test` + 16 harnesses browser) | `tests/` |
 | Suite E2E | **1.156 passed · 3 skipped · 0 failed** (1.159 tests, corrida completa del 02/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
@@ -405,7 +405,7 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 204 migraciones SQL versionadas
+│   └── migrations/               # 205 migraciones SQL versionadas
 │
 ├── tests/                        # Suite E2E Playwright (103 specs + 5 unitarios + 16 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
@@ -2439,6 +2439,8 @@ con error ya no dice "N avisos consultados" — mentía).
 **Acciones del inbox:** ver contexto lateral (propiedad/lead/visitas), crear lead, agendar visita, asignar broker, marcar leído y enviar mensaje.
 
 **Auto-curación y diagnóstico del sync (03/12/2026):** el cron solo traía mensajes de conversaciones con actividad nueva → las importadas antes quedaban vacías para siempre ("Sin mensajes aún"). Ahora `zernio-sync` también importa mensajes de conversaciones con 0 mensajes en DB (máx 3 por corrida). Acciones manuales con `x-sync-secret`: `backfill_messages` (trae mensajes de todas las conversaciones, dedup por `platform_message_id`), `diagnose` (respuesta cruda de la Inbox API + prueba de upsert) y `diagnose_messages` (mensajes crudos de una conversación). Guards: `tests/zernio-chat.spec.js` + `tests/chat-redes-ui.spec.js` (harness con datos reales).
+
+**Media y mejoras del módulo (03/12/2026):** adjuntos IG **inline** (imágenes/GIFs/videos/audios + lightbox en la app + refresco de assets vencidos vía proxy), composer **siempre habilitado**, **avatares** de contacto (`contact_avatar`, migración `20261203000001`), **badge de no leídos preciso** (se corrige aunque no cambie la conversación), **typing indicator** en el composer, y **linkify + preview de fichas** propias en los mensajes. **Bugs reales del envío corregidos**: campo `message` (no `text`), `accountId` en el body (no en query), y `attachments` como array. **Limitación de Meta**: para IG business no se puede escribir primero fuera de la ventana de 24 h (verificado con envío real, subcode 2534022) — la única vía oficial para contactos viejos es **WhatsApp con plantillas**.
 
 ---
 

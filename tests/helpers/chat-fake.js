@@ -32,6 +32,16 @@
       attachment: { type: 'image', url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' },
       status: 'received', occurred_at: '2026-09-25T19:20:00Z'
     });
+    // Un link a una ficha propia para probar linkify + preview.
+    store.zernio_messages.push({
+      id: 'msg-ficha', conversation_id: '1160417593151222', direction: 'in',
+      body: 'Te paso la ficha: https://bienenhaus.com.ar/fichas/DA-P0011.html',
+      attachment: null, status: 'received', occurred_at: '2026-11-29T15:30:00Z'
+    });
+    // Avatar para Santiago (probar el render de la foto).
+    store.zernio_conversations[0].contact_avatar = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    // Una propiedad para el preview de la ficha.
+    store.properties = [{ id: 'p1', property_code: 'DA-P0011', title: 'Terreno El Cedrón', price_usd: 8500, price_currency: 'USD', image_urls: ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='] }];
   })();
 
   client.auth.getSession = function () {

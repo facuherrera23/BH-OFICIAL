@@ -204,4 +204,37 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
     const texto = await page.evaluate(() => document.getElementById('chatMessages').textContent);
     expect(texto).toContain('Mensaje histórico 1');
   });
+
+  test('avatar del contacto en la lista y preview de ficha con link en el mensaje', async ({ page }) => {
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('Santiago Rubio'));
+
+    // El avatar de Santiago se renderiza en la lista.
+    const avatar = await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('Santiago Rubio'));
+      const img = target ? target.querySelector('img') : null;
+      return img ? img.src.slice(0, 20) : null;
+    });
+    expect(avatar).toContain('data:image/png');
+
+    // Abrir Santiago: el link a la ficha es clickeable y se arma el preview.
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('Santiago Rubio'));
+      if (target) target.click();
+    });
+    await page.waitForFunction(() => document.querySelector('#chatMessages a[href="/fichas/DA-P0011.html"]') !== null);
+    const preview = await page.evaluate(() => {
+      const card = document.querySelector('#chatMessages a[href="/fichas/DA-P0011.html"]');
+      return card ? card.textContent : '';
+    });
+    expect(preview).toContain('Terreno El Cedrón');
+  });
 });

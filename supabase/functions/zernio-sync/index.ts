@@ -76,6 +76,7 @@ interface ConvPayload {
     platform: string;
     participantName: string;
     participantUsername: string;
+    participantPicture?: string;
     updatedTime: string;
     lastMessage: string;
     unreadCount: number;
@@ -102,6 +103,7 @@ async function fetchAllConversations(apiKey: string): Promise<ConvPayload[]> {
                 platform,
                 participantName: str(c.participantName ?? c.contact_name ?? c.name),
                 participantUsername: str(c.participantUsername ?? c.contact_handle ?? c.handle),
+                participantPicture: str(c.participantPicture ?? c.participant_picture ?? c.profilePicture ?? ''),
                 updatedTime: str(c.updatedTime ?? c.last_message_at),
                 lastMessage: str(c.lastMessage ?? c.last_message_preview),
                 unreadCount: Number(c.unreadCount ?? c.unread_count ?? 0),
@@ -314,6 +316,22 @@ Deno.serve(async (req: Request) => {
         }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
 
+    /* BACKFILL DE AVATARES (03/12/2026): completa contact_avatar para todas
+       las conversaciones existentes (la columna se agregó hoy). Idempotente. */
+    if (body.action === 'backfill_avatars') {
+        const all = await fetchAllConversations(apiKey);
+        let actualizados = 0;
+        for (const c of all) {
+            if (!c.participantPicture) continue;
+            const { error } = await supabase.from('zernio_conversations')
+                .update({ contact_avatar: c.participantPicture }).eq('id', c.id);
+            if (!error) actualizados++;
+        }
+        return new Response(JSON.stringify({ ok: true, conversaciones: all.length, con_avatar: actualizados }), {
+            status: 200, headers: { 'content-type': 'application/json' },
+        });
+    }
+
     const convs = await fetchAllConversations(apiKey);
     if (convs.length === 0) {
         log('warn', { error: 'sin conversaciones o fallo de API', duration_ms: Date.now() - t0 });
@@ -354,6 +372,16 @@ Deno.serve(async (req: Request) => {
         const remoteTs = conv.updatedTime ? Date.parse(conv.updatedTime) : 0;
         const changed = !m || remoteTs > mirrorTs;
         const vacia = !convsConMensajes.has(conv.id);
+
+        /* Badge de no leídos preciso (03/12/2026): antes solo se actualizaba
+           unread_count cuando la conversación CAMBIABA → el badge quedaba
+           viejo para siempre (Santiago tenía 1 en Zernio y 0 en el panel).
+           Ahora se corrige si difiere, aunque no haya actividad nueva. */
+        if (m && m.unread_count !== conv.unreadCount) {
+            await supabase.from('zernio_conversations')
+                .update({ unread_count: conv.unreadCount }).eq('id', conv.id);
+        }
+
         if (!changed && !vacia) continue;
         if (!changed && vacia && backfills >= 3) continue;
         if (!changed && vacia) backfills++;
@@ -389,6 +417,7 @@ Deno.serve(async (req: Request) => {
         };
         if (conv.participantName) patch.contact_name = conv.participantName;
         if (conv.participantUsername) patch.contact_handle = conv.participantUsername;
+        if (conv.participantPicture) patch.contact_avatar = conv.participantPicture;
 
         const { error: upErr } = await supabase
             .from('zernio_conversations')

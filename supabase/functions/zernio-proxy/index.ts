@@ -418,8 +418,11 @@ async function actSendTyping(body: Record<string, unknown>): Promise<unknown> {
 
     if (!conv?.account_id) throw new Error('Conversacion sin account_id');
 
-    const res = await zernioRequest(`/inbox/conversations/${conversationId}/typing?accountId=${encodeURIComponent(conv.account_id)}`, {
+    /* Mismo patrón que los mensajes (03/12/2026): accountId va en el BODY,
+       no en el query — con `?accountId=` la API devolvía 400. */
+    const res = await zernioRequest(`/inbox/conversations/${conversationId}/typing`, {
         method: 'POST',
+        body: JSON.stringify({ accountId: conv.account_id }),
     });
 
     return { ok: res.ok };

@@ -4073,6 +4073,7 @@ on(chip, 'click', () => {
           try {
             if (_chatCurrentConv?.id) sessionStorage.setItem('chatDraft:' + _chatCurrentConv.id, composerTextarea.value);
           } catch (_) {}
+          sendTypingIndicator();
         });
       }
 
@@ -4099,7 +4100,7 @@ on(chip, 'click', () => {
       try {
         const { data, error } = await window.supabaseClient
           .from('zernio_conversations')
-          .select('id, account_id, contact_name, contact_handle, platform, last_message_at, last_message_preview, unread_count, status')
+          .select('id, account_id, contact_name, contact_handle, contact_avatar, platform, last_message_at, last_message_preview, unread_count, status')
           .eq('status', 'open')
           .order('last_message_at', { ascending: false, nullsFirst: false })
           .limit(100);
@@ -4172,8 +4173,19 @@ on(chip, 'click', () => {
         `;
 
         const iconWrap = document.createElement('div');
-        iconWrap.style.cssText = 'width:40px; height:40px; border-radius:50%; background:rgba(31,200,195,0.15); display:flex; align-items:center; justify-content:center; flex-shrink:0;';
-        iconWrap.innerHTML = platformIcon;
+        iconWrap.style.cssText = 'width:40px; height:40px; border-radius:50%; background:rgba(31,200,195,0.15); display:flex; align-items:center; justify-content:center; flex-shrink:0; overflow:hidden;';
+        /* Avatar del contacto (03/12/2026): si hay foto, se muestra; si no o si
+           falla la carga, se cae al icono de la plataforma. */
+        if (c.contact_avatar) {
+          const av = document.createElement('img');
+          av.src = c.contact_avatar;
+          av.alt = '';
+          av.style.cssText = 'width:100%; height:100%; object-fit:cover; border-radius:50%;';
+          av.addEventListener('error', () => { iconWrap.innerHTML = platformIcon; });
+          iconWrap.appendChild(av);
+        } else {
+          iconWrap.innerHTML = platformIcon;
+        }
 
         const contentWrap = document.createElement('div');
         contentWrap.style.cssText = 'flex:1; min-width:0;';
@@ -4255,6 +4267,23 @@ on(chip, 'click', () => {
 
       const acc = data.account;
       contactNameEl.textContent = data.contact_name || 'Sin nombre';
+      /* Avatar en el header de la conversación (junto al nombre). */
+      let headerAvatar = document.getElementById('chatHeaderAvatar');
+      if (data.contact_avatar) {
+        if (!headerAvatar) {
+          headerAvatar = document.createElement('img');
+          headerAvatar.id = 'chatHeaderAvatar';
+          headerAvatar.alt = '';
+          headerAvatar.style.cssText = 'width:36px;height:36px;border-radius:50%;object-fit:cover;margin-right:10px;flex-shrink:0;';
+          contactNameEl.parentNode.insertBefore(headerAvatar, contactNameEl);
+          contactNameEl.parentNode.style.display = 'flex';
+          contactNameEl.parentNode.style.alignItems = 'center';
+        }
+        headerAvatar.src = data.contact_avatar;
+        headerAvatar.style.display = 'block';
+      } else if (headerAvatar) {
+        headerAvatar.style.display = 'none';
+      }
       platformBadgeEl.innerHTML = getPlatformIcon(data.account?.platform) + ' ' + (data.account?.platform || '—');
       accountBadgeEl.textContent = data.account?.username ? '@' + data.account.username : '—';
 
@@ -4536,6 +4565,7 @@ on(chip, 'click', () => {
           if (btn) btn.onclick = () => loadOlderMessages(convId);
         }
         wireAttachmentFallbacks(messagesEl);
+        wireFichaPreviews(messagesEl);
         messagesEl.scrollTop = messagesEl.scrollHeight;
       } catch (err) {
         logError('loadMessages error:', err);
@@ -4582,6 +4612,27 @@ on(chip, 'click', () => {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-clock-rotate-left"></i> Cargar anteriores'; }
         showToast('Error cargando anteriores', 'error');
       }
+    }
+
+    /* Typing indicator (03/12/2026): al escribir en el composer, avisa a Zernio
+       para que el contacto vea "escribiendo…" en su app. Throttle 4 s por
+       conversación y silencioso si falla (es un indicador, no un mensaje). */
+    let _typingLastAt = 0;
+    let _typingLastConv = null;
+    async function sendTypingIndicator() {
+      if (!_chatCurrentConv?.id || !composerTextarea?.value.trim()) return;
+      const now = Date.now();
+      if (_typingLastConv === _chatCurrentConv.id && now - _typingLastAt < 4000) return;
+      _typingLastConv = _chatCurrentConv.id;
+      _typingLastAt = now;
+      try {
+        const session = await window.supabaseClient.auth.getSession();
+        await fetch(`${window.BH_CONFIG.SUPABASE_URL}/functions/v1/zernio-proxy`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.data.session?.access_token}` },
+          body: JSON.stringify({ action: 'typing', conversationId: _chatCurrentConv.id }),
+        });
+      } catch (_) { /* no-op: el indicador no es crítico */ }
     }
 
     let _sending = false;
@@ -4787,6 +4838,62 @@ on(chip, 'click', () => {
       });
     }
 
+    /* URLs clickeables en los mensajes (03/12/2026): el texto ya viene
+       escapado por esc(); se envuelven los links en <a target=_blank>. */
+    function linkifyChatText(escapedText) {
+      if (!escapedText) return '';
+      return escapedText.replace(/(https?:\/\/[^\s<>"']+)/g, function (url) {
+        return '<a href="' + url + '" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline; word-break:break-all;">' + url + '</a>';
+      });
+    }
+
+    /* Preview de fichas propias en el chat: si el mensaje linkea una ficha de
+       bienenhaus.com.ar/fichas/CODE.html, se muestra una tarjeta con la foto y
+       el título de la propiedad (sale de la DB por código, no de un fetch
+       externo). Se completa lazy al renderizar los mensajes. */
+    function fichaCodesInText(text) {
+      if (!text) return [];
+      const codes = new Set();
+      const re = /bienenhaus\.com\.ar\/fichas\/([A-Z]{2}-P\d{4})\.html/gi;
+      let m;
+      while ((m = re.exec(text))) codes.add(m[1].toUpperCase());
+      return [...codes];
+    }
+
+    async function wireFichaPreviews(container) {
+      if (!container) return;
+      const codes = new Set();
+      container.querySelectorAll('.chat-bubble').forEach(b => {
+        fichaCodesInText(b.textContent).forEach(c => codes.add(c));
+      });
+      for (const code of codes) {
+        try {
+          const { data: prop } = await window.supabaseClient
+            .from('properties')
+            .select('id, title, property_code, image_urls, price_usd, price_currency')
+            .eq('property_code', code)
+            .is('deleted_at', null)
+            .maybeSingle();
+          if (!prop) continue;
+          const img = (prop.image_urls || [])[0] || null;
+          const precio = prop.price_usd ? 'U$S ' + Number(prop.price_usd).toLocaleString('es-AR') : '';
+          const card = document.createElement('a');
+          card.href = '/fichas/' + code + '.html';
+          card.target = '_blank'; card.rel = 'noopener';
+          card.style.cssText = 'display:flex; gap:10px; align-items:center; margin-top:6px; padding:8px; border:1px solid var(--border-input); border-radius:10px; background:rgba(255,255,255,0.03); text-decoration:none; max-width:320px;';
+          card.innerHTML = (img ? `<img src="${esc(img)}" alt="" style="width:56px; height:56px; object-fit:cover; border-radius:8px; flex-shrink:0;" />` : '') +
+            `<div style="min-width:0;"><div style="font-size:12px; font-weight:600; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(prop.title || code)}</div>` +
+            `<div style="font-size:11px; color:var(--text-dim);">${esc(code)}${precio ? ' · ' + esc(precio) : ''}</div></div>`;
+          // Insertar la card en la burbuja que contiene ese código de ficha.
+          container.querySelectorAll('.chat-bubble').forEach(b => {
+            if (fichaCodesInText(b.textContent).includes(code) && !b.querySelector(`a[href="/fichas/${code}.html"]`)) {
+              b.appendChild(card.cloneNode(true));
+            }
+          });
+        } catch (_) { /* preview opcional */ }
+      }
+    }
+
     function renderBody(m) {
       if (m.status === 'deleted') {
         return '<span style="opacity:0.6; font-style:italic;"><i class="fas fa-ban"></i> Mensaje eliminado</span>';
@@ -4808,7 +4915,7 @@ on(chip, 'click', () => {
           text = '[Historia compartida]';
         }
       }
-      const bodyHtml = esc(text);
+      const bodyHtml = linkifyChatText(esc(text));
       const attHtml = att ? renderAttachment(att) : '';
       return bodyHtml + (attHtml ? (bodyHtml ? '<br/>' : '') + attHtml : '');
     }
