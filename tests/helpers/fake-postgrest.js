@@ -103,6 +103,7 @@
   function makeQuery(table, rows, log, opts, store) {
     var filters = [];
     var head = false, countMode = false, singleMode = false;
+    var orderCol = null, orderAsc = true, limitN = null, rangeFrom = null, rangeTo = null;
     var op = null, payload = null;
     /* select() DESPUES de una mutacion (.update(...).select('id')) pide las
        filas afectadas: es lo que usa el modulo de Propiedades para contar
@@ -131,9 +132,9 @@
       lte: function (col, val) { filters.push({ t: 'lte', col: col, val: val }); return q; },
       gt: function (col, val) { filters.push({ t: 'gt', col: col, val: val }); return q; },
       gte: function (col, val) { filters.push({ t: 'gte', col: col, val: val }); return q; },
-      order: function () { return q; },
-      range: function () { return q; },
-      limit: function () { return q; },
+      order: function (col, o) { orderCol = col; orderAsc = !o || o.ascending !== false; return q; },
+      range: function (from, to) { rangeFrom = from; rangeTo = to; return q; },
+      limit: function (n) { limitN = n; return q; },
       maybeSingle: function () { singleMode = true; return q; },
       single: function () { singleMode = true; return q; },
       then: function (resolve, reject) {
@@ -185,6 +186,21 @@
         var out = (rows || []).slice();
         filters.forEach(function (f) { out = applyFilter(out, f); });
         if (log) log.push({ table: table, filters: filters.slice(), count: out.length });
+        var totalFiltrado = out.length;
+        // order/limit/range: se aplican DESPUÉS de filtrar (como PostgREST).
+        if (orderCol) {
+          out.sort(function (a, b) {
+            var va = a[orderCol], vb = b[orderCol];
+            if (va == null && vb == null) return 0;
+            if (va == null) return orderAsc ? 1 : -1;
+            if (vb == null) return orderAsc ? -1 : 1;
+            if (va < vb) return orderAsc ? -1 : 1;
+            if (va > vb) return orderAsc ? 1 : -1;
+            return 0;
+          });
+        }
+        if (rangeFrom != null) out = out.slice(rangeFrom, rangeTo != null ? rangeTo + 1 : undefined);
+        else if (limitN != null) out = out.slice(0, limitN);
         var total = out.length;
         var data = head ? [] : out;
         if (singleMode) {
@@ -193,7 +209,7 @@
           }
           data = data[0];
         }
-        return Promise.resolve({ data: data, error: null, count: countMode ? total : null })
+        return Promise.resolve({ data: data, error: null, count: countMode ? totalFiltrado : null })
           .then(resolve, reject);
       }
     };

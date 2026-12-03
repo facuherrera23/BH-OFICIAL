@@ -117,4 +117,58 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
     // `account:zernio_accounts`, así que el hint no trae la plataforma real).
     expect(composer.hint).not.toContain('no se puede responder');
   });
+
+  test('los adjuntos de IG (share/historia) se renderizan como IMAGEN, no como link "Adjunto"', async ({ page }) => {
+    // Marcia Gabriela Calles tiene un share de historia con URL de CDN de IG:
+    // antes salía un link con clip; ahora debe ser un <img>.
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('Marcia Gabriela Calles'));
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('Marcia Gabriela Calles'));
+      if (target) target.click();
+    });
+    await page.waitForFunction(() => document.querySelector('#chatMessages img[data-att-url]') !== null);
+    const img = await page.evaluate(() => {
+      const el = document.querySelector('#chatMessages img[data-att-url]');
+      return el ? el.getAttribute('src') : null;
+    });
+    expect(img).toContain('lookaside.fbsbx.com');
+  });
+
+  test('paginación: con más de 50 mensajes aparece "Cargar anteriores" y carga los más viejos', async ({ page }) => {
+    // nato_jaime17 tiene 58 mensajes (3 reales + 55 generados): la primera
+    // carga trae los últimos 50 y el botón debe traer los anteriores.
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('nato_jaime17'));
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('nato_jaime17'));
+      if (target) target.click();
+    });
+    // Aparece el botón de cargar anteriores (hay más de 50).
+    await page.waitForFunction(() => document.getElementById('btnChatLoadOlder') !== null);
+    const inicial = await page.evaluate(() => document.querySelectorAll('#chatMessages .chat-bubble').length);
+    expect(inicial).toBe(50);
+
+    await page.click('#btnChatLoadOlder');
+    await page.waitForFunction((n) => document.querySelectorAll('#chatMessages .chat-bubble').length > n, inicial);
+    const despues = await page.evaluate(() => document.querySelectorAll('#chatMessages .chat-bubble').length);
+    expect(despues).toBeGreaterThan(inicial);
+    // El mensaje más viejo real quedó cargado.
+    const texto = await page.evaluate(() => document.getElementById('chatMessages').textContent);
+    expect(texto).toContain('Mensaje histórico 1');
+  });
 });

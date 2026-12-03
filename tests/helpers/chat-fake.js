@@ -14,6 +14,19 @@
     zernio_messages: [{"id":"m-real-1","conversation_id":"2370888470323276","direction":"in","body":"Esas fotos las tengo en video jajajajaa","attachment":null,"status":"received","occurred_at":"2025-08-31T18:22:07Z"},{"id":"m-real-2","conversation_id":"2370888470323276","direction":"in","body":"3513224181","attachment":null,"status":"received","occurred_at":"2025-08-31T18:22:17Z"},{"id":"m-real-3","conversation_id":"2370888470323276","direction":"in","body":"Agendame putito","attachment":null,"status":"received","occurred_at":"2025-08-31T18:22:24Z"},{"id":"m-real-4","conversation_id":"1776369963689351","direction":"out","body":"Una tanga me hace falta 🤭","attachment":null,"status":"delivered","occurred_at":"2026-08-21T18:24:29Z"},{"id":"m-real-5","conversation_id":"1776369963689351","direction":"in","body":"No tienen elástico ya","attachment":null,"status":"delivered","occurred_at":"2026-08-21T21:24:33Z"},{"id":"m-real-6","conversation_id":"4461450247458468","direction":"in","body":"","attachment":{"url":"https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=18134851132655931","type":"share","originalType":"story_mention"},"status":"received","occurred_at":"2026-09-25T19:18:00Z"},{"id":"e028791f-198f-47be-92c5-9436422b812c","conversation_id":"1160417593151222","direction":"in","body":"","attachment":{"type":"template","payload":{"generic":{"elements":[{"title":"Eres asesor inmobiliario?\n\nSi lo eres o te interesa serlo has click aqui abajo, que tengo una sorpresa para ti 👇","buttons":[{"type":"postback","title":"¡Sí, mándamela!","payload":"ACT::a66298f0d95c09b33b11bfdaf8107d4f"}]}]}}},"status":"received","occurred_at":"2026-11-29T15:26:15Z"}],
     properties: [], owners: [], owner_tasks: [], lead_tasks: [], visits: [], tasaciones: []
   }, window.__HARNESS_LOG, { mutate: true });
+  // 55 mensajes extra para nato_jaime17 → fuerza la paginación (CHAT_PAGE_SIZE=50).
+  (function () {
+    var store = window.__FAKE_PG.store();
+    for (var i = 1; i <= 55; i++) {
+      store.zernio_messages.push({
+        id: 'gen-' + i, conversation_id: '2370888470323276',
+        direction: i % 2 ? 'in' : 'out', body: 'Mensaje histórico ' + i,
+        attachment: null, status: 'received',
+        occurred_at: new Date(Date.UTC(2025, 7, 31, 18, 0, 0) + i * 60000).toISOString()
+      });
+    }
+  })();
+
   client.auth.getSession = function () {
     return Promise.resolve({ data: { session: { user: { id: UID, email: 'dueno@test.com' }, access_token: 'fake-jwt' }, error: null } });
   };

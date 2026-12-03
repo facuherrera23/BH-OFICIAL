@@ -3937,6 +3937,7 @@ window.exportAnomaliesCSV = async function() {
      ------------------------------------------------ */
   document.body.dataset.bhChatVarsStart = 'true';
   let _chatRealtimeChannel = null;
+  let _chatOldestAt = null; /* occurred_at del mensaje más viejo cargado (paginación "Cargar anteriores") */
   let _coreRealtimeChannel = null;
   let _chatCurrentConv = null;
 
@@ -3963,6 +3964,11 @@ async function loadChatRedes() {
       navigateTo('tab-dashboard');
       return;
     }
+
+    /* Paginación del chat: los ÚLTIMOS 50 mensajes + "Cargar anteriores".
+       Declarado al INICIO del módulo (antes de cualquier await) para que no
+       quede en TDZ si algo falla durante el boot. */
+    const CHAT_PAGE_SIZE = 50;
 
     // Referencias DOM
     const searchEl = $('#chatSearch');
@@ -4079,9 +4085,11 @@ on(chip, 'click', () => {
     // Cargar conversaciones inicial
     await loadConversations();
 
-    // Realtime
-    setupRealtime();
-    setupCoreRealtime();
+    // Realtime: blindado — si falla la suscripción NO puede abortar el módulo
+    // (antes: un throw acá dejaba CHAT_PAGE_SIZE sin inicializar y el chat
+    // moría con "Cannot access 'CHAT_PAGE_SIZE' before initialization").
+    try { setupRealtime(); } catch (e) { logError('chat setupRealtime error:', e); }
+    try { setupCoreRealtime(); } catch (e) { logError('chat setupCoreRealtime error:', e); }
 
     // Funciones auxiliares
     async function loadConversations() {
@@ -4220,6 +4228,7 @@ on(chip, 'click', () => {
       if (error || !data) { showToast('No se pudo abrir la conversación', 'error'); return; }
 
       _chatCurrentConv = data;
+      _chatOldestAt = null; /* reset de la paginación al cambiar de conversación */
 
       // Match chat ↔ CRM por teléfono/handle
       let matchedLead = null;
@@ -4477,6 +4486,24 @@ on(chip, 'click', () => {
       if (host && host.parentElement) host.parentElement.insertBefore(banner, host);
     }
 
+    function bubbleHtml(m) {
+      const isOut = m.direction === 'out';
+      const ticks = getTicks(m.status);
+      return `
+        <div class="chat-bubble ${isOut ? 'out' : 'in'}" data-msg-id="${esc(m.id)}" style="
+          display:flex; flex-direction:column; max-width:75%; ${isOut ? 'align-self:flex-end; margin-left:auto;' : 'align-self:flex-start; margin-right:auto;'}
+        ">
+          <div style="background:${m.direction === 'out' ? 'var(--accent)' : 'rgba(255,255,255,0.05)'}; color:#fff; padding:10px 14px; border-radius:${m.direction === 'out' ? '18px 18px 4px 18px' : '18px 18px 18px 4px'}; max-width:100%; word-wrap:break-word;">
+            ${renderBody(m)}
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:10px; color:var(--text-dim); ${isOut ? 'justify-content:flex-end;' : ''}">
+            <span>${m.occurred_at ? new Date(m.occurred_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+            ${isOut ? `<span class="tick-icon ${m.status || ''}">${ticks}</span>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
     async function loadMessages(convId) {
       if (!messagesEl) return;
       messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:40px 20px; color:var(--text-dim);">Cargando mensajes...</div>';
@@ -4485,8 +4512,8 @@ on(chip, 'click', () => {
           .from('zernio_messages')
           .select('id, direction, body, status, attachment, occurred_at')
           .eq('conversation_id', convId)
-          .order('occurred_at', { ascending: true })
-          .limit(100);
+          .order('occurred_at', { ascending: false })
+          .limit(CHAT_PAGE_SIZE);
         if (error) throw error;
 
         if (!data || data.length === 0) {
@@ -4494,30 +4521,66 @@ on(chip, 'click', () => {
           return;
         }
 
-        messagesEl.innerHTML = data.map(m => {
-          const isOut = m.direction === 'out';
-          const time = m.occurred_at ? new Date(m.occurred_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
-          const ticks = getTicks(m.status);
-          return `
-            <div class="chat-bubble ${isOut ? 'out' : 'in'}" data-msg-id="${esc(m.id)}" style="
-              display:flex; flex-direction:column; max-width:75%; ${isOut ? 'align-self:flex-end; margin-left:auto;' : 'align-self:flex-start; margin-right:auto;'}
-            ">
-              <div style="background:${m.direction === 'out' ? 'var(--accent)' : 'rgba(255,255,255,0.05)'}; color:#fff; padding:10px 14px; border-radius:${m.direction === 'out' ? '18px 18px 4px 18px' : '18px 18px 18px 4px'}; max-width:100%; word-wrap:break-word;">
-                ${renderBody(m)}
-              </div>
-              <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:10px; color:var(--text-dim); ${isOut ? 'justify-content:flex-end;' : ''}">
-                <span>${new Date(m.occurred_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span>
-                ${isOut ? `<span class="tick-icon ${m.status || ''}">${ticks}</span>` : ''}
-              </div>
-            </div>
-          `;
-        }).join('');
+        // La query viene descendente (más recientes primero): se invierte para
+        // pintar cronológico. `data.length === PAGE_SIZE` sugiere que hay más.
+        const ordered = data.slice().reverse();
+        _chatOldestAt = ordered[0]?.occurred_at || null;
+        const hasMore = data.length === CHAT_PAGE_SIZE;
 
-        // Scroll to bottom
+        messagesEl.innerHTML = (hasMore
+          ? '<button type="button" id="btnChatLoadOlder" style="display:block; margin:0 auto 10px; padding:6px 14px; font-size:12px; border:1px solid var(--border-input); border-radius:999px; background:transparent; color:var(--accent); cursor:pointer;"><i class="fas fa-clock-rotate-left"></i> Cargar anteriores</button>'
+          : '') + ordered.map(bubbleHtml).join('');
+
+        if (hasMore) {
+          const btn = $('#btnChatLoadOlder');
+          if (btn) btn.onclick = () => loadOlderMessages(convId);
+        }
+        wireAttachmentFallbacks(messagesEl);
         messagesEl.scrollTop = messagesEl.scrollHeight;
       } catch (err) {
         logError('loadMessages error:', err);
         messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:40px 20px; color:var(--danger);">Error cargando mensajes</div>';
+      }
+    }
+
+    /* Cargar mensajes ANTERIORES (paginación hacia atrás): trae la tanda
+       previa a _chatOldestAt y la prepende, conservando la posición del
+       scroll para no saltar al fondo. */
+    async function loadOlderMessages(convId) {
+      const btn = $('#btnChatLoadOlder');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Cargando...'; }
+      try {
+        let q = window.supabaseClient
+          .from('zernio_messages')
+          .select('id, direction, body, status, attachment, occurred_at')
+          .eq('conversation_id', convId)
+          .order('occurred_at', { ascending: false })
+          .limit(CHAT_PAGE_SIZE);
+        if (_chatOldestAt) q = q.lt('occurred_at', _chatOldestAt);
+        const { data, error } = await q;
+        if (error) throw error;
+        if (!data || data.length === 0) {
+          if (btn) btn.outerHTML = '<div style="text-align:center; font-size:11px; color:var(--text-dim); margin-bottom:10px;">No hay más mensajes</div>';
+          return;
+        }
+        const ordered = data.slice().reverse();
+        _chatOldestAt = ordered[0]?.occurred_at || _chatOldestAt;
+        const prevScrollHeight = messagesEl.scrollHeight;
+        const prevScrollTop = messagesEl.scrollTop;
+        const olderHtml = ordered.map(bubbleHtml).join('');
+        if (btn) btn.insertAdjacentHTML('afterend', olderHtml);
+        wireAttachmentFallbacks(messagesEl);
+        // Mantener la posición: el contenido nuevo queda ARRIBA, no salta.
+        messagesEl.scrollTop = prevScrollTop + (messagesEl.scrollHeight - prevScrollHeight);
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fas fa-clock-rotate-left"></i> Cargar anteriores';
+          if (data.length < CHAT_PAGE_SIZE) btn.outerHTML = '<div style="text-align:center; font-size:11px; color:var(--text-dim); margin-bottom:10px;">No hay más mensajes</div>';
+        }
+      } catch (err) {
+        logError('loadOlderMessages error:', err);
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-clock-rotate-left"></i> Cargar anteriores'; }
+        showToast('Error cargando anteriores', 'error');
       }
     }
 
@@ -4629,24 +4692,53 @@ on(chip, 'click', () => {
       const url = att.url || att.link || '';
       if (!url) return '';
       const type = String(att.type || '').toLowerCase();
-      if (type === 'image' || /\.(jpe?g|png|gif|webp)(\?|$)/i.test(url)) {
-        return `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="" style="max-width:220px; max-height:220px; border-radius:12px; display:block; margin-top:6px;" loading="lazy" /></a>`;
+      /* IG usa 'share' para historias/imágenes compartidas, y los stickers/GIFs
+         llegan como 'animated_image', 'sticker', 'gif' o con extensión .gif.
+         Antes solo 'image' o la extensión → salía un link "Adjunto" en vez de
+         la imagen (caso Marcia Gabriela Calles, 03/12/2026). */
+      const isImage = ['image', 'share', 'story_mention', 'animated_image', 'animatedimage', 'sticker', 'gif', 'photo'].includes(type)
+        || att.originalType === 'story_mention' || att.isStoryMention === true
+        || /\.(jpe?g|png|gif|webp|avif|bmp|svg)(\?|$)/i.test(url);
+      if (isImage) {
+        /* data-att-url: el fallback a link se engancha por listener (la CSP no
+           permite onerror inline). Si la URL del CDN de IG está vencida, se
+           cambia la imagen por el link "Adjunto" para poder abrirla igual. */
+        return `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" data-att-url="${esc(url)}" alt="" style="max-width:240px; max-height:240px; border-radius:12px; display:block; margin-top:6px;" loading="lazy" /></a>`;
       }
-      if (type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
-        return `<video src="${esc(url)}" controls style="max-width:220px; border-radius:12px; display:block; margin-top:6px;"></video>`;
+      if (type === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) {
+        return `<video src="${esc(url)}" controls style="max-width:240px; border-radius:12px; display:block; margin-top:6px;"></video>`;
       }
-      if (type === 'audio' || /\.(mp3|ogg|wav|m4a)(\?|$)/i.test(url)) {
-        return `<audio src="${esc(url)}" controls style="max-width:220px; display:block; margin-top:6px;"></audio>`;
+      if (type === 'audio' || /\.(mp3|ogg|wav|m4a|aac)(\?|$)/i.test(url)) {
+        return `<audio src="${esc(url)}" controls style="max-width:240px; display:block; margin-top:6px;"></audio>`;
       }
       const name = att.name || 'Adjunto';
       return `<a href="${esc(url)}" target="_blank" rel="noopener" style="display:flex; align-items:center; gap:6px; margin-top:6px; color:var(--accent); font-size:12px;"><i class="fas fa-paperclip"></i> ${esc(name)}</a>`;
+    }
+
+    /* Fallback de imágenes rotas (CDN de IG vencido): la CSP no permite
+       onerror inline, así que se engancha por listener. Si la imagen no carga,
+       se reemplaza por el link "Adjunto" para poder abrirla/descargarla. */
+    function wireAttachmentFallbacks(container) {
+      if (!container) return;
+      container.querySelectorAll('img[data-att-url]').forEach(img => {
+        if (img.dataset.fallbackBound) return;
+        img.dataset.fallbackBound = '1';
+        img.addEventListener('error', function () {
+          const url = this.dataset.attUrl || this.src;
+          const a = document.createElement('a');
+          a.href = url; a.target = '_blank'; a.rel = 'noopener';
+          a.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin-top:6px;color:var(--accent);font-size:12px;';
+          a.innerHTML = '<i class="fas fa-paperclip"></i> Adjunto (abrir)';
+          this.replaceWith(a);
+        });
+      });
     }
 
     function renderBody(m) {
       if (m.status === 'deleted') {
         return '<span style="opacity:0.6; font-style:italic;"><i class="fas fa-ban"></i> Mensaje eliminado</span>';
       }
-      const att = m.attachment;
+      const att = m.attachment || (Array.isArray(m.attachments) && m.attachments.length ? m.attachments[0] : null);
       /* Plantillas de IG (botones / generic template): el texto del mensaje
          vive en attachment.payload.generic.elements[].title y m.body llega
          VACÍO → la burbuja salía en blanco (el "no cargan los mensajes" del
@@ -4714,6 +4806,7 @@ on(chip, 'click', () => {
         </div>
       `;
       messagesEl.appendChild(div);
+      wireAttachmentFallbacks(div);
       const isNearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 150;
       if (isNearBottom) { messagesEl.scrollTop = messagesEl.scrollHeight; }
     }
