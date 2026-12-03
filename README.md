@@ -79,7 +79,7 @@
 | Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
 | Migraciones SQL | **204** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **101** (100 previos + el guard anti-drift de este README) (+ 5 unitarios `node --test` + 15 harnesses browser) | `tests/` |
+| Specs Playwright | **103** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 5 unitarios `node --test` + 16 harnesses browser) | `tests/` |
 | Suite E2E | **1.156 passed · 3 skipped · 0 failed** (1.159 tests, corrida completa del 02/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
@@ -206,7 +206,7 @@
 | **Chat** | Zernio (WhatsApp, Instagram, Facebook, Web) |
 | **Medición** | Cloudflare Web Analytics (beacon) + **first-party** sin cookies (`page_events`) + GA4/Clarity sólo con consentimiento `'all'` |
 | **Deploy** | Cloudflare Pages (estático) + Supabase Edge Functions |
-| **Testing** | Playwright (E2E, 101 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
+| **Testing** | Playwright (E2E, 103 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
 | **CI/CD** | GitHub Actions (`deploy.yml` + `ficha-generate.yml`) |
 
 ---
@@ -407,7 +407,7 @@ BH-OFICIAL/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
 │   └── migrations/               # 204 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (101 specs + 5 unitarios + 15 harnesses browser)
+├── tests/                        # Suite E2E Playwright (103 specs + 5 unitarios + 16 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -2438,6 +2438,8 @@ con error ya no dice "N avisos consultados" — mentía).
 
 **Acciones del inbox:** ver contexto lateral (propiedad/lead/visitas), crear lead, agendar visita, asignar broker, marcar leído y enviar mensaje.
 
+**Auto-curación y diagnóstico del sync (03/12/2026):** el cron solo traía mensajes de conversaciones con actividad nueva → las importadas antes quedaban vacías para siempre ("Sin mensajes aún"). Ahora `zernio-sync` también importa mensajes de conversaciones con 0 mensajes en DB (máx 3 por corrida). Acciones manuales con `x-sync-secret`: `backfill_messages` (trae mensajes de todas las conversaciones, dedup por `platform_message_id`), `diagnose` (respuesta cruda de la Inbox API + prueba de upsert) y `diagnose_messages` (mensajes crudos de una conversación). Guards: `tests/zernio-chat.spec.js` + `tests/chat-redes-ui.spec.js` (harness con datos reales).
+
 ---
 
 ## 🛡️ Centro de Supervisión
@@ -2824,15 +2826,15 @@ supabase functions deploy <slug> --no-verify-jwt  # webhooks y cron
 
 ```bash
 npm run lint        # node --check sobre admin-app.js y landing-app.js
-npm test            # Playwright: 101 specs (los de admin requieren BH_TEST_ADMIN_EMAIL / BH_TEST_ADMIN_PASSWORD)
+npm test            # Playwright: 103 specs (los de admin requieren BH_TEST_ADMIN_EMAIL / BH_TEST_ADMIN_PASSWORD)
 npm run test:unit   # tests unitarios node --test (5 archivos: utils.js, mapper de La Voz, etc.)
 npm run syntax      # node --check de TODOS los JS del repo (scripts/syntax-run-all.mjs)
 ```
 
-**Estado real (02/12/2026, corrida completa): 1.159 tests · 1.156 passed · 3 skipped · 0 failed.**
-El repo tiene **101 specs** Playwright (100 previos + el
-guard anti-drift de este README) + **5 suites**
-unitarias `node --test` + **15 harnesses** de browser (HTML que evalúan el JS real contra un cliente Supabase
+**Estado real (03/12/2026, corrida completa): 1.167 tests · 1.164 passed · 3 skipped · 0 failed.**
+El repo tiene **103 specs** Playwright (100 previos + el
+guard anti-drift de este README + 2 de Chat Redes) + **5 suites**
+unitarias `node --test` + **16 harnesses** de browser (HTML que evalúan el JS real contra un cliente Supabase
 falso).
 
 > Los 3 skipped son tests que dependen de credenciales del panel (`BH_TEST_ADMIN_EMAIL` /
