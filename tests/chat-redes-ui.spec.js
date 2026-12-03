@@ -265,4 +265,44 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
     const lista = await page.evaluate(() => document.getElementById('chatConversationsList').textContent);
     expect(lista).not.toContain('Santiago Rubio');
   });
+
+  test('búsqueda dentro de la conversación filtra las burbujas por texto', async ({ page }) => {
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('nato_jaime17'));
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('nato_jaime17'));
+      if (target) target.click();
+    });
+    await page.waitForFunction(() => document.querySelectorAll('#chatMessages .chat-bubble').length > 0);
+    const total = await page.evaluate(() => document.querySelectorAll('#chatMessages .chat-bubble').length);
+
+    // Buscar un texto que solo está en UN mensaje → solo esa burbuja queda visible.
+    // El input tiene un guard de autofill (readonly hasta enfocar): se setea el
+    // valor por JS y se dispara el evento input (como haría el usuario).
+    await page.evaluate(() => {
+      const el = document.getElementById('chatMsgSearch');
+      el.value = 'Agendame putito';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.waitForTimeout(500);
+    const visibles = await page.evaluate(() => Array.from(document.querySelectorAll('#chatMessages .chat-bubble')).filter(b => b.style.display !== 'none').length);
+    expect(visibles).toBeLessThan(total);
+
+    // Limpiar la búsqueda → vuelven todas.
+    await page.evaluate(() => {
+      const el = document.getElementById('chatMsgSearch');
+      el.value = '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.waitForTimeout(500);
+    const todas = await page.evaluate(() => Array.from(document.querySelectorAll('#chatMessages .chat-bubble')).filter(b => b.style.display !== 'none').length);
+    expect(todas).toBe(total);
+  });
 });

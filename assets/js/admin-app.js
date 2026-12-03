@@ -3965,6 +3965,28 @@ async function loadChatRedes() {
       return;
     }
 
+    /* Notificación sonora al llegar un mensaje entrante (03/12/2026): un blip
+       corto por WebAudio (sin archivos externos, sin depender de la red). Se
+       reproduce solo cuando hay actividad nueva de otro contacto. */
+    let _chatAudioCtx = null;
+    function playChatNotification() {
+      try {
+        if (!_chatAudioCtx) _chatAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const ctx = _chatAudioCtx;
+        if (ctx.state === 'suspended') ctx.resume();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(880, ctx.currentTime);
+        o.frequency.exponentialRampToValueAtTime(660, ctx.currentTime + 0.12);
+        g.gain.setValueAtTime(0.0001, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + 0.2);
+      } catch (_) { /* audio no disponible: no bloquea nada */ }
+    }
+
     /* Paginación del chat: los ÚLTIMOS 50 mensajes + "Cargar anteriores".
        Declarado al INICIO del módulo (antes de cualquier await) para que no
        quede en TDZ si algo falla durante el boot. */
@@ -4065,6 +4087,22 @@ on(chip, 'click', () => {
         }
       });
 
+      /* Búsqueda dentro de la conversación abierta (03/12/2026): filtra las
+         burbujas visibles por texto (cliente, sin tocar la DB). Si el texto
+         buscado está en mensajes más viejos, "Cargar anteriores" los trae. */
+      const msgSearchEl = $('#chatMsgSearch');
+      if (msgSearchEl && !msgSearchEl.dataset.bound) {
+        msgSearchEl.dataset.bound = '1';
+        msgSearchEl.addEventListener('input', debounce(() => {
+          const q = msgSearchEl.value.toLowerCase().trim();
+          (messagesEl.querySelectorAll('.chat-bubble') || []).forEach(b => {
+            if (!q) { b.style.display = ''; return; }
+            const match = (b.textContent || '').toLowerCase().includes(q);
+            b.style.display = match ? '' : 'none';
+          });
+        }, 150));
+      }
+
       if (composerTextarea && !composerTextarea.dataset.autosizeBound) {
         composerTextarea.dataset.autosizeBound = '1';
         composerTextarea.addEventListener('input', () => {
@@ -4108,7 +4146,12 @@ on(chip, 'click', () => {
         renderConversations(data || []);
       } catch (err) {
         logError('loadConversations error:', err);
-        listEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:40px 20px; color:var(--danger);">Error al cargar conversaciones</div>';
+        /* Con botón de reintento (antes quedaba un texto muerto y había que
+           recargar la página entera). */
+        listEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:40px 20px; color:var(--danger);">Error al cargar conversaciones</div>' +
+          '<div style="text-align:center;"><button type="button" id="btnChatRetryLoad" style="padding:6px 14px; font-size:12px; border:1px solid var(--border-input); border-radius:999px; background:transparent; color:var(--accent); cursor:pointer;"><i class="fas fa-rotate-right"></i> Reintentar</button></div>';
+        const retryBtn = document.getElementById('btnChatRetryLoad');
+        if (retryBtn) retryBtn.onclick = () => loadConversations();
       }
     }
 
@@ -4872,6 +4915,13 @@ on(chip, 'click', () => {
       if (type === 'audio' || /\.(mp3|ogg|wav|m4a|aac)(\?|$)/i.test(url)) {
         return `<audio src="${esc(url)}" controls style="max-width:240px; display:block; margin-top:6px;"></audio>`;
       }
+      /* Documentos: PDF se previsualiza INLINE con un visor propio (no abrir
+         otra ventana). Otros archivos van como chip de descarga. */
+      const isPdf = ['file', 'document', 'pdf'].includes(type) || /\.pdf(\?|$)/i.test(url) || /application\/pdf/i.test(att.mimeType || att.mime_type || '');
+      if (isPdf) {
+        return `<details style="margin-top:6px; max-width:420px;"><summary style="cursor:pointer; font-size:12px; color:var(--accent);"><i class="fas fa-file-pdf"></i> Ver documento (PDF)</summary>` +
+          `<iframe src="${esc(url)}" title="Documento PDF" style="width:100%; height:480px; border:1px solid var(--border-input); border-radius:10px; margin-top:6px; background:#fff;"></iframe></details>`;
+      }
       const name = att.name || 'Adjunto';
       return `<a href="${esc(url)}" target="_blank" rel="noopener" style="display:flex; align-items:center; gap:6px; margin-top:6px; color:var(--accent); font-size:12px;"><i class="fas fa-paperclip"></i> ${esc(name)}</a>`;
     }
@@ -5135,6 +5185,7 @@ on(chip, 'click', () => {
           const now = Date.now();
           const toastOk = now - _lastIncomingToastAt > 3000; // throttle
           if (toastOk) _lastIncomingToastAt = now;
+          if (isIncoming && toastOk) playChatNotification();
           if (!_chatCurrentConv || m.conversation_id !== _chatCurrentConv.id) {
             loadConversations(); // actualizar badge
             if (isIncoming && toastOk) showToast('Nuevo mensaje entrante', 'info');
