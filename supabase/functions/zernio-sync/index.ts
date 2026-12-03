@@ -297,6 +297,23 @@ Deno.serve(async (req: Request) => {
         }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
 
+    if (body.action === 'attachment_probe') {
+        // Diagnóstico del refresh de adjuntos: qué devuelve el refreshUrl de
+        // Zernio (¿bytes o JSON con URL fresca?). Read-only.
+        const refreshUrl = String(body.refreshUrl ?? '');
+        const res = await fetch(refreshUrl, { headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': '*/*' } });
+        const ct = res.headers.get('content-type') || '';
+        const buf = new Uint8Array(await res.arrayBuffer());
+        let preview = '';
+        if (ct.includes('json') || ct.includes('text')) {
+          preview = new TextDecoder().decode(buf.slice(0, 600));
+        }
+        return new Response(JSON.stringify({
+          ok: res.ok, status: res.status, content_type: ct, bytes: buf.length,
+          preview,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
     const convs = await fetchAllConversations(apiKey);
     if (convs.length === 0) {
         log('warn', { error: 'sin conversaciones o fallo de API', duration_ms: Date.now() - t0 });

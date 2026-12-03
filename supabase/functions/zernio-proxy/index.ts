@@ -817,6 +817,28 @@ case 'mark_read': {
                 const result = await actListFacebookPages(body);
                 return respond(200, result, req);
             }
+            case 'attachment': {
+                /* Refresco de adjuntos IG (03/12/2026): las URLs del CDN de IG
+                   vencen (404) y el usuario no ve las imágenes. El proxy pide el
+                   asset a Zernio con la API key server-side y lo devuelve en
+                   base64 (el navegador lo convierte a blob y lo muestra inline,
+                   sin abrir otra ventana). Si la plataforma ya no lo tiene,
+                   devolvemos unavailable:true para mostrar un placeholder. */
+                const refreshUrl = String(body.refreshUrl ?? '');
+                if (!refreshUrl.startsWith('https://')) return respond(400, { error: 'refreshUrl inválida' }, req);
+                const apiKey = await getZernioApiKey();
+                const res = await fetch(refreshUrl, { headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': '*/*' } });
+                if (!res.ok) {
+                    return respond(200, { unavailable: true, status: res.status }, req);
+                }
+                const ct = res.headers.get('content-type') || 'application/octet-stream';
+                const buf = new Uint8Array(await res.arrayBuffer());
+                // Cap 15 MB por adjunto (memoria del edge function).
+                if (buf.length > 15 * 1024 * 1024) return respond(200, { error: 'Adjunto demasiado grande', unavailable: true }, req);
+                let bin = '';
+                for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+                return respond(200, { ok: true, content_type: ct, base64: btoa(bin) }, req);
+            }
             default:
                 return respond(400, { error: `Acción desconocida: ${action}` }, req);
         }

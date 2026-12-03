@@ -25,6 +25,13 @@
         occurred_at: new Date(Date.UTC(2025, 7, 31, 18, 0, 0) + i * 60000).toISOString()
       });
     }
+    // Una imagen VÁLIDA (png 1x1 en data URL) para probar render + lightbox.
+    store.zernio_messages.push({
+      id: 'img-valida', conversation_id: '4461450247458468', direction: 'in',
+      body: 'Mirá esta foto',
+      attachment: { type: 'image', url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' },
+      status: 'received', occurred_at: '2026-09-25T19:20:00Z'
+    });
   })();
 
   client.auth.getSession = function () {

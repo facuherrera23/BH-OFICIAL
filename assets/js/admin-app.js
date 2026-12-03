@@ -4700,13 +4700,19 @@ on(chip, 'click', () => {
         || att.originalType === 'story_mention' || att.isStoryMention === true
         || /\.(jpe?g|png|gif|webp|avif|bmp|svg)(\?|$)/i.test(url);
       if (isImage) {
-        /* data-att-url: el fallback a link se engancha por listener (la CSP no
-           permite onerror inline). Si la URL del CDN de IG está vencida, se
-           cambia la imagen por el link "Adjunto" para poder abrirla igual. */
-        return `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" data-att-url="${esc(url)}" alt="" style="max-width:240px; max-height:240px; border-radius:12px; display:block; margin-top:6px;" loading="lazy" /></a>`;
+        /* Sin <a target=_blank>: la imagen se abre en un LIGHTBOX dentro de la
+           app (pedido del dueño: ver todo sin abrir otra ventana). data-att-url
+           y data-att-refresh alimentan el refresco del asset cuando el CDN de
+           IG venció (404) y el click-to-zoom del lightbox. */
+        const refresh = att.refreshUrl || att.refresh_url || '';
+        return `<img src="${esc(url)}" data-att-url="${esc(url)}" data-att-refresh="${esc(refresh)}" alt="" style="max-width:240px; max-height:240px; border-radius:12px; display:block; margin-top:6px; cursor:zoom-in;" loading="lazy" />`;
       }
-      if (type === 'video' || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) {
-        return `<video src="${esc(url)}" controls style="max-width:240px; border-radius:12px; display:block; margin-top:6px;"></video>`;
+      if (type === 'video' || type === 'animated_image' || type === 'gif' || /\.(mp4|webm|mov|m4v|gif)(\?|$)/i.test(url)) {
+        /* Los GIFs de IG llegan como mp4 (animated_image): autoplay en loop,
+           muteados y playsinline para que se vean como GIF, no como video. */
+        const isGif = type === 'animated_image' || type === 'gif' || /\.gif(\?|$)/i.test(url);
+        const attrs = isGif ? 'autoplay loop muted playsinline' : 'controls';
+        return `<video src="${esc(url)}" ${attrs} style="max-width:240px; border-radius:12px; display:block; margin-top:6px;"></video>`;
       }
       if (type === 'audio' || /\.(mp3|ogg|wav|m4a|aac)(\?|$)/i.test(url)) {
         return `<audio src="${esc(url)}" controls style="max-width:240px; display:block; margin-top:6px;"></audio>`;
@@ -4715,21 +4721,68 @@ on(chip, 'click', () => {
       return `<a href="${esc(url)}" target="_blank" rel="noopener" style="display:flex; align-items:center; gap:6px; margin-top:6px; color:var(--accent); font-size:12px;"><i class="fas fa-paperclip"></i> ${esc(name)}</a>`;
     }
 
-    /* Fallback de imágenes rotas (CDN de IG vencido): la CSP no permite
-       onerror inline, así que se engancha por listener. Si la imagen no carga,
-       se reemplaza por el link "Adjunto" para poder abrirla/descargarla. */
+    /* Media del chat: (1) click en una imagen abre un LIGHTBOX dentro de la
+       app (no otra ventana); (2) si la imagen no carga (CDN de IG vencido),
+       se pide el asset fresco al proxy y se muestra como blob; si la
+       plataforma ya no lo tiene, placeholder "Adjunto no disponible".
+       Todo por listeners (la CSP no permite onerror/onclick inline). */
+    async function fetchAttachmentBlob(refreshUrl) {
+      const session = await window.supabaseClient.auth.getSession();
+      const res = await fetch(`${window.BH_CONFIG.SUPABASE_URL}/functions/v1/zernio-proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.data.session?.access_token}` },
+        body: JSON.stringify({ action: 'attachment', refreshUrl }),
+      });
+      const data = await res.json();
+      if (data.unavailable || !data.base64) return null;
+      const bin = atob(data.base64);
+      const buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      return new Blob([buf], { type: data.content_type || 'image/jpeg' });
+    }
+
+    function openChatLightbox(src) {
+      let box = document.getElementById('chatLightbox');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'chatLightbox';
+        box.style.cssText = 'position:fixed;inset:0;z-index:10080;background:rgba(2,3,5,0.85);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);cursor:zoom-out;';
+        box.innerHTML = '<img id="chatLightboxImg" style="max-width:92vw;max-height:92vh;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,0.6);" alt="" />' +
+          '<button type="button" id="chatLightboxClose" aria-label="Cerrar" style="position:absolute;top:18px;right:22px;background:none;border:none;color:#fff;font-size:28px;cursor:pointer;"><i class="fas fa-xmark"></i></button>';
+        box.addEventListener('click', () => { box.style.display = 'none'; });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') box.style.display = 'none'; });
+        document.body.appendChild(box);
+      }
+      document.getElementById('chatLightboxImg').src = src;
+      box.style.display = 'flex';
+    }
+
     function wireAttachmentFallbacks(container) {
       if (!container) return;
       container.querySelectorAll('img[data-att-url]').forEach(img => {
         if (img.dataset.fallbackBound) return;
         img.dataset.fallbackBound = '1';
-        img.addEventListener('error', function () {
-          const url = this.dataset.attUrl || this.src;
-          const a = document.createElement('a');
-          a.href = url; a.target = '_blank'; a.rel = 'noopener';
-          a.style.cssText = 'display:inline-flex;align-items:center;gap:6px;margin-top:6px;color:var(--accent);font-size:12px;';
-          a.innerHTML = '<i class="fas fa-paperclip"></i> Adjunto (abrir)';
-          this.replaceWith(a);
+        // Click-to-zoom (lightbox en la app).
+        img.addEventListener('click', function () {
+          if (this.dataset.failed === '1') return;
+          openChatLightbox(this.currentSrc || this.src);
+        });
+        // Refresco del asset cuando el CDN de IG venció.
+        img.addEventListener('error', async function () {
+          if (this.dataset.failed === '1') return;
+          this.dataset.failed = '1';
+          const refresh = this.dataset.attRefresh;
+          if (refresh) {
+            try {
+              const blob = await fetchAttachmentBlob(refresh);
+              if (blob) { this.src = URL.createObjectURL(blob); this.dataset.failed = ''; return; }
+            } catch (_) { /* cae al placeholder */ }
+          }
+          // Placeholder de no disponible (la plataforma ya no lo tiene).
+          const ph = document.createElement('div');
+          ph.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:6px;padding:12px;border:1px dashed var(--border-input);border-radius:10px;color:var(--text-dim);font-size:12px;';
+          ph.innerHTML = '<i class="fas fa-image" style="opacity:0.5;"></i> Adjunto no disponible';
+          this.replaceWith(ph);
         });
       });
     }

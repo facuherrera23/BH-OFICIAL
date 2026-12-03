@@ -118,9 +118,9 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
     expect(composer.hint).not.toContain('no se puede responder');
   });
 
-  test('los adjuntos de IG (share/historia) se renderizan como IMAGEN, no como link "Adjunto"', async ({ page }) => {
-    // Marcia Gabriela Calles tiene un share de historia con URL de CDN de IG:
-    // antes salía un link con clip; ahora debe ser un <img>.
+  test('los adjuntos de IG se renderizan como IMAGEN inline (no link "Adjunto") y el click abre el lightbox', async ({ page }) => {
+    // Una imagen válida debe verse inline, y al hacer click abrirse el lightbox
+    // dentro de la app (sin otra ventana).
     await page.goto(HARNESS, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
     await page.waitForTimeout(2000);
@@ -134,12 +134,45 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
       const target = items.find((el) => (el.textContent || '').includes('Marcia Gabriela Calles'));
       if (target) target.click();
     });
-    await page.waitForFunction(() => document.querySelector('#chatMessages img[data-att-url]') !== null);
+    // La imagen válida se renderiza como <img> (no un link con clip).
+    await page.waitForFunction(() => document.querySelector('#chatMessages img[data-att-url^="data:"]') !== null);
     const img = await page.evaluate(() => {
-      const el = document.querySelector('#chatMessages img[data-att-url]');
+      const el = document.querySelector('#chatMessages img[data-att-url^="data:"]');
       return el ? el.getAttribute('src') : null;
     });
-    expect(img).toContain('lookaside.fbsbx.com');
+    expect(img).toContain('data:image/png');
+
+    // Click → se abre el lightbox en la app (dispatch por JS: la imagen de
+    // prueba es 1×1 y el click físico de Playwright es inestable).
+    await page.evaluate(() => {
+      const el = document.querySelector('#chatMessages img[data-att-url^="data:"]');
+      if (el) el.click();
+    });
+    await page.waitForFunction(() => {
+      const box = document.getElementById('chatLightbox');
+      return box && box.style.display === 'flex';
+    });
+    const visible = await page.evaluate(() => document.getElementById('chatLightbox').style.display);
+    expect(visible).toBe('flex');
+  });
+
+  test('un adjunto cuya URL está vencida y no existe en la plataforma muestra placeholder (no imagen rota)', async ({ page }) => {
+    // El share de Marcia (lookaside 404) → refresco falla → placeholder.
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('Marcia Gabriela Calles'));
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('Marcia Gabriela Calles'));
+      if (target) target.click();
+    });
+    await page.waitForFunction(() => (document.getElementById('chatMessages')?.textContent || '').includes('Adjunto no disponible'));
+    expect(true).toBe(true);
   });
 
   test('paginación: con más de 50 mensajes aparece "Cargar anteriores" y carga los más viejos', async ({ page }) => {
