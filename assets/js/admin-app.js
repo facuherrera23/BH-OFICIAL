@@ -4257,7 +4257,11 @@ on(chip, 'click', () => {
       const blocked = windowClosed && isWindowed;
 
       if (blocked) {
-        composerHint.innerHTML = '<i class="fas fa-clock"></i> ' + platform + ' · fuera de ventana 24h — no se puede responder (esperá que el contacto escriba)';
+        /* 03/12/2026 (pedido del dueño): el composer NO se bloquea más por la
+           ventana de 24h. Se muestra el aviso y se deja escribir/enviar: si
+           Meta rechaza, el error real llega en la respuesta del proxy (antes
+           el dueño no podía NI escribir al entrar a un chat viejo). */
+        composerHint.innerHTML = '<i class="fas fa-clock"></i> ' + platform + ' · fuera de ventana 24h — Meta puede rechazar el envío (se intenta igual)';
         composerHint.style.color = 'var(--warning)';
       } else if (data.account?.username) {
         composerHint.innerHTML = '<i class="fas fa-check-circle" style="color:var(--accent);"></i> ' + platform + ' · ventana abierta';
@@ -4267,19 +4271,15 @@ on(chip, 'click', () => {
         composerHint.style.color = 'var(--text-dim)';
       }
 
-      composerTextarea.disabled = blocked;
-      sendBtn.disabled = blocked;
-      if (blocked) {
-        composerTextarea.placeholder = 'Ventana de 24h cerrada — el contacto debe escribir primero';
-      } else {
-        composerTextarea.placeholder = 'Escribe tu respuesta...';
-      }
+      composerTextarea.disabled = false;
+      sendBtn.disabled = false;
+      composerTextarea.placeholder = 'Escribe tu respuesta...';
 
       const attachBtnEl = $('#btnAttachFile');
       const attachInput = $('#chatAttachmentInput');
       const attachPreview = $('#chatAttachPreview');
       if (attachBtnEl && attachInput) {
-        attachBtnEl.disabled = blocked;
+        attachBtnEl.disabled = false;
         attachBtnEl.onclick = () => attachInput.click();
         attachInput.onchange = () => {
           const file = attachInput.files?.[0];
@@ -4646,8 +4646,24 @@ on(chip, 'click', () => {
       if (m.status === 'deleted') {
         return '<span style="opacity:0.6; font-style:italic;"><i class="fas fa-ban"></i> Mensaje eliminado</span>';
       }
-      const bodyHtml = esc(m.body || '');
       const att = m.attachment;
+      /* Plantillas de IG (botones / generic template): el texto del mensaje
+         vive en attachment.payload.generic.elements[].title y m.body llega
+         VACÍO → la burbuja salía en blanco (el "no cargan los mensajes" del
+         chat de Santiago Rubio, 03/12/2026). Se extrae el título/subtítulo. */
+      let text = m.body || '';
+      if (!text && att) {
+        const els = att?.payload?.generic?.elements;
+        if (Array.isArray(els)) {
+          text = els.map(e => [e.title, e.subtitle].filter(Boolean).join('\n'))
+            .filter(Boolean).join('\n\n');
+        }
+        // Historia compartida / share sin texto legible: al menos indicarlo.
+        if (!text && (att.originalType === 'story_mention' || att.isStoryMention) && !att.url) {
+          text = '[Historia compartida]';
+        }
+      }
+      const bodyHtml = esc(text);
       const attHtml = att ? renderAttachment(att) : '';
       return bodyHtml + (attHtml ? (bodyHtml ? '<br/>' : '') + attHtml : '');
     }

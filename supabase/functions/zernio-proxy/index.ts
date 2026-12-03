@@ -304,20 +304,12 @@ async function actSendMessage(body: Record<string, unknown>, userId: string): Pr
     }
 
     if (windowClosed && conv.platform === 'instagram') {
-        log('warn', { action: 'send_message', conv_id: conversationId, error: 'instagram_outside_window', platform_message_id: null });
-        await auditSensitiveAction(
-            supabase,
-            new Request('http://internal', { method: 'POST' }),
-            'send_message',
-            'chat',
-            'conversation',
-            null,
-            `Conv ${conversationId}: IG window closed`,
-            { platform: conv.platform, account_id: conv.account_id },
-            { window_closed: true, blocked: true },
-            { source: 'zernio-proxy', action: 'send_message' }
-        );
-        return { ok: false, window_closed: true, platform: conv.platform, code: 'OUTSIDE_WINDOW', user_message: 'Instagram rechaza mensajes fuera de la ventana de 24h. Esperá a que el contacto te escriba o usá una plantilla aprobada.' };
+        /* 03/12/2026 (pedido del dueño): NO se pre-bloquea el envío por la
+           ventana de 24h. Antes devolvíamos OUTSIDE_WINDOW sin intentarlo y
+           el dueño no podía responder chats viejos. Ahora se INTENTA: si
+           Meta/Zernio rechaza, el error REAL llega en la respuesta (más
+           honesto que adivinar el bloqueo). Queda el warning en el log. */
+        log('warn', { action: 'send_message', conv_id: conversationId, error: 'instagram_outside_window_attempt', platform: conv.platform });
     }
 
     const res = await zernioRequest(`/inbox/conversations/${conversationId}/messages`, {

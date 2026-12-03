@@ -67,14 +67,54 @@ test.describe('Chat Redes — UI con datos reales (harness, sin BD)', () => {
       const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
       if (item) item.click();
     });
+    await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('Katherine Scheibengraf'));
+    await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
+      const target = items.find((el) => (el.textContent || '').includes('Katherine Scheibengraf'));
+      if (target) target.click();
+    });
+    // Katherine NO tiene mensajes en el harness: estado vacío sano.
+    await page.waitForFunction(() => (document.getElementById('chatMessages')?.textContent || '').includes('Sin mensajes aún'));
+    expect(true).toBe(true);
+  });
+
+  test('chat de Santiago Rubio: la plantilla de IG se ve (no queda en blanco) y el composer está habilitado', async ({ page }) => {
+    // Caso REAL del dueño (03/12/2026): el mensaje de Santiago es una plantilla
+    // de IG (body vacío + texto en payload.generic.elements[].title). Antes
+    // renderBody lo dejaba en blanco y el composer quedaba disabled por la
+    // ventana de 24h → "no cargan los mensajes y no puedo escribir".
+    await page.goto(HARNESS, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__CHAT_FAKE_READY === true);
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      const item = document.querySelector('#sidebar .nav-item[data-tab="tab-chat-redes"]');
+      if (item) item.click();
+    });
     await page.waitForFunction(() => (document.getElementById('chatConversationsList')?.textContent || '').includes('Santiago Rubio'));
     await page.evaluate(() => {
       const items = Array.from(document.querySelectorAll('#chatConversationsList .chat-conv-item'));
       const target = items.find((el) => (el.textContent || '').includes('Santiago Rubio'));
       if (target) target.click();
     });
-    // Esa conversación no tiene mensajes en el harness: estado vacío sano.
-    await page.waitForFunction(() => (document.getElementById('chatMessages')?.textContent || '').includes('Sin mensajes aún'));
-    expect(true).toBe(true);
+
+    // El texto de la plantilla TIENE que verse (no una burbuja vacía).
+    await page.waitForFunction(() => (document.getElementById('chatMessages')?.textContent || '').includes('Eres asesor inmobiliario?'));
+    const mensajes = await page.evaluate(() => document.getElementById('chatMessages').textContent);
+    expect(mensajes).toContain('Eres asesor inmobiliario?');
+    expect(mensajes).toContain('sorpresa para ti');
+
+    // El composer está HABILITADO aunque la conversación sea vieja (>24h).
+    const composer = await page.evaluate(() => ({
+      textareaDisabled: document.getElementById('chatComposer')?.disabled,
+      sendDisabled: document.getElementById('btnSendMessage')?.disabled,
+      attachDisabled: document.getElementById('btnAttachFile')?.disabled,
+      hint: document.getElementById('composerPlatformHint')?.textContent || '',
+    }));
+    expect(composer.textareaDisabled).toBe(false);
+    expect(composer.sendDisabled).toBe(false);
+    expect(composer.attachDisabled).toBe(false);
+    // Y NO muestra el texto de bloqueo viejo (el fake no resuelve el join
+    // `account:zernio_accounts`, así que el hint no trae la plataforma real).
+    expect(composer.hint).not.toContain('no se puede responder');
   });
 });
