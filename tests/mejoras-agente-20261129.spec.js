@@ -68,6 +68,14 @@ test.describe('P9 — salud del inventario (solo lectura)', () => {
     expect(html).toContain('id="propHealthDetailBtn"');
     expect(html).toContain('id="propHealthModal"');
     expect(html).toContain('data-close-modal="propHealthModal"');
+    /* El modal vive en la sección MODALES a nivel body, NO dentro del tab:
+       el fadeIn de .tab-module.is-active deja un transform persistente (forwards)
+       que convierte al tab en containing block de position:fixed y el modal
+       quedaba confinado/al scrolls fuera de vista (bug reportado por el dueño). */
+    const modales = html.indexOf('============================================================MODALES');
+    const saludModal = html.indexOf('id="propHealthModal"');
+    expect(modales).toBeGreaterThan(-1);
+    expect(saludModal).toBeGreaterThan(modales);
     /* El modal usa el patrón del panel (.admin-modal > .modal-box). Un <dialog>
        sin showModal() queda invisible: fue el bug reportado por el dueño. */
     expect(html).not.toMatch(/<dialog[^>]*id="propHealthModal"|<dialog[^>]*class="modal-box"/);

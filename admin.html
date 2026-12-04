@@ -544,15 +544,9 @@
 <span id="propHealthBody" class="prop-health-body">Calculando…</span>
 <button type="button" id="propHealthDetailBtn" class="btn-luxury-action" style="background:rgba(255,255,255,0.06); border:1px solid var(--border-subtle); font-size:11px; padding:4px 10px;">Ver detalles</button>
 </div>
-<div class="admin-modal" id="propHealthModal">
-<div class="modal-box" style="max-width:680px;">
-<div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
-<h3 style="margin:0; font-size:16px;"><i class="fas fa-heart-pulse"></i> Salud del inventario — detalles</h3>
-<button type="button" class="modal-x-close" data-close-modal="propHealthModal" aria-label="Cerrar"><i class="fas fa-xmark"></i></button>
-</div>
-<div id="propHealthDetail" style="font-size:12.5px; color:var(--text-secondary); max-height:60vh; overflow:auto;"></div>
-</div>
-</div>
+<!-- El modal de salud vive a nivel de body (sección MODALES de abajo): dentro del
+     tab-module el fadeIn con forwards deja un transform persistente que lo vuelve
+     containing block de position:fixed y el modal queda confinado al tab. -->
 <div id="propBulkBar" class="props-bulk-bar">
 <span id="propBulkCount" class="props-bulk-count"></span>
 <select id="propBulkAgentSelect" class="props-bulk-select">
@@ -2454,6 +2448,16 @@
 </div>
 <!-- /app-layout -->
 <!-- ============================================================MODALES============================================================ -->
+<!-- MODAL SALUD DEL INVENTARIO (a nivel body: los modales NO viven dentro de tabs) -->
+<div class="admin-modal" id="propHealthModal">
+<div class="modal-box" style="max-width:680px;">
+<div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
+<h3 style="margin:0; font-size:16px;"><i class="fas fa-heart-pulse"></i> Salud del inventario — detalles</h3>
+<button type="button" class="modal-x-close" data-close-modal="propHealthModal" aria-label="Cerrar"><i class="fas fa-xmark"></i></button>
+</div>
+<div id="propHealthDetail" style="font-size:12.5px; color:var(--text-secondary); max-height:60vh; overflow:auto;"></div>
+</div>
+</div>
 <!-- MODAL PROPIEDAD -->
 <div class="admin-modal" id="propertyModal">
 <div class="modal-box modal-box--xl">
