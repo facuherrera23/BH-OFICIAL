@@ -29,6 +29,23 @@
 
   <div id="toastMsg"><i></i><span id="toastText"></span></div>
 
+  <!-- Panel de salud (igual que admin.html): permite probar el flujo
+       loadPropHealth → renderPropHealth → detalle en el modal. -->
+  <div id="propHealthPanel" class="prop-health-panel">
+  <span class="prop-health-title"><i class="fas fa-heart-pulse"></i> Salud del inventario</span>
+  <span id="propHealthBody" class="prop-health-body">Calculando…</span>
+  <button type="button" id="propHealthDetailBtn" class="btn-luxury-action">Ver detalles</button>
+  </div>
+  <div class="admin-modal" id="propHealthModal">
+  <div class="modal-box" style="max-width:680px;">
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
+  <h3>Salud del inventario — detalles</h3>
+  <button type="button" class="modal-x-close" data-close-modal="propHealthModal" aria-label="Cerrar">x</button>
+  </div>
+  <div id="propHealthDetail"></div>
+  </div>
+  </div>
+
   <script src="fake-postgrest.js"></script>
   <script src="../../assets/js/zip.js"></script>
   <script>

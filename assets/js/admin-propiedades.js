@@ -2157,8 +2157,20 @@
   on($('#propHealthDetailBtn'), 'click', function () {
     var body = $('#propHealthDetail');
     if (!body) return;
-    body.innerHTML = propHealthDetailHtml(_propHealth);
     openModal('propHealthModal');
+    /* Mostrar ya lo que haya: si el cálculo del arranque todavía no resolvió
+       (loadPropHealth corre al FINAL de loadProperties), placeholder en vez
+       de "sin datos" — el botón es visible antes de que la salud exista. */
+    body.innerHTML = _propHealth ? propHealthDetailHtml(_propHealth) : '<p class="prop-health-muted">Calculando…</p>';
+    /* Recalcular SIEMPRE al abrir: el clic nunca depende de la carrera del
+       arranque y el dato queda fresco (3 lecturas chicas, sólo lectura). */
+    getAuthedClient().then(function (client) { return loadPropHealth(client); }).then(function (h) {
+      renderPropHealth(h);
+      body.innerHTML = propHealthDetailHtml(h);
+    }).catch(function (err) {
+      logWarn('Propiedades: salud del inventario bajo demanda falló', err);
+      body.innerHTML = propHealthDetailHtml({ error: err && err.message ? err.message : String(err) });
+    });
   });
   on($('#propHealthModal'), 'click', function (e) {
     if (e.target === $('#propHealthModal') || (e.target && e.target.closest && e.target.closest('[data-close-modal]'))) {
