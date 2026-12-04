@@ -96,7 +96,6 @@ const _numFormatter = new Intl.NumberFormat('es-AR');
   let _propStatusFilter = '';
   let _propPubFilter = '';
   let _propAgentFilter = '';
-  let _propTypeFilter = ''; /* filtro por tipo de propiedad (03/12/2026) */
   let _propViewTrash = false;
   let _propTrashCount = 0;
   let _propPaginationBound = false;
@@ -5833,6 +5832,7 @@ on(document, 'keydown', (e) => {
   __bhAccessor('_propStatusFilter', () => _propStatusFilter, v => { _propStatusFilter = v; });
   __bhAccessor('_propPubFilter', () => _propPubFilter, v => { _propPubFilter = v; });
   __bhAccessor('_propAgentFilter', () => _propAgentFilter, v => { _propAgentFilter = v; });
+  __bhAccessor('_propTypeFilter', () => _propTypeFilter, v => { _propTypeFilter = v; });
   __bhAccessor('_propViewTrash', () => _propViewTrash, v => { _propViewTrash = v; });
   __bhAccessor('_propTrashCount', () => _propTrashCount, v => { _propTrashCount = v; });
   __bhAccessor('_propPaginationBound', () => _propPaginationBound, v => { _propPaginationBound = v; });

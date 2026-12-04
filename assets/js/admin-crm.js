@@ -85,6 +85,7 @@ var _ownerSortKey = 'prox', _ownerSortDir = 'asc';
 var OWNER_DEFAULT_SORT_DIR = { propietario: 'asc', dni: 'asc', propiedades: 'desc', agente: 'asc', tareas: 'desc', exclusivo: 'asc', prox: 'asc' };
 var _leads = [];
 var _leadTasksById = {}; /* tareas por lead (para el color del avatar por estado) */
+var _segData = null; /* datos del feed Seguimiento para re-filtrar por fecha */
 var _agents = [];
 var _selectedLeadId = null;
 var _hasFollowupFilter = false;
@@ -2970,6 +2971,8 @@ function sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits,
      cronológico (más reciente primero). Las visitas ya formaban parte del
      historial; ahora las tareas se intercalan en la misma línea. */
   var segHtml = buildUnifiedTimeline(activities, visits, tasks, lead.id);
+  /* Datos del feed para re-filtrar por fecha sin re-fetch (03/12/2026). */
+  _segData = { activities: activities, visits: visits, tasks: tasks, leadId: lead.id, range: null };
   var tareasAbiertas = (tasks || []).filter(function (t) { return t.status === 'pendiente' || t.status === 'en_progreso'; }).length;
   return '' +
     '<div class="crm-tab-content" id="crmTab-data">' +
@@ -3064,6 +3067,11 @@ function sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits,
               '<button type="button" class="crm-seg-chip is-active" data-seg-filter="todo">Todo</button>' +
               '<button type="button" class="crm-seg-chip" data-seg-filter="tareas">Tareas</button>' +
               '<button type="button" class="crm-seg-chip" data-seg-filter="actividad">Actividad</button>' +
+              '<select id="crmSegDateFilter" title="Rango de fechas" style="margin-left:6px; padding:2px 8px; font-size:11px; border:1px solid var(--border-input); border-radius:999px; background:transparent; color:var(--text-secondary);">' +
+                '<option value="">Todo el tiempo</option>' +
+                '<option value="week">Últimos 7 días</option>' +
+                '<option value="month">Últimos 30 días</option>' +
+              '</select>' +
             '</div>' +
           '</div>' +
           '<div class="crm-timeline crm-timeline--seguimiento">' + segHtml + '</div>' +
@@ -6546,6 +6554,19 @@ function bindSegFiltros(panel) {
       aplicarSegFiltro(panel);
     });
   });
+  /* Filtro de fechas del feed: re-renderiza con el rango elegido y re-aplica
+     el filtro de chips (Todo/Tareas/Actividad) encima. */
+  var df = panel.querySelector('#crmSegDateFilter');
+  if (df && !df.dataset.bound) {
+    df.dataset.bound = '1';
+    df.addEventListener('change', function () {
+      if (!_segData) return;
+      _segData.range = df.value || null;
+      var feed = panel.querySelector('.crm-timeline--seguimiento');
+      if (feed) feed.innerHTML = buildUnifiedTimeline(_segData.activities, _segData.visits, _segData.tasks, _segData.leadId, _segData.range);
+      aplicarSegFiltro(panel);
+    });
+  }
 }
 
 /* Editar una tarea desde el timeline: abre el modal de edición de CrmTasks,
@@ -6635,7 +6656,7 @@ function showEditTaskModal(task, leadId, panel) {
    LÍNEA DE TIEMPO UNIFICADA -- actividades + visitas + tareas
    "Lo que está pasando" en un solo feed cronológico.
    ============================================================ */
-function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx) {
+function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx, dateRange) {
   var taskStatusLbl = (window.CrmTasks && window.CrmTasks.statusLabels) || { pendiente: 'Pendiente', en_progreso: 'En progreso', completada: 'Completada', cancelada: 'Cancelada' };
   var taskPrioLbl = (window.CrmTasks && window.CrmTasks.priorityLabels) || { baja: 'Baja', media: 'Media', alta: 'Alta', urgente: 'Urgente' };
   function prioClass(p) {
@@ -6643,6 +6664,15 @@ function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx) {
     return m[p] || m.media;
   }
   var items = [];
+  /* Filtro de fechas del feed (pedido del dueño 03/12/2026): 'week' (últimos 7
+     días) o 'month' (últimos 30 días) acota los ítems a ese rango; null = todo. */
+  function enRango(ts) {
+    if (!dateRange) return true;
+    var t = new Date(ts).getTime();
+    if (isNaN(t)) return false;
+    var dias = dateRange === 'week' ? 7 : 30;
+    return (Date.now() - t) <= dias * 86400000;
+  }
   (activities || []).forEach(function (a) {
     /* las visitas ya se renderizan desde la tabla visits; la actividad 'visit' (Visita agendada) duplicaría cada visita */
     if (a.activity_type === 'visit') return;
@@ -6737,7 +6767,8 @@ function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx) {
     });
   });
   items.sort(function (a, b) { return new Date(b._ts) - new Date(a._ts); });
-  if (!items.length) return '<div class="crm-timeline-empty">Sin actividad registrada.</div>';
+  if (dateRange) items = items.filter(function (it) { return enRango(it._ts); });
+  if (!items.length) return '<div class="crm-timeline-empty">' + (dateRange ? 'Sin actividad en ese rango de fechas.' : 'Sin actividad registrada.') + '</div>';
   return items.map(function (it) { return it.html; }).join('');
 }
 
