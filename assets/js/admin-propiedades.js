@@ -357,7 +357,7 @@
       if (!data?.length) {
         const emptyMsg = _propViewTrash
           ? 'La papelera está vacía'
-          : (_propSearchQuery || _propStatusFilter || _propPubFilter || _propAgentFilter)
+          : (_propSearchQuery || _propStatusFilter || _propPubFilter || _propAgentFilter || _propTypeFilter)
             ? 'No hay propiedades que coincidan con los filtros'
             : 'No hay propiedades cargadas';
         tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:40px; color:var(--text-dim);">' + emptyMsg + '</td></tr>';

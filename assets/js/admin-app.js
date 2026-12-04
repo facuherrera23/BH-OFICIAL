@@ -96,6 +96,7 @@ const _numFormatter = new Intl.NumberFormat('es-AR');
   let _propStatusFilter = '';
   let _propPubFilter = '';
   let _propAgentFilter = '';
+  let _propTypeFilter = ''; /* Declarado aquí (scope del panel): admin-propiedades.js lo usa y admin-app.js lo expone por __bhAccessor. Sin esta declaración, 'use strict' tira ReferenceError al cargar propiedades. */
   let _propViewTrash = false;
   let _propTrashCount = 0;
   let _propPaginationBound = false;

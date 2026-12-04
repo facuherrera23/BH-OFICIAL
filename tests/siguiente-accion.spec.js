@@ -67,9 +67,10 @@ test.describe('Siguiente mejor acción en la ficha del lead', () => {
     const futura = new Date(Date.now() + 3600000).toISOString();
     const vencida = new Date(Date.now() - 86400000).toISOString();
 
-    // 1) Sin dueño → la acción #1 es Asignármelo.
+    // 1) Sin dueño → NO hay próxima acción (pedido del dueño 03/12/2026):
+    //    primero hay que asignárselo; sugerirle WhatsApp/tarea sería ruido.
     const sinAgente = f({ stage: 'nuevo', source: 'ml' }, [], [], []);
-    expect(sinAgente[0].id).toBe('asignarme');
+    expect(sinAgente).toEqual([]);
 
     // 2) Con dueño y tarea vencida → la tarea vencida.
     const conTarea = f({ assigned_to: 'a', stage: 'contactado', source: 'ml' }, [], [], [{ id: 't1', title: 'Llamar', status: 'pendiente', due_at: vencida }]);
@@ -98,7 +99,7 @@ test.describe('Siguiente mejor acción en la ficha del lead', () => {
     expect(frio.some((a) => a.id === 'tarea_nueva')).toBe(true);
 
     // 8) Máximo 3 acciones.
-    const muchas = f({ stage: 'nuevo', source: 'ml', preferred_zone: 'Centro' }, [], [{ status: 'confirmada', visit_date: futura }], [{ id: 't1', title: 'X', status: 'pendiente', due_at: vencida }]);
+    const muchas = f({ assigned_to: 'a', stage: 'nuevo', source: 'ml', preferred_zone: 'Centro' }, [], [{ status: 'confirmada', visit_date: futura }], [{ id: 't1', title: 'X', status: 'pendiente', due_at: vencida }]);
     expect(muchas.length).toBeLessThanOrEqual(3);
     expect(muchas.length).toBe(3);
 
