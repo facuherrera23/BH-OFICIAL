@@ -233,7 +233,15 @@
         let query = q;
         if (_propViewTrash) query = query.not('deleted_at', 'is', null);
         else query = query.is('deleted_at', null);
+        /* Pedido del dueño (03/12/2026): las propiedades VENDIDAS/ALQUILADAS se
+           OCULTAN del listado por defecto (ej. DA-0014 vendida seguía visible).
+           Solo aparecen cuando el usuario BUSCA (por nombre, código o zona) o
+           elige el filtro de estado explícito "vendido"/"alquilado". */
+        if (!_propSearchQuery && !_propStatusFilter && !_propViewTrash) {
+          query = query.not('status', 'in', '("vendido","alquilado")');
+        }
         if (_propStatusFilter) query = query.eq('status', _propStatusFilter);
+        if (_propTypeFilter) query = query.eq('property_type', _propTypeFilter);
         if (_propPubFilter === 'published') query = query.eq('is_published', true);
         else if (_propPubFilter === 'draft') query = query.eq('is_published', false);
         if (_propAgentFilter) query = query.eq('agent_id', _propAgentFilter);
@@ -1460,6 +1468,11 @@
     if (agent && !agent.dataset.bound) {
       agent.dataset.bound = '1';
       agent.addEventListener('change', () => { _propAgentFilter = agent.value; _propPage = 1; loadProperties(); });
+    }
+    const typeFilter = $('#propTypeFilter');
+    if (typeFilter && !typeFilter.dataset.bound) {
+      typeFilter.dataset.bound = '1';
+      typeFilter.addEventListener('change', () => { _propTypeFilter = typeFilter.value; _propPage = 1; loadProperties(); });
     }
     const trashToggle = $('#propTrashToggle');
     if (trashToggle && !trashToggle.dataset.bound) {

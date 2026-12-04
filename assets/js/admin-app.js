@@ -96,6 +96,7 @@ const _numFormatter = new Intl.NumberFormat('es-AR');
   let _propStatusFilter = '';
   let _propPubFilter = '';
   let _propAgentFilter = '';
+  let _propTypeFilter = ''; /* filtro por tipo de propiedad (03/12/2026) */
   let _propViewTrash = false;
   let _propTrashCount = 0;
   let _propPaginationBound = false;
