@@ -68,6 +68,12 @@ test.describe('P9 — salud del inventario (solo lectura)', () => {
     expect(html).toContain('id="propHealthDetailBtn"');
     expect(html).toContain('id="propHealthModal"');
     expect(html).toContain('data-close-modal="propHealthModal"');
+    /* El modal usa el patrón del panel (.admin-modal > .modal-box). Un <dialog>
+       sin showModal() queda invisible: fue el bug reportado por el dueño. */
+    expect(html).not.toMatch(/<dialog[^>]*id="propHealthModal"|<dialog[^>]*class="modal-box"/);
+    expect(html).toMatch(/id="propHealthModal"[\s\S]{0,160}<div class="modal-box"/);
+    expect(props).toContain("openModal('propHealthModal')");
+    expect(props).toContain("closeModal('propHealthModal')");
     expect(props).toContain("on($('#propHealthDetailBtn'), 'click'");
     expect(props).toContain("on($('#propHealthModal'), 'click'");
     expect(html).not.toMatch(/onclick=/);

@@ -2158,21 +2158,11 @@
     var body = $('#propHealthDetail');
     if (!body) return;
     body.innerHTML = propHealthDetailHtml(_propHealth);
-    /* Mismo efecto que openModal del admin (is-open al wrapper .admin-modal +
-       body overflow hidden), NO el nativo modal.showModal(): este último abría
-       el <dialog> en top-layer con el contenido en opacity:0 y dejaba la página
-       bloqueada (el usuario tenía que reiniciar todo). */
-    var modal = $('#propHealthModal');
-    if (modal) {
-      modal.classList.add('is-open');
-      document.body.style.overflow = 'hidden';
-    }
+    openModal('propHealthModal');
   });
   on($('#propHealthModal'), 'click', function (e) {
-    if (e.target && e.target.closest && e.target.closest('[data-close-modal]')) {
-      var modal = $('#propHealthModal');
-      if (modal && typeof modal.close === 'function') modal.close();
-      else if (modal) modal.classList.remove('is-open');
+    if (e.target === $('#propHealthModal') || (e.target && e.target.closest && e.target.closest('[data-close-modal]'))) {
+      closeModal('propHealthModal');
     }
   });
 
