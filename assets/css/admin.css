@@ -6070,3 +6070,9 @@ input[type="range"]::-moz-range-thumb {
   margin:4px 0 14px;
 }
 /* rebuild 2026-10-27: el objeto comprimido de Pages servia un stream corrupto (NULs tras ~204KB en br/gzip) — cambio de contenido para forzar recompresion limpia del asset. */
+
+/* Tag NUEVO del lead (03/12/2026): pulso verde para que no pase desapercibido. */
+@keyframes crmNuevoPulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(57,217,138,0.55); }
+  50% { opacity: 0.75; box-shadow: 0 0 0 4px rgba(57,217,138,0.18); }
+}

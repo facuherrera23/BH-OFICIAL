@@ -84,6 +84,7 @@ var _kpiFilter = ''; // '', 'nuevos7d', 'stale48', 'conversion', 'tasksOverdue',
 var _ownerSortKey = 'prox', _ownerSortDir = 'asc';
 var OWNER_DEFAULT_SORT_DIR = { propietario: 'asc', dni: 'asc', propiedades: 'desc', agente: 'asc', tareas: 'desc', exclusivo: 'asc', prox: 'asc' };
 var _leads = [];
+var _leadTasksById = {}; /* tareas por lead (para el color del avatar por estado) */
 var _agents = [];
 var _selectedLeadId = null;
 var _hasFollowupFilter = false;
@@ -177,6 +178,24 @@ function getAvatarColor(name) {
   var hash = 0;
   for (var i = 0; i < String(name || '').length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
   return colors[Math.abs(hash) % colors.length];
+}
+
+/* Color del avatar del lead por ESTADO (pedido del dueño 03/12/2026):
+     vencido (tarea vencida) = rojo
+     tarea del día (vence hoy) = naranja
+     nuevo = verde
+     otros = azul
+   Se calcula con las tareas del lead (lead_tasks ya cargadas en loadLeads). */
+function getLeadAvatarColor(lead, tasks) {
+  var now = Date.now();
+  var hoy = new Date(); hoy.setHours(23, 59, 59, 999);
+  var vivos = (tasks || []).filter(function (t) { return t.status === 'pendiente' || t.status === 'en_progreso'; });
+  var vencida = vivos.some(function (t) { return t.due_at && new Date(t.due_at).getTime() < now; });
+  if (vencida) return '#ef4444';
+  var delDia = vivos.some(function (t) { return t.due_at && new Date(t.due_at).getTime() <= hoy.getTime(); });
+  if (delDia) return '#f59e0b';
+  if (normalizeStage(lead.stage || 'nuevo') === 'nuevo') return '#39D98A';
+  return '#3b82f6';
 }
 function getPriority(score) {
   if (score == null) return 'baja';
@@ -871,7 +890,9 @@ async function loadLeads() {
       var pr = await db().from('properties').select('id, title, property_code, image_urls').in('id', ids);
       (pr.data || []).forEach(function (p) { props[p.id] = p; });
     }
-    var visitsByLead = {}, tasksByLead = {};
+    var visitsByLead = {};
+    _leadTasksById = {};
+    var tasksByLead = _leadTasksById;
     if (leadIds.length) {
       try {
         var vRes = await db().from('visits').select('lead_id, visit_date, status').in('lead_id', leadIds);
@@ -1194,7 +1215,13 @@ function renderLeadList(c) {
     var l = _leads[i];
     var stage = normalizeStage(l.stage || 'nuevo');
     var inits = getInitials(l.full_name);
-    var avColor = getAvatarColor(l.full_name);
+    var avColor = getLeadAvatarColor(l, _leadTasksById[l.id] || []);
+    /* Lead NUEVO más llamativo para el agente (pedido del dueño 03/12/2026):
+       tag "NUEVO" verde con pulso al lado del nombre, para que no pase
+       desapercibido en la lista. */
+    var nuevoTag = stage === 'nuevo'
+      ? '<span class="crm-nuevo-tag" style="display:inline-block; margin-left:6px; padding:1px 7px; font-size:9.5px; font-weight:800; letter-spacing:0.4px; color:#04140c; background:#39D98A; border-radius:999px; animation:crmNuevoPulse 1.6s ease-in-out infinite;">NUEVO</span>'
+      : '';
     var sb = '<span class="crm-status-badge crm-status-badge--' + stage + '"><span class="crm-status-dot crm-status-dot--' + stage + '"></span>' + (STATUS_LABELS[stage] || stage) + '</span>';
     var pr = getPriority(l.lead_score);
     var bk = l.lead_score_breakdown;
@@ -1243,7 +1270,7 @@ var propCell;
         /* P1-7: checkbox de selección (acciones en lote). En la papelera no
            hay selección: un lead eliminado no se reasigna ni se exporta. */
         (_showTrash ? '' : '<td class="crm-td-check"><input type="checkbox" class="crm-row-check" data-id="' + l.id + '"' + (_batchSel.has(l.id) ? ' checked' : '') + ' aria-label="Seleccionar lead"></td>') +
-        '<td><div class="crm-client-row"><span class="crm-client-avatar" style="background:' + avColor + '">' + inits + '</span><div><strong>' + esc(l.full_name) + '</strong>' + tipoChip + '<div class="crm-meta">' + esc(l.email || '') + (l.phone ? ' &middot; ' + esc(l.phone) : '') + '</div></div></div></td>' +
+        '<td><div class="crm-client-row"><span class="crm-client-avatar" style="background:' + avColor + '">' + inits + '</span><div><strong>' + esc(l.full_name) + nuevoTag + '</strong>' + tipoChip + '<div class="crm-meta">' + esc(l.email || '') + (l.phone ? ' &middot; ' + esc(l.phone) : '') + '</div></div></div></td>' +
         '<td>' + propCell + '</td>' +
         '<td>' + agentCell + '</td>' +
         '<td>' + sb + '</td>' +
@@ -1252,7 +1279,6 @@ var propCell;
         '<td>' + nextTxt + '</td>' +
         '<td>' + createdTxt + '</td>' +
         '<td class="crm-td-actions">' +
-          '<button class="btn-action" data-action="viewLead" data-id="' + l.id + '" title="Ver detalle"><i class="fas fa-eye"></i></button>' +
           '<button class="btn-action" data-action="editLead" data-id="' + l.id + '" title="Editar"><i class="fas fa-pen"></i></button>' +
           (_showTrash
             ? '<button class="btn-action" data-action="restoreLead" data-id="' + l.id + '" title="Restaurar"><i class="fas fa-rotate-left"></i></button>'
@@ -1297,7 +1323,10 @@ function bindListHandlers(c) {
     r.addEventListener('click', function () {
       c.querySelectorAll('.crm-row--selected').forEach(function (x) { x.classList.remove('crm-row--selected'); });
       r.classList.add('crm-row--selected');
-      openDetailPanel(this.dataset.id);
+      /* Pedido del dueño (03/12/2026): el form del lead se abre SOLO con el
+         botón "Editar", NO con el click en la fila (antes se abría por
+         accidente al tocar cualquier parte de la fila). La fila solo se
+         marca como seleccionada. */
     });
   });
   c.querySelectorAll('[data-action="viewLead"],[data-action="editLead"],[data-action="deleteLead"],[data-action="restoreLead"]').forEach(function (b) {
@@ -2834,7 +2863,15 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
   panel.innerHTML =
     '<div class="modal-box modal-box--xl crm-side-modal">' +
     '<div class="crm-side-header">' +
-      '<div class="crm-side-header-info"><span class="crm-status-dot crm-status-dot--' + stage + '"></span><h3 class="crm-side-title">' + esc(lead.full_name) + '</h3></div>' +
+      '<div class="crm-side-header-info"><span class="crm-status-dot crm-status-dot--' + stage + '"></span><h3 class="crm-side-title">' + esc(lead.full_name) + '</h3>' +
+        /* Badge de prioridad en el panel (03/12/2026, pedido del dueño): antes
+           solo existía en la lista, así que al cambiar la etapa no se veía el
+           cambio en el panel. Se agrega acá y se refresca tras guardar. */
+        (function () {
+          var pr = getPriority(lead.lead_score);
+          return '<span id="crmSidePriority" class="crm-priority crm-priority--' + pr + '" title="Prioridad ' + (lead.lead_score ?? 0) + '/100">' + getPriorityLabel(pr) + '</span>';
+        })() +
+      '</div>' +
       '<button class="crm-side-close" aria-label="Cerrar"><i class="fas fa-times"></i></button>' +
     '</div>' +
     '<div class="crm-side-body">' +
@@ -3182,6 +3219,20 @@ function bindSideSave(lead, panel) {
       panel.querySelector('.crm-side-title').textContent = d.full_name;
       var dot = panel.querySelector('.crm-status-dot');
       if (dot) dot.className = 'crm-status-dot crm-status-dot--' + normalizeStage(d.stage || originalStage);
+      /* Refrescar el badge de prioridad del panel tras guardar (03/12/2026):
+         el trigger compute_lead_score recalcula en la DB; se relee el valor
+         actualizado y se actualiza el badge en caliente. */
+      try {
+        var scoreRes = await db().from('leads').select('lead_score').eq('id', lead.id).single();
+        var prBadge = panel.querySelector('#crmSidePriority');
+        if (prBadge && scoreRes && scoreRes.data) {
+          var newScore = scoreRes.data.lead_score;
+          var newPr = getPriority(newScore);
+          prBadge.className = 'crm-priority crm-priority--' + newPr;
+          prBadge.textContent = getPriorityLabel(newPr);
+          prBadge.title = 'Prioridad ' + (newScore ?? 0) + '/100';
+        }
+      } catch (_) { /* no bloquea el guardado si el badge no refresca */ }
     } catch (e) {
       toast('Error: ' + e.message, 'error');
     } finally {
@@ -3804,6 +3855,11 @@ function handleSubView(tab, sub) {
    → visita próxima → contacto viejo → sugerencias → tarea nueva. */
 function siguientesAccionesDe(lead, props, visits, tasks) {
   if (!lead) return [];
+  /* Pedido del dueño (03/12/2026): un lead NUEVO sin agente asignado NO muestra
+     próxima acción — primero hay que asignárselo a alguien (esa es la acción
+     pendiente real). Antes sugería WhatsApp/visita/tarea a leads que nadie
+     tenía asignados. */
+  if (normalizeStage(lead.stage || 'nuevo') === 'nuevo' && !lead.assigned_to) return [];
   var acciones = [];
   /* P1-6: un lead colgado NO necesita acciones — sugerirle "mandar WhatsApp"
      o "tarea vencida" sería ruido (ya lo pausó el agente a propósito). Lo
