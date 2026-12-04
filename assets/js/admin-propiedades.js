@@ -2142,12 +2142,18 @@
         ? '<p>Sin señales abiertas.</p>' : '');
   }
   on($('#propHealthDetailBtn'), 'click', function () {
-    var modal = $('#propHealthModal');
     var body = $('#propHealthDetail');
-    if (!modal || !body) return;
+    if (!body) return;
     body.innerHTML = propHealthDetailHtml(_propHealth);
-    if (typeof modal.showModal === 'function') modal.showModal();
-    else modal.classList.add('is-open');
+    /* Mismo efecto que openModal del admin (is-open al wrapper .admin-modal +
+       body overflow hidden), NO el nativo modal.showModal(): este último abría
+       el <dialog> en top-layer con el contenido en opacity:0 y dejaba la página
+       bloqueada (el usuario tenía que reiniciar todo). */
+    var modal = $('#propHealthModal');
+    if (modal) {
+      modal.classList.add('is-open');
+      document.body.style.overflow = 'hidden';
+    }
   });
   on($('#propHealthModal'), 'click', function (e) {
     if (e.target && e.target.closest && e.target.closest('[data-close-modal]')) {
