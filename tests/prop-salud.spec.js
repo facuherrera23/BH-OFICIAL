@@ -18,8 +18,16 @@ test.describe('Salud del inventario: detalle bajo demanda (harness)', () => {
     /* El detalle se llena SOLO cuando el recálculo bajo demanda resuelve. */
     await expect(page.locator('#propHealthDetail')).toContainText('propiedades publicadas', { timeout: 10000 });
     await expect(page.locator('#propHealthDetail')).not.toContainText('sin datos');
+    /* Criterio del dueño (04/12/2026): video_url de YouTube cuenta como tour.
+       DA-P0026 tiene video_url → NO aparece en "Sin video de tour";
+       DA-P0027 no tiene → sí. La sección se apunta por data-health-section
+       porque DA-P0026 también puede aparecer en "Sin coordenadas". */
+    const sinVideo = page.locator('[data-health-section]', { hasText: 'Sin video de tour' });
+    await expect(sinVideo).toContainText('DA-P0027', { timeout: 10000 });
+    await expect(sinVideo).not.toContainText('DA-P0026', { timeout: 10000 });
     /* Y el resumen del panel también queda calculado. */
     await expect(page.locator('#propHealthBody')).not.toContainText('Calculando', { timeout: 10000 });
+    await expect(page.locator('#propHealthBody')).toContainText('1 sin tour', { timeout: 10000 });
   });
 
   test('con fallo de red el detalle muestra el error real, no "sin datos"', async ({ page }) => {
@@ -33,6 +41,8 @@ test.describe('Salud del inventario: detalle bajo demanda (harness)', () => {
       client.from = () => { throw new Error('sin red'); };
     });
     await page.locator('#propHealthDetailBtn').click();
-    await expect(page.locator('#propHealthDetail')).toContainText('No se pudo calcular: sin red', { timeout: 10000 });
+    /* El error va en un bloque con título y detalle en nodos separados. */
+    await expect(page.locator('#propHealthDetail')).toContainText('No se pudo calcular', { timeout: 10000 });
+    await expect(page.locator('#propHealthDetail')).toContainText('sin red', { timeout: 10000 });
   });
 });

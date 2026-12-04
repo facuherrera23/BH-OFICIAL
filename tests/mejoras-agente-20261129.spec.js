@@ -89,8 +89,12 @@ test.describe('P9 — salud del inventario (solo lectura)', () => {
 
   test('mide las 3 señales reales, sin escribir y sin .limit() en KPIs', () => {
     expect(props).toContain("async function loadPropHealth(client)");
-    expect(props).toContain(".select('id, property_code, latitude, longitude')");
+    expect(props).toContain(".select('id, property_code, latitude, longitude, video_url')");
     expect(props).toContain(".eq('is_published', true).is('deleted_at', null)");
+    /* Con tour = social_posts público O video_url de la propia propiedad
+       (la landing y el portal lo muestran): el criterio viejo ignoraba
+       video_url y reportaba "sin tour" a propiedades con video visible. */
+    expect(props).toContain("/youtube\\.com|youtu\\.be|vimeo\\.com/i.test(String(p.video_url || ''))");
     expect(props).toContain("m.youtube_privacy || c.privacy");
     expect(props).toContain("priv === 'public'");
     expect(props).toContain("from('ml_listings').select('property_id, ml_status')");

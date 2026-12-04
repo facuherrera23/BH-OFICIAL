@@ -65,7 +65,7 @@
       /* El inventario publicado es la fuente: se lee con select explícito y
          sin recorte de filas (los KPIs no pueden truncarse en silencio). */
       var res = await client.from('properties')
-        .select('id, property_code, latitude, longitude')
+        .select('id, property_code, latitude, longitude, video_url')
         .eq('is_published', true).is('deleted_at', null);
       if (res.error) throw res.error;
       var publicadas = res.data || [];
@@ -103,7 +103,14 @@
         });
       }
       publicadas.forEach(function (p) {
-        if (!privadas[p.id]) out.sin_video.push(p.property_code || p.id);
+        /* Con tour = video público vinculado desde el Studio (social_posts)
+           O video_url en la propia propiedad: la landing y el portal del
+           propietario lo muestran (pedido del dueño 04/12/2026 — el criterio
+           anterior ignoraba video_url y decía "sin tour" a propiedades con
+           video visible al público). */
+        var tieneTour = !!privadas[p.id]
+          || /youtube\.com|youtu\.be|vimeo\.com/i.test(String(p.video_url || ''));
+        if (!tieneTour) out.sin_video.push(p.property_code || p.id);
         if (p.latitude == null || p.longitude == null || p.latitude === '' || p.longitude === '') {
           out.sin_coords.push(p.property_code || p.id);
         }
@@ -2138,21 +2145,42 @@
   /* P9: el panel es solo lectura. Los listeners se registran una vez y el
      detalle se arma con esc() antes de innerHTML. */
   function propHealthDetailHtml(h) {
-    if (!h || h.error) return '<p>No se pudo calcular: ' + esc(h && h.error ? h.error : 'sin datos') + '</p>';
-    function lista(titulo, items, fmt) {
-      if (!items || !items.length) return '';
-      var filas = items.slice(0, 40).map(function (x) { return '<li>' + esc(fmt(x)) + '</li>'; }).join('');
-      return '<p><strong>' + esc(titulo) + ' (' + items.length + ')</strong></p><ul>' + filas + '</ul>'
-        + (items.length > 40 ? '<p class="prop-health-muted">…y ' + (items.length - 40) + ' más</p>' : '');
+    if (!h || h.error) {
+      return '<div style="display:flex; align-items:flex-start; gap:10px; padding:12px 14px; border:1px solid rgba(248,113,113,0.35); background:rgba(248,113,113,0.08); border-radius:10px;">'
+        + '<i class="fas fa-triangle-exclamation" style="color:#f87171; margin-top:2px;"></i>'
+        + '<div style="font-size:12.5px; color:var(--text-secondary);"><strong style="color:#f87171;">No se pudo calcular</strong>'
+        + '<div style="margin-top:3px;">' + esc(h && h.error ? h.error : 'sin datos') + '</div></div></div>';
     }
-    return '<p>' + esc(String(h.publicadas)) + ' propiedades publicadas.</p>'
-      + lista('Sin video de tour público', h.sin_video, function (x) { return x; })
-      + lista('Sin coordenadas en la ficha', h.sin_coords, function (x) { return x; })
-      + lista('Estados ML divergentes', h.ml_divergentes, function (x) {
-        return x.code + ': ml_listings=' + x.listing + ' · property_ml_meta=' + x.meta;
+    function seccion(titulo, icono, items, fmt) {
+      if (!items || !items.length) return '';
+      var chips = items.slice(0, 40).map(function (x) {
+        return '<span style="display:inline-block; padding:3px 9px; margin:5px 4px 0 0; border-radius:999px; background:rgba(255,255,255,0.05); border:1px solid var(--border-subtle); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; color:var(--text-secondary);">' + esc(fmt(x)) + '</span>';
+      }).join('');
+      return '<div data-health-section="salud" style="border:1px solid var(--border-subtle); background:rgba(255,255,255,0.02); border-radius:10px; padding:12px 14px; margin-bottom:10px;">'
+        + '<div style="display:flex; align-items:center; gap:8px;">'
+        + '<i class="fas ' + icono + '" style="color:var(--warning); font-size:12px;"></i>'
+        + '<span style="font-size:12.5px; font-weight:600; color:#fff;">' + esc(titulo) + '</span>'
+        + '<span style="margin-left:auto; padding:1px 8px; border-radius:999px; background:rgba(245,158,11,0.15); color:var(--warning); font-size:11px; font-weight:700;">' + items.length + '</span>'
+        + '</div>'
+        + '<div>' + chips + '</div>'
+        + (items.length > 40 ? '<div class="prop-health-muted" style="margin-top:6px; font-size:11px;">…y ' + (items.length - 40) + ' más</div>' : '')
+        + '</div>';
+    }
+    var conTour = Math.max(0, (h.publicadas || 0) - (h.sin_video || []).length);
+    var header = '<div style="display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:10px; background:rgba(31,200,195,0.08); border:1px solid rgba(31,200,195,0.25); margin-bottom:12px;">'
+      + '<i class="fas fa-building-circle-check" style="color:var(--accent); font-size:18px;"></i>'
+      + '<div><div style="font-size:15px; font-weight:700; color:#fff;">' + esc(String(h.publicadas)) + ' propiedades publicadas</div>'
+      + '<div style="font-size:11.5px; color:var(--text-secondary);">' + conTour + ' de ' + esc(String(h.publicadas)) + ' con tour de video</div></div></div>';
+    var vacio = (!h.sin_video.length && !h.sin_coords.length && !h.ml_divergentes.length)
+      ? '<div style="display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3);"><i class="fas fa-circle-check" style="color:#34d399;"></i><span style="font-size:12.5px; color:var(--text-secondary);">Sin señales abiertas: todas las publicadas tienen tour, coordenadas y ML sincronizado.</span></div>'
+      : '';
+    return header
+      + seccion('Sin video de tour', 'fa-film', h.sin_video, function (x) { return x; })
+      + seccion('Sin coordenadas en la ficha', 'fa-location-dot', h.sin_coords, function (x) { return x; })
+      + seccion('Estados ML divergentes', 'fa-right-left', h.ml_divergentes, function (x) {
+        return x.code + ': ml_listings=' + x.listing + ' · meta=' + x.meta;
       })
-      + (!h.sin_video.length && !h.sin_coords.length && !h.ml_divergentes.length
-        ? '<p>Sin señales abiertas.</p>' : '');
+      + vacio;
   }
   on($('#propHealthDetailBtn'), 'click', function () {
     var body = $('#propHealthDetail');
@@ -2161,7 +2189,7 @@
     /* Mostrar ya lo que haya: si el cálculo del arranque todavía no resolvió
        (loadPropHealth corre al FINAL de loadProperties), placeholder en vez
        de "sin datos" — el botón es visible antes de que la salud exista. */
-    body.innerHTML = _propHealth ? propHealthDetailHtml(_propHealth) : '<p class="prop-health-muted">Calculando…</p>';
+    body.innerHTML = _propHealth ? propHealthDetailHtml(_propHealth) : '<p style="display:flex; align-items:center; gap:9px; padding:12px 14px; margin:0; border:1px solid var(--border-subtle); border-radius:10px; background:rgba(255,255,255,0.02); color:var(--text-secondary); font-size:12.5px;"><i class="fas fa-spinner fa-spin" style="color:var(--accent);"></i> Calculando la salud del inventario…</p>';
     /* Recalcular SIEMPRE al abrir: el clic nunca depende de la carrera del
        arranque y el dato queda fresco (3 lecturas chicas, sólo lectura). */
     getAuthedClient().then(function (client) { return loadPropHealth(client); }).then(function (h) {
