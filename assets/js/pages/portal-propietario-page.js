@@ -75,6 +75,7 @@
 
     /* Preferencias locales (vista) — sessionStorage, no persistente */
     var PREFS_KEY = 'bh_portal_prefs';
+    var PortalLinks = { lavoz: {}, rela: {} }; /* property_id → url del anuncio en cada portal */
     function prefsGet() {
       try { var raw = sessionStorage.getItem(PREFS_KEY); return raw ? JSON.parse(raw) : {}; } catch (_) { return {}; }
     }
@@ -1297,6 +1298,22 @@ function renderLiquidaciones() {
       compareSelection = [];
       updateCompareBar();
 
+      /* Links de los otros portales (La Voz / ZonaProp) para las cards: se
+         consultan UNA vez por lote y se mapean property_id → url del anuncio. */
+      PortalLinks = { lavoz: {}, rela: {} };
+      (async function () {
+        try {
+          var ids = (props || []).map(function (p) { return p.id; });
+          if (!ids.length) return;
+          var res = await Promise.all([
+            supabase.from('lavoz_listings').select('property_id, ad_url').in('property_id', ids).eq('status', 'published'),
+            supabase.from('rela_listings').select('property_id, id_aviso_navplat').in('property_id', ids).eq('status', 'PUBLISHED'),
+          ]);
+          (res[0].data || []).forEach(function (r) { if (r.ad_url) PortalLinks.lavoz[r.property_id] = r.ad_url; });
+          (res[1].data || []).forEach(function (r) { if (r.id_aviso_navplat) PortalLinks.rela[r.property_id] = r.id_aviso_navplat; });
+        } catch (_) { /* los links de portales son best-effort */ }
+      })();
+
       if (props.length === 0) {
         var waEmpty = ownerContactWa(owner);
         $('propList').innerHTML =
@@ -1568,14 +1585,22 @@ function renderLiquidaciones() {
           qualBadge = '<div class="prop-quality-warn"><i class="fas fa-triangle-exclamation"></i> La publicación está incompleta. Mejorala con más fotos, video o descripción para recibir más consultas.</div>';
         }
 
-        /* Enlaces rápidos: Mercado Libre + sitio público */
+        /* Enlaces rápidos: Mercado Libre + sitio público + La Voz + ZonaProp
+           (pedido del dueño 03/12/2026: los dos portales que faltaban, con
+           click que abre el anuncio). */
         var mlLink = p.ml_item_id
           ? '<a class="prop-link-btn ml-repo" href="https://articulo.mercadolibre.com.ar/' + esc(p.ml_item_id) + '" target="_blank" rel="noopener" title="Ver publicación en Mercado Libre"><i class="fas fa-external-link-alt"></i> ML</a>'
           : '';
         var pubLink = p.property_code && p.is_published
           ? '<a class="prop-link-btn" href="/?q=' + encodeURIComponent(p.property_code) + '" target="_blank" rel="noopener" title="Ver en sitio público"><i class="fas fa-globe"></i> Sitio</a>'
           : '';
-        var linksHtml = (mlLink || pubLink) ? '<div class="prop-links-row">' + mlLink + pubLink + '</div>' : '';
+        var lvLink = (PortalLinks.lavoz && PortalLinks.lavoz[p.id])
+          ? '<a class="prop-link-btn" href="' + esc(PortalLinks.lavoz[p.id]) + '" target="_blank" rel="noopener" title="Ver anuncio en Clasificados La Voz"><i class="fas fa-newspaper"></i> La Voz</a>'
+          : '';
+        var zpLink = (PortalLinks.rela && PortalLinks.rela[p.id])
+          ? '<a class="prop-link-btn" href="https://www.zonaprop.com.ar/propiedades/' + esc(PortalLinks.rela[p.id]) + '.html" target="_blank" rel="noopener" title="Ver anuncio en ZonaProp"><i class="fas fa-map-marker-alt"></i> ZonaProp</a>'
+          : '';
+        var linksHtml = (mlLink || pubLink || lvLink || zpLink) ? '<div class="prop-links-row">' + mlLink + pubLink + lvLink + zpLink + '</div>' : '';
 
         /* Alquiler anual estimado si es alquiler */
         var rentHtml = '';

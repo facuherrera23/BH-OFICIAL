@@ -130,7 +130,7 @@ ${p.modo=='cuenta'?`<div class="card"><h3>Cuenta del cliente (impuestos con sald
 <div class="card"><h3>Notas</h3>${p.modo=='cuenta'?'':(()=>{const a=avisosAuto({...p,noAviso:false});return`<p style="margin:0 0 10px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" ${p.noAviso?'':'checked'} onchange="cur().noAviso=!this.checked;render()"> Agregar avisos automáticos a la nota del inquilino (contrato que vence dentro de 60 días / mes anterior a la actualización)</label>${a.length?'<b>Saldrá en la orden de este mes:</b> '+a.join(' · '):'<span style="color:var(--mut)">Este mes no hay avisos para esta propiedad.</span>'}</p>`})()}<div class="g" style="grid-template-columns:1fr 1fr"><div><label>Nota para el inquilino (sale en "Notificación" de la orden de pago)</label><textarea data-p="notas" rows="4">${esc(p.notas)}</textarea></div><div><label>Nota para el propietario (sale en la liquidación; ej. cuentas de transferencia)</label><textarea data-p="notasL" rows="4">${esc(p.notasL)}</textarea></div></div></div>
 ${p.modo=='cuenta'?'':`<div class="card"><h3>Cobro y pagos de ${MES[S.m]} ${S.y}</h3>${pagoInq('inq:'+p.cod,ym(),calc(p).tot)}${pagoBloque('prop:'+own(p),'Liquidación al propietario (carpeta '+own(p)+')','Ya liquidé al propietario',['Transferencia','Manual (efectivo)','Otro'],snapL(own(p)).T.slice(-1)[0][3],ym())}</div>`}
 <div class="card" id="tot"></div>
-<div class="ac">${p.modo=='cuenta'?`<button onclick="imprimir('c')">Rendición de cuenta (vista previa y PDF)</button>`:`<button onclick="imprimir('o')">Orden de pago (vista previa y PDF)</button><button onclick="imprimir('l')">Liquidación del propietario (vista previa y PDF)</button>`}<button class="wa" onclick="enviarWa()">Enviar por WhatsApp (PDF)</button><button class="d" onclick="borrar()">Eliminar propiedad</button></div><div id="wa" style="margin-top:10px"></div>`}
+<div class="ac">${p.modo=='cuenta'?`<button onclick="imprimir('c')">Rendición de cuenta (vista previa y PDF)</button>`:`<button onclick="imprimir('o')">Orden de pago (vista previa y PDF)</button><button onclick="imprimir('l')">Liquidación del propietario (vista previa y PDF)</button><button onclick="imprimir('h')">Recibo de honorarios (vista previa y PDF)</button>`}<button class="wa" onclick="enviarWa()">Enviar por WhatsApp (PDF)</button><button class="d" onclick="borrar()">Eliminar propiedad</button></div><div id="wa" style="margin-top:10px"></div>`}
 function tot(){const p=cur();if(!p||!$('#tot'))return;const c=calc(p);SV.forEach(q=>{const e=$('#rs_'+q[0]);if(e){const o=p.sv[q[0]],v=q[0]=='luz'&&o.prop?((o.kc-o.ka)||0)*o.kv:(+o.monto||0)/o.n;e.textContent=o.on?$$(v):'No se cobra'}});if(c.cuenta){$('#tot').innerHTML=`<div class="g"><div>Saldo anterior<div class="tot">${$$(c.ant)}</div></div><div>Gastos del mes<div class="tot">${$$(c.base)}</div></div><div>Honorarios<div class="tot">${$$(c.hon)}</div></div><div>Depósitos<div class="tot">${$$(c.depT)}</div></div><div>${c.fin<=0?'Saldo a favor del cliente':'Saldo a cobrar al cliente'}<div class="tot">${$$(Math.abs(c.fin))}</div></div></div>`;return}$('#tot').innerHTML=`<div class="g"><div>Inquilino paga (sin recargo)<div class="tot">${$$(c.tot)}</div></div><div>Con recargo<div class="tot">${$$(c.rec)}</div></div><div>Honorarios<div class="tot">${$$(c.hon)}</div></div><div>Neto al propietario<div class="tot">${$$(c.neto)}</div></div></div>`}
 function corr(){const c=S.corr;return`<div class="card"><h3>Datos de la inmobiliaria (salen en los PDF)</h3><div class="g">${f('corr.n','Nombre')}${f('corr.d','Dirección')}${f('corr.t','Teléfono y mail')}${f('corr.b','Datos bancarios')}${f('corr.v1','Día vencimiento sin recargo','number')}${f('corr.v2','Día vencimiento con recargo','number')}${f('corr.rec','Recargo %','number')}${f('corr.dAgua','Facturas (agua, luz, municipal, rentas): tomar el vencimiento posterior al día','number')}</div></div>`}
 document.addEventListener('input',e=>{const k=e.target.dataset.p;if(!k)return;const ks=k.split('.');let o=ks[0]=='corr'||ks[0]=='sel'?S:cur();
@@ -241,6 +241,11 @@ function snapL(o){const G=sorted().filter(p=>own(p)==o&&norm(p)),[mm,yy]=fm(),mu
  D.unshift(['HONORARIOS',mm,yy,H]);const ti=I.reduce((a,x)=>a+x[3],0),td=D.reduce((a,x)=>a+x[3],0),nn0=[...new Set(G.map(p=>(p.notasL||'').trim()).filter(Boolean))].join('\n');
  return{k:'l',cod:G[0].cod,n:G[0].prop,p:'',ps:G.map(p=>p.dir+' ('+p.cod+')'),L:[...I,...D],T:[['TOTAL ALQUILERES',mm,yy,ti],['TOTAL DEDUCCIONES',mm,yy,td],['TOTAL','',yy,T]],V:[],N:nn0||`RECIBI LA SUMA DE ${$$(T)} EN CONCEPTO DE ALQUILER ${G.map(p=>p.dir.toUpperCase()).join(' / ')}`}}
 function snapC(p){const c=calc(p),[mm,yy]=fm();const lk=p.sv.luz&&p.sv.luz.prop?{luz:{ka:+p.sv.luz.ka||0,kc:+p.sv.luz.kc||0,kv:+p.sv.luz.kv||0}}:null;return{k:'c',cod:p.cod,n:p.prop,p:p.dir+' ('+p.cod+')',ps:[],L:[['SALDO ANTERIOR',mm,yy,c.ant],...c.sv.map(x=>[x.c.toUpperCase(),mm,yy,x.m]),...c.eI.map(e=>[(e.c||'GASTO').toUpperCase(),mm,yy,+e.m||0]),['HONORARIOS',mm,yy,c.hon],...c.dep.map(e=>[(e.c||'DEPOSITO').toUpperCase(),mm,yy,-(+e.m||0)])],LK:lk,T:[['SALDO',mm,yy,c.fin]],V:[],N:(c.fin<=0?'SALDO A FAVOR DEL CLIENTE':'SALDO A COBRAR AL CLIENTE')+': '+$$(Math.abs(c.fin))+(p.notas?'\n'+p.notas:'')}}
+
+/* Recibo de HONORARIOS (03/12/2026, pedido del dueño): documento que acredita
+   el cobro de la comisión del agente por el alquiler del mes. Mismo formato que
+   los demás docs del módulo (rD/pv). Se genera con calc(p) (hon = alq × hon%). */
+function snapH(p){const c=calc(p),[mm,yy]=fm(),A=+p.alq||0;return{k:'h',cod:p.cod,n:p.inq,p:p.dir+' ('+p.cod+')',ps:[],L:[['ALQUILER DEL MES',mm,yy,A],['HONORARIOS ('+p.hon+'%)',mm,yy,c.hon]],T:[['TOTAL A ABONAR',mm,yy,c.hon]],V:[],N:'Recibo de honorarios por administración de alquileres. Comisión del agente por el período '+MES[mm]+' '+yy+'.'}}
 function rD(d){const C=S.corr,rows=d.L.map(l=>R4(esc(l[0]),esc(l[1]||''),esc(l[2]||''),imp(l[3]))).join(''),tot=d.T.map((t,i)=>R4(esc(t[0]),esc(t[1]||''),esc(t[2]||''),imp(t[3]),(i==0?'tt ':'')+(i==d.T.length-1?'tf':''))).join('');
  const th='<div class="r th"><div>CONCEPTOS</div><div>PERIODO</div><div>IMPORTE</div></div>';
  if(d.k=='o'){const V=d.V.map(v=>`<div class="v"><div>${esc(v[0])}</div><div>${esc(v[1]??'')}</div><div>${esc(v[2]??'')}</div><div>${esc(v[3]??'')}</div><div>${imp(v[4])}</div></div>`).join('');
@@ -252,7 +257,7 @@ function rD(d){const C=S.corr,rows=d.L.map(l=>R4(esc(l[0]),esc(l[1]||''),esc(l[2
  return`<div class="pg land">${one('ORIGINAL')}${one('DUPLICADO')}</div>`}
 const docsMes=()=>[...sorted().map(p=>norm(p)?snapO(p):snapC(p)),...[...new Set(sorted().filter(norm).map(own))].map(snapL)];
 const docsOf=k=>[...(k==ym()?docsMes():(S.hist||{})[k]||[])].sort((a,b)=>String(a.cod).localeCompare(String(b.cod),undefined,{numeric:true})||a.k.localeCompare(b.k));
-const imprimir=t=>{const p=cur(),d=t=='o'?snapO(p):t=='c'?snapC(p):snapL(own(p));pv(rD(d),nPdf(ym(),d.cod,t=='o'?'ORDEN':t=='c'?'RENDICION':'LIQUIDACION'))};
+const imprimir=t=>{const p=cur(),d=t=='o'?snapO(p):t=='c'?snapC(p):t=='h'?snapH(p):snapL(own(p));pv(rD(d),nPdf(ym(),d.cod,t=='o'?'ORDEN':t=='c'?'RENDICION':t=='h'?'RECIBO DE HONORARIOS':'LIQUIDACION'))};
 function imprimirTodo(t){pv(docsOf(ym()).filter(d=>t=='o'?d.k=='o':d.k!='o').map(rD).join(''),nPdf(ym(),'',t=='o'?'ORDENES':'LIQUIDACIONES'))}
 const monto=d=>d.k=='o'?(d.V[0]||[])[4]:(d.T.length?d.T[d.T.length-1][3]:null),KN={o:'Orden de pago',l:'Liquidación',c:'Rendición de cuenta'};
 function hist(){const ks=[...new Set([ym(),...Object.keys(S.hist||{})])].sort().reverse(),k=ks.includes(HM)?HM:ks[0],ds=docsOf(k);
@@ -314,8 +319,35 @@ async function compartirWa(){if(navigator.canShare&&navigator.canShare({files:[W
  descargarWa();window.open('https://wa.me/'+waNum(WA.tel)+'?text='+encodeURIComponent(WA.txt),'_blank');$('#wa').insertAdjacentHTML('beforeend','<small>Se descargó el PDF y se abrió WhatsApp con el mensaje: adjuntá el archivo en el chat (clip → Documento).</small>')}
 const nPdf=(k,cod,tipo)=>{const[y,m]=k.split('-').map(Number);return String(m).padStart(2,'0')+' '+MES[m-1].toUpperCase()+' '+y+(cod?' '+cod:'')+' '+tipo};let PVT='';
 function imprimirPdf(){const o=document.title;if(PVT)document.title=PVT;window.onafterprint=()=>{document.title=o;window.onafterprint=null};window.print()}
-function pv(h,t){PVT=t||'';let st=document.getElementById('pgs');if(!st){st=document.createElement('style');st.id='pgs';document.head.appendChild(st)}st.textContent='@page{size:A4 '+(h.includes('pg land')?'landscape':'portrait')+';margin:0}';const e=$('#print');e.innerHTML=`<div class="tb"><button onclick="imprimirPdf()">Imprimir / Guardar como PDF</button><button class="s" onclick="cerrarPv()">Cerrar</button></div>${h}`;e.className='on'}
+function pv(h,t){PVT=t||'';let st=document.getElementById('pgs');if(!st){st=document.createElement('style');st.id='pgs';document.head.appendChild(st)}st.textContent='@page{size:A4 '+(h.includes('pg land')?'landscape':'portrait')+';margin:0}';const e=$('#print');e.innerHTML=`<div class="tb"><button onclick="imprimirPdf()">Imprimir / Guardar como PDF</button><button class="s" onclick="cerrarPv()">Cerrar</button></div>${h}`;e.className='on';
+  /* Vista previa usable (03/12/2026, pedido del dueño: "debo hacer scroll para
+     verlo"): abrir SIEMPRE arriba y escalar el A4 al ancho del viewport, para
+     no tener que scrollear horizontalmente ni buscar el documento. */
+  e.scrollTop = 0;
+  escalarPreviewA4(e)}
 function cerrarPv(){const e=$('#print');e.className='';e.innerHTML=''}
+
+/* Escalar el A4 del preview al ancho disponible (03/12/2026): en pantallas
+   angostas el documento de 210mm desbordaba y había que scrollear para verlo.
+   Se aplica transform:scale al contenedor de páginas, manteniendo el layout. */
+function escalarPreviewA4(e){
+  const pgs = e.querySelectorAll('.pg');
+  if (!pgs.length) return;
+  const vw = e.clientWidth || window.innerWidth;
+  const mmPx = 210 * 96 / 25.4; // 210mm ≈ 794px a 96dpi
+  const disponible = vw - 24; // margen mínimo
+  const escala = Math.min(1, disponible / mmPx);
+  pgs.forEach(pg => {
+    if (escala < 1) {
+      pg.style.transformOrigin = 'top center';
+      pg.style.transform = 'scale(' + escala + ')';
+      pg.style.marginBottom = (14 - (1 - escala) * 240) + 'px';
+    } else {
+      pg.style.transform = '';
+    }
+  });
+}
+window.addEventListener('resize', () => { const e = document.getElementById('print'); if (e && e.className === 'on') escalarPreviewA4(e); });
 let CT=null,CV=null;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('adm_files',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const idbDo=async(m,k,v)=>{const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('f',m=='get'?'readonly':'readwrite'),o=t.objectStore('f'),q=m=='get'?o.get(k):m=='put'?o.put(v,k):o.delete(k);t.oncomplete=()=>{ok(q.result);if(m=='put'&&window.__ALQ_ADJ_UP)try{window.__ALQ_ADJ_UP(k,v)}catch(e){}if(m=='del'&&window.__ALQ_ADJ_DEL)try{window.__ALQ_ADJ_DEL(k)}catch(e){}};t.onerror=()=>no(t.error)})};
