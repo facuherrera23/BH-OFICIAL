@@ -74,12 +74,12 @@
 | Tablas "club service_role" (RLS ON, 0 policies) | **21** | lista exacta abajo |
 | Funciones en `public` | **146** (16 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
-| Crons `pg_cron` | **34 jobs, todos activos** | `cron.job` |
+| Crons `pg_cron` | **37 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **205** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **106** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 5 unitarios `node --test` + 16 harnesses browser) | `tests/` |
+| Migraciones SQL | **206** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **107** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 5 unitarios `node --test` + 16 harnesses browser) | `tests/` |
 | Suite E2E | **1.156 passed · 3 skipped · 0 failed** (1.159 tests, corrida completa del 02/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
@@ -206,7 +206,7 @@
 | **Chat** | Zernio (WhatsApp, Instagram, Facebook, Web) |
 | **Medición** | Cloudflare Web Analytics (beacon) + **first-party** sin cookies (`page_events`) + GA4/Clarity sólo con consentimiento `'all'` |
 | **Deploy** | Cloudflare Pages (estático) + Supabase Edge Functions |
-| **Testing** | Playwright (E2E, 106 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
+| **Testing** | Playwright (E2E, 107 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
 | **CI/CD** | GitHub Actions (`deploy.yml` + `ficha-generate.yml`) |
 
 ---
@@ -405,9 +405,9 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 205 migraciones SQL versionadas
+│   └── migrations/               # 206 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (106 specs + 5 unitarios + 16 harnesses browser)
+├── tests/                        # Suite E2E Playwright (107 specs + 5 unitarios + 16 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -2564,7 +2564,7 @@ listas tiene nombres zombie.
 | `zernio-webhook` | **OFF** (webhook externo) | Recibe webhooks de Zernio (HMAC timing-safe, dedup, persistencia) — **pendiente registrar** en el dashboard de Zernio |
 | `zernio-webhook-test` | **OFF** | Test de configuración del webhook de Zernio |
 
-### Crons activos verificados (02/12/2026, `pg_cron` — 34 jobs, todos activos)
+### Crons activos verificados (05/12/2026, `pg_cron` — 37 jobs, todos activos)
 
 | Grupo | Jobs |
 |---|---|
@@ -2576,7 +2576,7 @@ listas tiene nombres zombie.
 | **Supervisión** | `evaluate-supervision-rules` (`*/5`) · `supervision-anomalies-15min` (`*/15`) · `supervision-baselines-hourly` (`5 * * * *`) · `supervision-digest-weekly` (lunes 11:00 UTC) · `purge-supervision-daily` (06:00) · `bh-baselines-archive-daily` (04:15) · `bh-cron-health-15min` (`*/15`, guardián de crons) |
 | **RELA** | `rela-contacts-poll` (`*/10`, ingesta de consultas → CRM con SLA) |
 | **Exclusividad y comisiones** | `exclusive-expiry-alert-daily` (12:00) · `monthly-commission-liquidation` (día 1, 02:00 UTC) |
-| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) |
+| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) · `bh-db-size-check-hourly` (`40 * * * *`, alarma de tamaño ≥400/460 MB con auto-resolve) · `bh-vacuum-full-weekly` (domingos 09:00 UTC, `CALL bh_vacuum_full_mantenimiento()`) · `bh-job-run-details-purge-weekly` (domingos 09:30 UTC, telemetría pg_cron >30d) |
 | **Captación** | `bh-captacion-health-hourly` (`20 * * * *`, alarma ML/RELA/web con auto-resolve) |
 | **Backups** | `backup-snapshot-daily` (07:00 UTC → bucket privado `backups`, retención 30 días) |
 
@@ -2828,13 +2828,13 @@ supabase functions deploy <slug> --no-verify-jwt  # webhooks y cron
 
 ```bash
 npm run lint        # node --check sobre admin-app.js y landing-app.js
-npm test            # Playwright: 106 specs (los de admin requieren BH_TEST_ADMIN_EMAIL / BH_TEST_ADMIN_PASSWORD)
+npm test            # Playwright: 107 specs (los de admin requieren BH_TEST_ADMIN_EMAIL / BH_TEST_ADMIN_PASSWORD)
 npm run test:unit   # tests unitarios node --test (5 archivos: utils.js, mapper de La Voz, etc.)
 npm run syntax      # node --check de TODOS los JS del repo (scripts/syntax-run-all.mjs)
 ```
 
 **Estado real (03/12/2026, corrida completa): 1.167 tests · 1.164 passed · 3 skipped · 0 failed.**
-El repo tiene **106 specs** Playwright (100 previos + el
+El repo tiene **107 specs** Playwright (100 previos + el
 guard anti-drift de este README + 2 de Chat Redes) + **5 suites**
 unitarias `node --test` + **16 harnesses** de browser (HTML que evalúan el JS real contra un cliente Supabase
 falso).
