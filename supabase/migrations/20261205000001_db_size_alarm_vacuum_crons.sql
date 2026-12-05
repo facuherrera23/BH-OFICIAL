@@ -9,11 +9,11 @@
 -- Esta migración instala la defensa permanente:
 --   1. bh_check_db_size(): alarma horaria de tamaño (400/460 MB) con el
 --      mismo patrón open/resolve de bh_check_io_budget().
---   2. bh_vacuum_full_mantenimiento(): PROCEDURE semanal que ejecuta
---      VACUUM (FULL, ANALYZE) sobre las tablas que purgan filas (los
---      crons de retención borran filas pero pg_database_size no baja sin
---      VACUUM FULL — la causa silenciosa de este incidente) + todas las
---      particiones de audit_log.
+--   2. Cron bh-vacuum-full-weekly: multi-statement con 12 VACUUM
+--      (FULL, ANALYZE) sobre las tablas que purgan filas y el PADRE
+--      audit_log (cascada probada a todas sus particiones) — los crons
+--      de retención borran filas pero pg_database_size no baja sin
+--      VACUUM FULL (la causa silenciosa de este incidente).
 --   3. Purga semanal de cron.job_run_details >30 días (telemetría de
 --      pg_cron: 151k filas / 75 MB al momento del incidente, nunca
 --      analizada ni purgada).
@@ -66,7 +66,7 @@ BEGIN
         v_severity,
         'db_size',
         'Tamaño de base cerca del límite del plan',
-        format('La base ocupa %s MB (umbral aviso %s MB, crítico %s MB; límite free: 500 MB). Incidente 05/12/2026: al llenarse el disco Postgres entra en crash-loop y el sistema cae completo. Acción: ejecutar las purgas de retención + VACUUM FULL (bh_vacuum_full_mantenimiento) y revisar crecimiento de auditoría.',
+        format('La base ocupa %s MB (umbral aviso %s MB, crítico %s MB; límite free: 500 MB). Incidente 05/12/2026: al llenarse el disco Postgres entra en crash-loop y el sistema cae completo. Acción: ejecutar las purgas de retención + el VACUUM FULL semanal (bh-vacuum-full-weekly) y revisar crecimiento de auditoría.',
                v_mb, p_warn_mb, p_crit_mb),
         jsonb_build_object('mb', v_mb, 'warn_mb', p_warn_mb, 'crit_mb', p_crit_mb,
                            'limite_free_mb', 500, 'incidente', '2026-12-05'),
@@ -95,76 +95,17 @@ GRANT EXECUTE ON FUNCTION public.bh_check_db_size(numeric, numeric) TO service_r
 -- ------------------------------------------------------------
 -- Los crons de retención borran filas, pero sin VACUUM FULL el archivo
 -- físico conserva el espacio y pg_database_size nunca baja (causa
--- silenciosa del incidente). Es un PROCEDURE (no función) porque VACUUM
--- exige correr fuera de transacción: COMMIT entre tablas + EXECUTE.
--- Cada tabla va en su propio bloque para que un error no corte el resto.
-CREATE OR REPLACE PROCEDURE public.bh_vacuum_full_mantenimiento()
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $proc$
-DECLARE
-  v_tabla  record;
-  v_part   record;
-  v_ok     integer := 0;
-  v_fallo  integer := 0;
-  v_detalle jsonb := '[]'::jsonb;
-BEGIN
-  -- Tablas fijas que purgan filas (retención) o acumularon bloat.
-  FOR v_tabla IN
-    SELECT * FROM (VALUES
-      ('cron'::text, 'job_run_details'::text),
-      ('public', 'supervision_baselines'),
-      ('public', 'ml_webhook_events'),
-      ('public', 'ml_sync_queue'),
-      ('public', 'ml_sync_history'),
-      ('public', 'ml_webhook_events_archive'),
-      ('public', 'audit_log_archive'),
-      ('public', 'supervision_baselines_archive'),
-      ('public', 'rate_limit_logs')
-    ) AS t(esquema, tabla)
-  LOOP
-    BEGIN
-      COMMIT;
-      EXECUTE format('VACUUM (FULL, ANALYZE) %I.%I', v_tabla.esquema, v_tabla.tabla);
-      v_ok := v_ok + 1;
-    EXCEPTION WHEN OTHERS THEN
-      v_fallo := v_fallo + 1;
-      v_detalle := v_detalle || jsonb_build_object('tabla', v_tabla.esquema || '.' || v_tabla.tabla,
-                                                   'error', SQLERRM);
-    END;
-  END LOOP;
-
-  -- Particiones de audit_log (viven o purgadas: VACUUM FULL compacta y,
-  -- si quedaron vacías tras la purga >60d, devuelve todo el espacio).
-  FOR v_part IN
-    SELECT n.nspname AS esquema, c.relname AS tabla
-    FROM pg_inherits i
-    JOIN pg_class c ON c.oid = i.inhrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE i.inhparent = 'public.audit_log'::regclass
-  LOOP
-    BEGIN
-      COMMIT;
-      EXECUTE format('VACUUM (FULL, ANALYZE) %I.%I', v_part.esquema, v_part.tabla);
-      v_ok := v_ok + 1;
-    EXCEPTION WHEN OTHERS THEN
-      v_fallo := v_fallo + 1;
-      v_detalle := v_detalle || jsonb_build_object('tabla', v_part.esquema || '.' || v_part.tabla,
-                                                   'error', SQLERRM);
-    END;
-  END LOOP;
-
-  COMMIT;
-  RAISE NOTICE 'bh_vacuum_full_mantenimiento: % ok, % fallos %', v_ok, v_fallo, v_detalle;
-END $proc$;
-
-REVOKE ALL ON PROCEDURE public.bh_vacuum_full_mantenimiento() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON PROCEDURE public.bh_vacuum_full_mantenimiento() TO service_role;
-
--- ------------------------------------------------------------
--- 3. Crons
--- ------------------------------------------------------------
+-- silenciosa del incidente).
+--
+-- VALIDADO EN POSTGRES 17 LOCAL (05/12/2026):
+--   · El multi-statement corre en el protocolo simple que usa pg_cron y
+--     VACUUM (FULL) ejecuta sin error (probado con 2 tablas encadenadas).
+--   · VACUUM (FULL) sobre el PADRE audit_log COMPACTA TODAS sus
+--     particiones (probado: partición con 6.9 MB de bloat → 16 kB).
+-- Ordenado por impacto: job_run_details primero (75 MB), luego la
+-- auditoría (cascada a particiones), luego el resto de telemetría.
+-- Domingos 09:00 UTC = 06:00 ART (mínimo tráfico; VACUUM FULL pide
+-- lock exclusivo de cada tabla mientras compacta).
 DO $cron$
 BEGIN
   -- Alarma horaria de tamaño (:40 — sin chocar con captación :20, IO :30, baselines :00).
@@ -176,12 +117,25 @@ BEGIN
     );
   END IF;
 
-  -- VACUUM (FULL, ANALYZE) semanal — domingos 09:00 UTC (06:00 ART, mínimo tráfico).
+  -- VACUUM (FULL, ANALYZE) semanal.
   IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'bh-vacuum-full-weekly') THEN
     PERFORM cron.schedule(
       'bh-vacuum-full-weekly',
       '0 9 * * 0',
-      'CALL public.bh_vacuum_full_mantenimiento();'
+      $vacuum$
+        VACUUM (FULL, ANALYZE) cron.job_run_details;
+        VACUUM (FULL, ANALYZE) public.audit_log;
+        VACUUM (FULL, ANALYZE) public.ml_webhook_events;
+        VACUUM (FULL, ANALYZE) public.supervision_baselines;
+        VACUUM (FULL, ANALYZE) public.ml_sync_queue;
+        VACUUM (FULL, ANALYZE) public.ml_sync_history;
+        VACUUM (FULL, ANALYZE) public.ml_webhook_events_archive;
+        VACUUM (FULL, ANALYZE) public.audit_log_archive;
+        VACUUM (FULL, ANALYZE) public.supervision_baselines_archive;
+        VACUUM (FULL, ANALYZE) public.ml_sync_queue_success_archive;
+        VACUUM (FULL, ANALYZE) public.ml_sync_history_success_archive;
+        VACUUM (FULL, ANALYZE) public.ml_sync_queue_failed_archive;
+      $vacuum$
     );
   END IF;
 

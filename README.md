@@ -78,7 +78,7 @@
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **206** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **207** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **107** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 5 unitarios `node --test` + 16 harnesses browser) | `tests/` |
 | Suite E2E | **1.156 passed · 3 skipped · 0 failed** (1.159 tests, corrida completa del 02/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
@@ -405,7 +405,7 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 206 migraciones SQL versionadas
+│   └── migrations/               # 207 migraciones SQL versionadas
 │
 ├── tests/                        # Suite E2E Playwright (107 specs + 5 unitarios + 16 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
