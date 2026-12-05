@@ -259,27 +259,17 @@
         return query;
       };
 
-      const { count: totalCount, error: countError } = await applyPropFilters(
-        client.from('properties').select('*', { count: 'exact', head: true })
-      );
-      if (countError) throw countError;
-      _propTotalCount = totalCount || 0;
-
+      /* PERF (04/12/2026): count + papelera + página + enriquecimientos +
+         mapa de videos iban en 4 cascadas (count → trash → 5 queries →
+         videoMap): 4 latencias de ida y vuelta antes de pintar la tabla.
+         Ahora TODAS salen en UNA tanda paralela y la tabla pinta en cuanto
+         llega. La salud sigue no-bloqueante después del render. */
       const from = (_propPage - 1) * _propPageSize;
       const to = from + _propPageSize - 1;
 
-      const [, trashRes] = await Promise.all([
-        Promise.resolve(null),
-        client.from('properties').select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null)
-      ]);
-      _propTrashCount = trashRes.count || 0;
-      const trashBtn = $('#propTrashToggle');
-      if (trashBtn) {
-        trashBtn.innerHTML = '<i class="fas fa-trash-can"></i> Papelera' + (_propTrashCount ? ' (' + _propTrashCount + ')' : '');
-        trashBtn.classList.toggle('is-active', _propViewTrash);
-      }
-
-      const [propsRes, listingsRes, ownersRes, relaRes, lavozRes] = await Promise.all([
+      const [countRes, trashRes, propsRes, listingsRes, ownersRes, relaRes, lavozRes] = await Promise.all([
+        applyPropFilters(client.from('properties').select('*', { count: 'exact', head: true })),
+        client.from('properties').select('id', { count: 'exact', head: true }).not('deleted_at', 'is', null),
         applyPropFilters(client.from('properties').select('*')).order('created_at', { ascending: false }).range(from, to),
         ml_connected
           ? client.from('ml_listings').select('property_id, ml_listing_id:ml_item_id, status:ml_status')
@@ -293,10 +283,18 @@
           .select('property_id, status, ad_url, published_at, expires_at')
           .then((r) => (r && r.error ? { data: [] } : r))
           .catch((err) => { logWarn('Propiedades: no se pudo leer el estado de La Voz', err); return { data: [] }; }),
+        /* Videos de YouTube publicados por propiedad (botón "ver tour"):
+           viaja en la MISMA tanda — el render lo necesita para los botones. */
+        loadPropVideoMap(client),
       ]);
-
-      /* Videos de YouTube publicados por propiedad (botón "ver tour"). */
-      await loadPropVideoMap(client);
+      if (countRes && countRes.error) throw countRes.error;
+      _propTotalCount = countRes.count || 0;
+      _propTrashCount = (trashRes && trashRes.count) || 0;
+      const trashBtn = $('#propTrashToggle');
+      if (trashBtn) {
+        trashBtn.innerHTML = '<i class="fas fa-trash-can"></i> Papelera' + (_propTrashCount ? ' (' + _propTrashCount + ')' : '');
+        trashBtn.classList.toggle('is-active', _propViewTrash);
+      }
 
       /* P9: se calcula sobre TODAS las publicadas (independiente de la página
          y filtros visibles) y en paralelo al render, sin bloquear la tabla. */

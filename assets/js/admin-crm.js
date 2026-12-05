@@ -847,26 +847,39 @@ async function loadLeads() {
         _kpiPropIds = [];
       }
     }
-    var countRes = await applyBaseFilters(
-      db().from('leads').select('id', { count: 'exact', head: true }));
+    /* PERF (04/12/2026): el count y la página iban SECUENCIALES (count →
+       clamp → query): 2 latencias antes de mostrar prospectos. Ahora salen
+       en paralelo; si la página pedida quedó fuera de rango (filtros nuevos,
+       filas borradas) se reclampa y re-pide la última página real. */
+    var buildLeadsQuery = function () {
+      var sortCol = SERVER_SORT_COLUMNS[_sortKey];
+      var q = applyBaseFilters(db().from('leads').select('id, full_name, email, phone, whatsapp, stage, source, tipo_cliente, operation_type, lead_score, lead_score_breakdown, assigned_to, property_id, next_followup_at, last_contacted_at, created_at'));
+      if (sortCol) {
+        /* Sort por próxima tarea (default): NULLS FIRST — los leads NUEVOS sin próxima
+           tarea quedan arriba de todo (el dueño no tiene que ir a buscar el dato que
+           acaba de entrar); entre iguales gana el más reciente. */
+        var proxNullsFirst = (_sortKey === 'prox' && _sortDir === 'asc');
+        q = q.order(sortCol, { ascending: _sortDir === 'asc', nullsFirst: proxNullsFirst });
+        if (_sortKey === 'prox') q = q.order('created_at', { ascending: false });
+      }
+      return q.range((_page - 1) * PAGE_SIZE, _page * PAGE_SIZE - 1);
+    };
+    var res = await Promise.all([
+      applyBaseFilters(db().from('leads').select('id', { count: 'exact', head: true })),
+      buildLeadsQuery()
+    ]);
+    var countRes = res[0];
+    var r = res[1];
+    if (r.error) { throw new Error(r.error.message); }
     _totalRows = (countRes && countRes.count) || 0;
     _totalPages = Math.max(1, Math.ceil(_totalRows / PAGE_SIZE));
-    if (_page > _totalPages) _page = _totalPages;
-
-    var sortCol = SERVER_SORT_COLUMNS[_sortKey];
-    var q = applyBaseFilters(db().from('leads').select('id, full_name, email, phone, whatsapp, stage, source, tipo_cliente, operation_type, lead_score, lead_score_breakdown, assigned_to, property_id, next_followup_at, last_contacted_at, created_at'));
-    if (sortCol) {
-      /* Sort por próxima tarea (default): NULLS FIRST — los leads NUEVOS sin próxima
-         tarea quedan arriba de todo (el dueño no tiene que ir a buscar el dato que
-         acaba de entrar); entre iguales gana el más reciente. */
-      var proxNullsFirst = (_sortKey === 'prox' && _sortDir === 'asc');
-      q = q.order(sortCol, { ascending: _sortDir === 'asc', nullsFirst: proxNullsFirst });
-      if (_sortKey === 'prox') q = q.order('created_at', { ascending: false });
-    }
-    q = q.range((_page - 1) * PAGE_SIZE, _page * PAGE_SIZE - 1);
-    var r = await q;
-    if (r.error) { throw new Error(r.error.message); }
     _leads = r.data || [];
+    if (!_leads.length && _page > _totalPages) {
+      _page = _totalPages;
+      r = await buildLeadsQuery();
+      if (r.error) { throw new Error(r.error.message); }
+      _leads = r.data || [];
+    }
 
 /* Enriquecer: agente + propiedad (campo directo + join lead_properties) */
     _agents.forEach(function (a) { _agentMapById[a.id] = a.full_name; });
