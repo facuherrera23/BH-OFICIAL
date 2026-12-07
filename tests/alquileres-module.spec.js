@@ -1294,3 +1294,104 @@ test.describe('alquileres — port alquileres2: behavioral en browser (core real
     expect(res.mesPendiente, 'al avanzar, el alquiler queda con el valor anterior marcado pendiente').toBe(true);
   });
 });
+
+
+test.describe('alquileres — preview de la orden de pago (embebido en el admin)', () => {
+  let core, html;
+  test.beforeAll(() => {
+    core = read('assets/js/alquileres-core.js');
+    html = read('alquileres.html');
+  });
+
+  test('el preview se posiciona sobre la zona VISIBLE del iframe (no al inicio del documento)', () => {
+    // El módulo vive en un iframe del alto TOTAL del módulo: con
+    // position:fixed;inset:0 el overlay quedaba anclado al inicio del iframe
+    // (fuera de la zona visible) y había que hacer scroll HACIA ARRIBA.
+    expect(core).toContain('function alqPvArea()');
+    expect(core).toContain('function alqPvScrollParent()');
+    expect(core).toContain('function alqPvPosition(e)');
+    // el área visible se mide contra el PARENT (el scroll real es del admin)
+    expect(core).toContain('window.parent.innerHeight');
+    expect(core).toContain('window.frameElement.getBoundingClientRect()');
+    // pv() trae el módulo a la pantalla y recién ahí posiciona/escala
+    const pv = core.slice(core.indexOf('function pv(h,t)'));
+    expect(pv.slice(0, 900)).toContain('alqPvScrollParent()');
+    expect(pv.slice(0, 900)).toContain('alqPvPosition(e)');
+    expect(pv.slice(0, 900)).toContain('e.scrollTop=0');
+    // el overlay se posiciona con top/height sobre la región visible
+    expect(core).toContain("e.style.top=a.top+'px'");
+    expect(core).toContain("e.style.height=a.height+'px'");
+  });
+
+  test('la hoja A4 se escala por ancho Y por alto (entra completa, sin scrollear)', () => {
+    const esc = core.slice(core.indexOf('function escalarPreviewA4(e)'));
+    expect(esc).toContain('altoUtil');
+    expect(esc).toContain('Math.min(1,(vw-24)/w,altoUtil/h)');
+    expect(esc).toContain('Math.max(0.42,escala)');
+    // el alto útil descuenta la toolbar del preview
+    expect(esc).toContain('a.height-96');
+  });
+
+  test('al imprimir se anulan el escalado y el posicionamiento de pantalla', () => {
+    expect(html).toMatch(/@media print\{#print\.on\{[^}]*height:auto!important/);
+    expect(html).toMatch(/\.pg\{transform:none!important;margin-bottom:0!important\}\}/);
+  });
+
+  test('el CSS del harness de preview no se desincroniza del CSS real', () => {
+    const child = read('tests/helpers/alquileres-preview-child.html');
+    for (const regla of [
+      '#print.on{display:block;position:fixed;inset:0;overflow:auto;',
+      '.pg{box-sizing:border-box;width:210mm;height:296mm;margin:14px auto;',
+      '.tb{position:sticky;top:0;padding:8px 16px;',
+      '@media print{#print.on{position:static;overflow:visible;background:#fff;padding:0;height:auto!important;',
+      '.pg{transform:none!important;margin-bottom:0!important}',
+    ]) {
+      expect(html, 'el HTML real debe seguir teniendo: ' + regla).toContain(regla);
+      expect(child, 'el harness debe copiar: ' + regla).toContain(regla);
+    }
+  });
+
+  test('behavioral: la orden de pago se ve desde el principio, sin scroll', async ({ page }) => {
+    const errores = [];
+    page.on('pageerror', e => errores.push(String(e && e.message || e)));
+    await page.goto('/tests/helpers/alquileres-preview-parent.html');
+
+    // 1) El dueño está en el medio del módulo (el iframe ya tapa la ventana):
+    //    el overlay tiene que quedar DENTRO de la ventana del padre.
+    const a = await page.evaluate(() => window.__RUN({ scrollY: 1500 }));
+    expect(a.visible, 'el overlay del preview debe quedar visible: ' + JSON.stringify(a)).toBe(true);
+    expect(a.pgVisible, 'la hoja A4 debe entrar completa: ' + JSON.stringify(a)).toBe(true);
+    expect(a.ovTop).toBeGreaterThanOrEqual(0);
+
+    // 2) El módulo arranca más abajo que la ventana: al abrir el preview, el
+    //    padre tiene que traer el módulo a la vista (scroll automático).
+    const b = await page.evaluate(() => window.__RUN({ gap: 1200, scrollY: 0 }));
+    expect(b.visible, 'el preview debe trayerse a la vista: ' + JSON.stringify(b)).toBe(true);
+    expect(b.pgVisible, 'la hoja A4 debe entrar completa: ' + JSON.stringify(b)).toBe(true);
+    expect(b.scrollY, 'el padre debe scrollear hasta el módulo').toBeGreaterThan(1000);
+
+    // 3) Cambio de tab del admin con el preview abierto: al volver, el overlay
+    //    tiene que recalcular su posición (si no queda fuera de la vista).
+    const c = await page.evaluate(() => window.__RUN({ scrollY: 1500, ocultar: true }));
+    expect(c.visible, 'al volver al tab el preview debe seguir visible: ' + JSON.stringify(c)).toBe(true);
+    expect(c.pgVisible, 'la hoja A4 debe seguir entrando completa: ' + JSON.stringify(c)).toBe(true);
+
+    // 4) Al imprimir: el documento va a tamaño real (sin escala ni recorte)
+    await page.emulateMedia({ media: 'print' });
+    const pr = await page.evaluate(() => {
+      const f = document.getElementById('f');
+      const child = f.contentWindow;
+      const pg = child.document.querySelector('#print .pg');
+      const e = child.document.getElementById('print');
+      const cs = child.getComputedStyle(pg), ce = child.getComputedStyle(e);
+      return { transform: cs.transform, marginBottom: cs.marginBottom, position: ce.position, height: ce.height };
+    });
+    expect(pr.transform, 'al imprimir no debe quedar escalado').toBe('none');
+    expect(pr.marginBottom).toBe('0px');
+    expect(pr.position).toBe('static');
+    expect(parseFloat(pr.height), 'al imprimir el overlay se toma el alto real del documento').toBeGreaterThan(1000);
+    await page.emulateMedia({ media: 'screen' });
+
+    expect(errores, 'sin pageerror en el browser').toEqual([]);
+  });
+});

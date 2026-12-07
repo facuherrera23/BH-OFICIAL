@@ -600,35 +600,149 @@ async function compartirWa(){if(navigator.canShare&&navigator.canShare({files:[W
  descargarWa();window.open('https://wa.me/'+waNum(WA.tel)+'?text='+encodeURIComponent(WA.txt),'_blank');$('#wa').insertAdjacentHTML('beforeend','<small>Se descargó el PDF y se abrió WhatsApp con el mensaje: adjuntá el archivo en el chat (clip → Documento).</small>')}
 const nPdf=(k,cod,tipo)=>{const[y,m]=k.split('-').map(Number);return String(m).padStart(2,'0')+' '+MES[m-1].toUpperCase()+' '+y+(cod?' '+cod:'')+' '+tipo};let PVT='';
 function imprimirPdf(){const o=document.title;if(PVT)document.title=PVT;window.onafterprint=()=>{document.title=o;window.onafterprint=null};window.print()}
-function pv(h,t){PVT=t||'';let st=document.getElementById('pgs');if(!st){st=document.createElement('style');st.id='pgs';document.head.appendChild(st)}st.textContent='@page{size:A4 '+(h.includes('pg land')?'landscape':'portrait')+';margin:0}';const e=$('#print');e.innerHTML=`<div class="tb"><button onclick="imprimirPdf()">Imprimir / Guardar como PDF</button><button class="s" onclick="cerrarPv()">Cerrar</button></div>${h}`;e.className='on';
-  /* Vista previa usable (03/12/2026, pedido del dueño: "debo hacer scroll para
-     verlo"): abrir SIEMPRE arriba y escalar el A4 al ancho del viewport, para
-     no tener que scrollear horizontalmente ni buscar el documento. */
-  e.scrollTop = 0;
-  escalarPreviewA4(e)}
-function cerrarPv(){const e=$('#print');e.className='';e.innerHTML=''}
+/* ── VISTA PREVIA DE DOCUMENTOS (orden de pago / recibo / liquidación) ────
+   El módulo vive embebido en un iframe dentro del admin (mismo origen): el
+   scroll real es del PARENT y el iframe tiene el alto TODO el módulo (miles
+   de px). Con `#print.on{position:fixed;inset:0}` el overlay quedaba anclado
+   al INICIO del iframe, muy por encima de la zona visible: el dueño tenía
+   que hacer scroll HACIA ARRIBA para ver el recibo (07/12/2026).
+   Ahora el overlay se posiciona sobre la región REALMENTE visible del iframe
+   y la hoja A4 se escala por ancho Y por alto para que entre completa. */
+const ALQ_PV={onScroll:null,ro:null};
 
-/* Escalar el A4 del preview al ancho disponible (03/12/2026): en pantallas
-   angostas el documento de 210mm desbordaba y había que scrollear para verlo.
-   Se aplica transform:scale al contenedor de páginas, manteniendo el layout. */
+/* Alto del topbar sticky del admin (tapa la parte superior del iframe). */
+function alqPvTopbar(){
+  try{
+    if(window.parent===window) return 0;
+    const tb=window.parent.document.querySelector('.topbar');
+    return tb?Math.round(tb.getBoundingClientRect().height)||0:0;
+  }catch(_){return 0}
+}
+
+/* Región visible del iframe en coordenadas de SU CONTENIDO: {top,height}.
+   En pestaña propia (standalone) es el viewport completo. */
+function alqPvArea(){
+  const propia={top:0,height:window.innerHeight||document.documentElement.clientHeight||800};
+  try{
+    if(window.parent===window||!window.frameElement) return propia;
+    const fr=window.frameElement.getBoundingClientRect();
+    if(fr.width<10||fr.height<10) return propia; // iframe oculto (cambio de tab)
+    const pv=window.parent.innerHeight||propia.height;
+    let top=Math.max(0,-fr.top);                    // parte tapada por el scroll
+    let bottom=Math.min(fr.height,pv-fr.top);       // borde inferior vs viewport del parent
+    const tb=alqPvTopbar();
+    if(tb&&fr.top<tb) top=Math.max(top,tb-fr.top);  // el topbar tapa los primeros px
+    const h=bottom-top;
+    if(h<120) return {top:Math.max(0,-fr.top),height:Math.max(120,Math.min(fr.height,pv))};
+    return {top:top,height:h};
+  }catch(_){return propia}
+}
+
+/* Trae el módulo a la zona visible del parent (debajo del topbar): sin esto
+   el preview queda fuera de pantalla y hay que scrollear hacia arriba. */
+function alqPvScrollParent(){
+  try{
+    if(window.parent===window){window.scrollTo(0,0);return}
+    const fr=window.frameElement.getBoundingClientRect();
+    const pv=window.parent.innerHeight||800;
+    const off=alqPvTopbar()+10;
+    // Si el iframe NO está dentro de la ventana del parent (quedó más abajo o
+    // asomó sólo un borde arriba), lo trayemos al alto de la ventana.
+    if(fr.top>=0||fr.bottom<pv){
+      const de=window.parent.document.documentElement;
+      const prev=de.style.scrollBehavior;
+      de.style.scrollBehavior='auto'; // scroll instantáneo (las medidas son inmediatas)
+      window.parent.scrollTo(0,Math.max(0,window.parent.scrollY+fr.top-off));
+      de.style.scrollBehavior=prev;
+    }
+  }catch(_){}
+}
+
+/* Ubica el overlay sobre la región visible del iframe. */
+function alqPvPosition(e){
+  const a=alqPvArea();
+  e.style.top=a.top+'px';
+  e.style.height=a.height+'px';
+  e.style.bottom='auto';
+  e.style.left='0';
+  e.style.right='0';
+}
+
+/* Si el iframe cambia de tamaño (o el dueño cambia de tab del admin y vuelve),
+   el overlay se recalcula: si no, queda fuera de la zona visible. */
+function alqPvObservar(){
+  try{
+    if(window.parent===window||!window.frameElement||typeof ResizeObserver!=='function') return;
+    if(ALQ_PV.ro) return;
+    ALQ_PV.ro=new ResizeObserver(()=>{
+      const p=document.getElementById('print');
+      if(p&&p.className==='on'){alqPvPosition(p);escalarPreviewA4(p)}
+    });
+    ALQ_PV.ro.observe(window.frameElement);
+  }catch(_){}
+}
+
+/* Escalar el A4 del preview para que entre en la región visible (ancho Y
+   alto): en pantallas angostas el documento de 210mm desbordaba y había que
+   scrollear para verlo. Se aplica transform:scale a las páginas, manteniendo
+   el layout. */
 function escalarPreviewA4(e){
-  const pgs = e.querySelectorAll('.pg');
-  if (!pgs.length) return;
-  const vw = e.clientWidth || window.innerWidth;
-  const mmPx = 210 * 96 / 25.4; // 210mm ≈ 794px a 96dpi
-  const disponible = vw - 24; // margen mínimo
-  const escala = Math.min(1, disponible / mmPx);
-  pgs.forEach(pg => {
-    if (escala < 1) {
-      pg.style.transformOrigin = 'top center';
-      pg.style.transform = 'scale(' + escala + ')';
-      pg.style.marginBottom = (14 - (1 - escala) * 240) + 'px';
-    } else {
-      pg.style.transform = '';
+  const pgs=e.querySelectorAll('.pg');
+  if(!pgs.length) return;
+  const a=alqPvArea();
+  const vw=e.clientWidth||window.innerWidth||800;
+  const altoUtil=Math.max(160,a.height-96); // toolbar (.tb) + márgenes + padding del overlay
+  let escala=1;
+  pgs.forEach(pg=>{
+    const w=pg.offsetWidth||794, h=pg.offsetHeight||1119;
+    const s=Math.min(1,(vw-24)/w,altoUtil/h);
+    if(s<escala) escala=s;
+  });
+  escala=Math.max(0.42,escala); // por debajo el texto deja de leerse: mejor scroll interno
+  pgs.forEach(pg=>{
+    const h=pg.offsetHeight||1119;
+    if(escala<1){
+      pg.style.transformOrigin='top center';
+      pg.style.transform='scale('+escala+')';
+      pg.style.marginBottom=(14-(1-escala)*h)+'px';
+    }else{
+      pg.style.transform='';
+      pg.style.marginBottom='';
     }
   });
 }
-window.addEventListener('resize', () => { const e = document.getElementById('print'); if (e && e.className === 'on') escalarPreviewA4(e); });
+function pv(h,t){
+  PVT=t||'';
+  let st=document.getElementById('pgs');
+  if(!st){st=document.createElement('style');st.id='pgs';document.head.appendChild(st)}
+  st.textContent='@page{size:A4 '+(h.includes('pg land')?'landscape':'portrait')+';margin:0}';
+  const e=$('#print');
+  e.innerHTML=`<div class="tb"><button onclick="imprimirPdf()">Imprimir / Guardar como PDF</button><button class="s" onclick="cerrarPv()">Cerrar</button></div>${h}`;
+  e.className='on';
+  /* Vista previa usable: abrir SIEMPRE arriba y EN la zona visible. Primero
+     se trae el módulo a la pantalla (el scroll real es del parent) y después
+     se escala el A4 para que la hoja entre completa. */
+  alqPvScrollParent();
+  alqPvPosition(e);
+  e.scrollTop=0;
+  escalarPreviewA4(e);
+  /* Si el parent se mueve, el overlay se reposiciona (si no, sale de vista). */
+  try{
+    if(window.parent!==window&&!ALQ_PV.onScroll){
+      ALQ_PV.onScroll=()=>{const p=document.getElementById('print');if(p&&p.className==='on'){alqPvPosition(p);escalarPreviewA4(p)}};
+      window.parent.addEventListener('scroll',ALQ_PV.onScroll,{passive:true});
+    }
+  }catch(_){}
+  alqPvObservar();
+}
+function cerrarPv(){
+  const e=$('#print');
+  if(ALQ_PV.onScroll){try{window.parent.removeEventListener('scroll',ALQ_PV.onScroll)}catch(_){}ALQ_PV.onScroll=null}
+  if(ALQ_PV.ro){try{ALQ_PV.ro.disconnect()}catch(_){}ALQ_PV.ro=null}
+  e.className='';e.innerHTML='';
+  e.style.top='';e.style.height='';e.style.bottom='';e.style.left='';e.style.right='';
+}
+window.addEventListener('resize',()=>{const e=document.getElementById('print');if(e&&e.className==='on'){alqPvPosition(e);escalarPreviewA4(e)}});
 let CT=null,CV=null;
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('adm_files',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const idbDo=async(m,k,v)=>{const d=await idb();return new Promise((ok,no)=>{const t=d.transaction('f',m=='get'?'readonly':'readwrite'),o=t.objectStore('f'),q=m=='get'?o.get(k):m=='put'?o.put(v,k):o.delete(k);t.oncomplete=()=>{ok(q.result);if(m=='put'&&window.__ALQ_ADJ_UP)try{window.__ALQ_ADJ_UP(k,v)}catch(e){}if(m=='del'&&window.__ALQ_ADJ_DEL)try{window.__ALQ_ADJ_DEL(k)}catch(e){}};t.onerror=()=>no(t.error)})};

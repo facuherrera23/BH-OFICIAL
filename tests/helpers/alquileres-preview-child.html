@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>harness preview alquileres (hijo = módulo dentro del iframe)</title>
+<style>
+/* COPIA FIEL de las reglas de impresión de alquileres.html. El guard de
+   tests/alquileres-module.spec.js falla si estas reglas se desincronizan
+   del CSS real (el preview se posiciona/escala con estas medidas). */
+#print{display:none}
+#print.on{display:block;position:fixed;inset:0;overflow:auto;box-sizing:border-box;background:#0A0D12;z-index:50;padding-bottom:20px}
+.tb{position:sticky;top:0;padding:8px 16px;background:#0A0D12;display:flex;gap:8px;z-index:2}
+.pg{box-sizing:border-box;width:210mm;height:296mm;margin:14px auto;background:#fff;padding:8mm;box-shadow:0 2px 8px #0006;color:#000;font:11pt Calibri,Carlito,'Segoe UI',Arial,sans-serif;overflow:hidden}
+/* impresión: el documento va a tamaño real (mismas reglas que alquileres.html) */
+@media print{html,body{background:#fff}body>*:not(#print){display:none!important}#print.on{position:static;overflow:visible;background:#fff;padding:0}.tb{display:none}.pg{margin:0;box-shadow:none;page-break-after:always}.pg:last-child{page-break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{#print.on{position:static;overflow:visible;background:#fff;padding:0;height:auto!important;top:auto!important;left:auto!important;right:auto!important;bottom:auto!important}.pg{transform:none!important;margin-bottom:0!important}}
+</style>
+</head>
+<body>
+<!-- El core pide <header> (hh() mide su alto) y #print (el overlay) -->
+<header style="height:40px"></header>
+<div id="print" class=""></div>
+
+<!-- Core REAL del módulo (sin app.js: no hace falta cliente Supabase) -->
+<script src="../../assets/js/alquileres-core.js"></script>
+<script>
+/* Abre el preview con una hoja A4 real (.pg) y devuelve las medidas del
+   overlay. El padre mide además el rect en SU viewport (lo que ve el dueño). */
+window.__PV = function () {
+  pv('<div class="pg"><div class="dc"><div class="hd"><div class="nm">BIENENHAUS PROPIEDADES</div></div>'
+    + '<div class="ft">ORDEN DE PAGO</div></div></div>', 'ORDEN DE PAGO PRUEBA');
+  const e = document.getElementById('print');
+  const pg = e.querySelector('.pg');
+  return { top: e.style.top, height: e.style.height, escala: pg.style.transform, scrollTop: e.scrollTop };
+};
+window.__PVCLOSE = function () { cerrarPv(); };
+</script>
+</body>
+</html>

@@ -31,7 +31,7 @@ textarea{font:inherit;width:100%;border:1px solid var(--line);border-radius:6px;
 .wa{background:#25d366;color:#04361a}
 @page{size:A4;margin:0}
 #print{display:none}
-#print.on{display:block;position:fixed;inset:0;overflow:auto;background:#6b7280;z-index:50;padding-bottom:20px}
+#print.on{display:block;position:fixed;inset:0;overflow:auto;box-sizing:border-box;background:#6b7280;z-index:50;padding-bottom:20px}
 .tb{position:sticky;top:0;padding:8px 16px;background:var(--ink);display:flex;gap:8px;z-index:2}
 .pg{box-sizing:border-box;width:210mm;height:296mm;margin:14px auto;background:#fff;padding:8mm;box-shadow:0 2px 8px #0006;color:#000;font:11pt Calibri,Carlito,'Segoe UI',Arial,sans-serif;overflow:hidden}
 .dc{height:100%;display:flex;flex-direction:column;border:3px solid #000}
@@ -144,6 +144,11 @@ input[type=checkbox]{accent-color:var(--acc)}
 button:disabled{opacity:.45;cursor:not-allowed}
 .okc{font-size:13px}
 /* <<< FIN MOD-ACT CSS */
+/* Preview de documentos: en pantalla el overlay se posiciona/escala para que
+   la hoja entre completa (ver alqPvPosition/escalarPreviewA4 en el core); al
+   IMPRIMIR se anula todo eso (posicionamiento inline + transform:scale) para
+   que el documento salga a tamaño real y completo. */
+@media print{#print.on{position:static;overflow:visible;background:#fff;padding:0;height:auto!important;top:auto!important;left:auto!important;right:auto!important;bottom:auto!important}.pg{transform:none!important;margin-bottom:0!important}}
 </style></head><body>
 <header><h1>Administración de alquileres</h1><button class="s btn-back-panel" onclick="location.href='admin.html'" title="Volver al panel">← Panel</button><span id="per"></span>
 <button class="s" onclick="mesMas(-1)" title="Volver al mes anterior. Lo que cargaste queda guardado: podés ir y volver sin perder nada.">◀</button><button class="s" onclick="mesMas(1)" title="Guarda el mes en el Historial (documentos PDF) y pasa al siguiente. No borra nada: podés volver atrás cuando quieras.">Cerrar mes y pasar al siguiente ▶</button>
@@ -222,7 +227,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <script defer src="assets/vendor/supabase-js.umd.js?v=1"></script>
 <script defer src="assets/js/config.js?v=321"></script>
 <script defer src="assets/js/supabase-client.js?v=325"></script>
-<script defer src="assets/js/alquileres-core.js?v=20"></script>
+<script defer src="assets/js/alquileres-core.js?v=22"></script>
 <script defer src="assets/js/alquileres-app.js?v=15"></script>
 
 </body>

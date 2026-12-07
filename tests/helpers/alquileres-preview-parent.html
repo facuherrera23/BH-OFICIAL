@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>harness preview alquileres (padre = panel admin)</title>
+<style>
+body{margin:0;background:#05070A}
+/* igual que el admin: topbar sticky de 82px que tapa la parte superior */
+.topbar{position:sticky;top:0;height:82px;background:rgba(5,7,10,.78);z-index:900;display:flex;align-items:center;padding:0 36px;color:#F8FAFC}
+/* el módulo es un iframe ALTO: el panel crece con el contenido (sin scroll
+   interno) → el scroll real es de esta ventana */
+#f{width:100%;height:3000px;border:none;display:block}
+</style>
+</head>
+<body>
+<header class="topbar"><span>PANEL ADMIN (simulado)</span></header>
+<div id="gap" style="height:0"></div>
+<iframe id="f" src="alquileres-preview-child.html"></iframe>
+<script>
+/* Simula el admin: el módulo es un iframe alto dentro de la página y el
+   dueño está scrolleado en el medio. Al abrir el preview, el overlay tiene
+   que quedar DENTRO de la ventana (visible sin scroll) y la hoja A4 entrar
+   completa. */
+window.__RUN = async function (opts) {
+  opts = opts || {};
+  const out = {};
+  const f = document.getElementById('f');
+  const gap = document.getElementById('gap');
+  gap.style.height = (opts.gap || 0) + 'px';
+  window.scrollTo(0, opts.scrollY || 0);
+  await new Promise(r => setTimeout(r, 80));
+  const child = f.contentWindow;
+  const info = child.__PV();
+  await new Promise(r => setTimeout(r, 80));
+  // el dueño cambia de tab del admin (el iframe se oculta) y vuelve
+  if (opts.ocultar) {
+    f.style.display = 'none';
+    await new Promise(r => setTimeout(r, 120));
+    f.style.display = 'block';
+    await new Promise(r => setTimeout(r, 200));
+  }
+  const fr = f.getBoundingClientRect();
+  // las medidas del hijo son relativas a SU viewport: se llevan al del padre
+  const ovC = child.document.getElementById('print').getBoundingClientRect();
+  const pgC = child.document.querySelector('#print .pg').getBoundingClientRect();
+  const ov = { top: ovC.top + fr.top, bottom: ovC.bottom + fr.top };
+  const pg = { top: pgC.top + fr.top, bottom: pgC.bottom + fr.top };
+  out.scrollY = Math.round(window.scrollY);
+  out.frTop = Math.round(fr.top);
+  out.ovTop = Math.round(ov.top);
+  out.ovBottom = Math.round(ov.bottom);
+  out.pgTop = Math.round(pg.top);
+  out.pgBottom = Math.round(pg.bottom);
+  out.vh = window.innerHeight;
+  out.visible = ov.top >= 0 && ov.bottom <= window.innerHeight + 2;
+  out.pgVisible = pg.top >= ov.top - 2 && pg.bottom <= ov.bottom + 2;
+  out.escala = info.escala;
+  out.info = info;
+  return out;
+};
+</script>
+</body>
+</html>
