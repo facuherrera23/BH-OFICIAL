@@ -763,7 +763,7 @@ test.describe('alquileres: auditoría 2026-11-16 (post revert del borrado por fi
   test('hardening XSS: cod/dir/inq/prop/nombre de archivo escapados en render/resumen/verFX', () => {
     // option + optgroup del selector de propiedades (render)
     expect(core).toMatch(/<optgroup label="Propietario \$\{esc\(go\)\}: \$\{esc\(p\.prop\|\|'sin nombre'\)\}">/);
-    expect(core).toMatch(/<option value="\$\{esc\(p\.id\)\}">\$\{esc\(p\.cod\)\} · \$\{esc\(p\.dir\)\}\$\{p\.inq\?' — '\+esc\(p\.inq\):''\}<\/option>/);
+    expect(core).toMatch(/<option value="\$\{esc\(p\.id\)\}">\$\{p\.pend\?'⚠ ACTUALIZAR · ':''\}\$\{esc\(p\.cod\)\} · \$\{esc\(p\.dir\)\}\$\{p\.inq\?' — '\+esc\(p\.inq\):''\}<\/option>/); // MOD-ACT: el prefijo ⚠ ACTUALIZAR no cambia el escape de cod/dir/inq
     // filas del resumen mensual
     expect(core).toMatch(/<tr><td>\$\{esc\(p\.cod\)\} \$\{esc\(p\.dir\)\}<\/td><td>\$\{esc\(p\.inq\)\}/);
     // nombre del archivo de factura en la tabla de facturas leídas (verFX)
@@ -1082,5 +1082,215 @@ test.describe('alquileres — comprobantes de pago (2026-11-17, pedido del dueñ
     expect(res.idaYVuelta, 'los 3 blobs tienen que estar en IndexedDB').toBe(true);
     // sin alerts inesperados (fallas silenciosas de idbDo)
     expect(res.alerts).toEqual([]);
+  });
+});
+
+
+// ============================================================================
+// PORT de alquileres2.html (2026-12-07): MOD-REC (recibos/honorarios sin
+// propiedad fija), MOD-ACT (actualización por índices + índices generales) y
+// MOD-OK (orden terminada/parcial). Se integran al core CLOUD conservando los
+// invariantes: S.live/S.sig, snapshots, sync __ALQ_SYNC, FID estable, boot con
+// guard if(S), sin descarga de HTML ni bootstrap standalone.
+// ============================================================================
+test.describe('alquileres — port alquileres2 (MOD-REC / MOD-ACT / MOD-OK)', () => {
+  let core, html;
+  test.beforeAll(() => { core = read('assets/js/alquileres-core.js'); html = read('alquileres.html'); });
+
+  test('P(): defaults nuevos y bhInitS inicializa S.ind / S.recs', () => {
+    for (const k of ['pend:false', 'idx:{}', "alqPrev:''", "actTxt:''", "actYM:''", 'actNt:true', 'actUndo:null', 'okM:{}']) expect(core).toContain(k);
+    expect(core).toContain('if(!s.ind)s.ind={};if(!s.recs)s.recs=[];');
+  });
+
+  test('MOD-ACT: funciones del ciclo de actualización presentes', () => {
+    for (const fn of ['actSin', 'actFrec', 'actMN', 'actPct', 'actFmt', 'actMesTxt', 'actPlan', 'actCalc', 'actTexto', 'actFix', 'actPanel', 'actRefresh', 'actNt', 'actAuto', 'actSet', 'actRep', 'actAplicar', 'actDeshacer', 'actMantener', 'actUlt', 'actManual', 'actPendConf', 'indView', 'indSet']) {
+      expect(core, 'falta ' + fn).toMatch(new RegExp('(?:function|const)\\s+' + fn + '\\b'));
+    }
+    // panel: ids de totales y botón de aplicar, con carga por meses
+    for (const id of ['act_c0', 'act_c1', 'act_new', 'act_warn', 'act_btn', 'act_nt', 'actp']) expect(core).toContain(id);
+    expect(core).toContain('const actNuevo=');
+  });
+
+  test('MOD-ACT: ciclo desde último ajuste/inicio (v3), pendiente = corresponde', () => {
+    expect(core).toMatch(/function ultCambio\(p\)\{[\s\S]*?if\(p\.ultYM\)return p\.ultYM;if\(p\.ini\)return null;/);
+    expect(core).toContain("if(p.alq===''||p.pend)return 0;");
+    expect(core).toMatch(/function actSin\(p\)\{const a=p\.ultYM\|\|\(p\.ini\?p\.ini\.slice\(0,7\):''\)/);
+  });
+
+  test('MOD-ACT: al avanzar de mes NO se borra el alquiler (valor anterior + pendiente)', () => {
+    const i = core.indexOf('function mesMas(d){');
+    const bloque = core.slice(i, i + 3000);
+    expect(bloque).toContain("if(!p.pend)p.alqPrev=p.alq;p.pend=true;p.actTxt='';p.actYM=''");
+    expect(bloque).not.toContain("p.alq=''");
+    // invariantes cloud intactos
+    expect(bloque).toContain('capturarMes();');
+    expect(bloque).toContain('S.live');
+    expect(bloque).toContain('firma(');
+    expect(bloque).toContain('__ALQ_SNAPSHOT');
+    expect(bloque).toContain('__ALQ_PUBLISH');
+    expect(core).not.toMatch(/FID\s*=\s*nid\(\)/);
+  });
+
+  test('MOD-ACT: render marca pendientes y expone __rec / __ind', () => {
+    expect(core).toContain('function render(){S.props.forEach(actFix);');
+    expect(core).toContain('value=\"__rec\"');
+    expect(core).toContain("vista=='rec'?'__rec'");
+    expect(core).toContain("vista=='ind'?'__ind'");
+    expect(core).toContain("vista=='rec'?recView()");
+    expect(core).toContain("vista=='ind'?indView()");
+    expect(core).toContain("${p.pend?'⚠ ACTUALIZAR · ':''}");
+    expect(core).toMatch(/function elegir\(id\)\{[\s\S]*?id=='__rec'[\s\S]*?id=='__ind'/);
+  });
+
+  test('MOD-ACT: guarda de impresión/WhatsApp con alquiler pendiente', () => {
+    expect(core).toContain("const imprimir=t=>{const p=cur();if(t=='o'&&actPendConf([p]))return;");
+    expect(core).toContain("function imprimirTodo(t){if(t=='o'&&actPendConf(S.props))return;");
+    expect(core).toContain('async function enviarWa(){const p=cur();if(actPendConf([p]))return;');
+  });
+
+  test('MOD-ACT: aplicar guarda valor anterior, deshacer y mantener', () => {
+    expect(core).toMatch(/function actAplicar\(\)\{[\s\S]*?p\.actUndo=\{alq:p\.alq,[\s\S]*?p\.alqPrev=p\.alq;p\.alq=n;p\.pend=false;/);
+    expect(core).toMatch(/function actDeshacer\(\)\{[\s\S]*?Object\.assign\(p,\{alq:p\.actUndo\.alq/);
+    expect(core).toMatch(/function actMantener\(\)\{[\s\S]*?p\.pend=false;p\.ultYM=ym\(\)/);
+    expect(core).toMatch(/function actManual\(\)\{[\s\S]*?p\.pend=false;p\.ult='manual en '/);
+    // snapO incluye la notificación de actualización cuando se aplicó este mes
+    expect(core).toContain("N:[p.actYM==ym()&&p.actNt!==false?p.actTxt:'',p.notas,...avisosAuto(p)]");
+  });
+
+  test('MOD-ACT: índices generales persisten en S.ind y se consumen en actCalc', () => {
+    expect(core).toMatch(/function indSet\(k,v\)\{S\.ind=S\.ind\|\|\{\};if\(v===''\)delete S\.ind\[k\];else S\.ind\[k\]=v;save\(\)\}/);
+    expect(core).toMatch(/actCalc\(p,pl\)[\s\S]*?\(S\.ind\|\|\{\}\)\[k\]/);
+    expect(core).toMatch(/function indView\(\)\{[\s\S]*?Estado de las actualizaciones/);
+  });
+
+  test('MOD-REC: recibos/honorarios con historial en S.recs', () => {
+    for (const fn of ['recFecha', 'recLinea', 'recNuevo', 'recS', 'recNum', 'recTotal', 'recDoc', 'recHtml', 'recNombre', 'recView', 'recSet', 'recLn', 'recTot', 'recFmt', 'recAdd', 'recDel', 'recFechaSet', 'recProp', 'recTel', 'recVer', 'recGuardar', 'recVerH', 'recCargar', 'recBorrar', 'recLimpiar']) {
+      expect(core, 'falta ' + fn).toMatch(new RegExp('function\\s+' + fn + '\\b'));
+    }
+    expect(core).toMatch(/function recS\(\)\{if\(!S\.rec\)S\.rec=recNuevo\(\);if\(!S\.recs\)S\.recs=\[\];return S\.rec\}/);
+    expect(core).toContain('S.recs.unshift({id:uid(),at:Date.now()');
+    expect(core).toMatch(/function recDoc\(f\)\{[\s\S]*?k:'o',cod:'REC'/);
+    expect(core).toContain('function recVer(){const f=recS();pv(recHtml(f),recNombre(f))}');
+  });
+
+  test('MOD-OK: orden terminada/parcial por mes', () => {
+    for (const fn of ['okSnap', 'okEst', 'okChk', 'okTag', 'okSet']) expect(core).toMatch(new RegExp('function\\s+' + fn + '\\b'));
+    expect(core).toMatch(/function okEst\(p\)\{[\s\S]*?return\(n\.tot===z\.tot&&n\.hon===z\.hon&&n\.neto===z\.neto\)\?'ok':'mod'/);
+    expect(core).toContain('${okChk(p)}/* MOD-OK: orden terminada */');
+    expect(core).toContain('${esc(p.inq)}${okTag(p)}');
+    expect(core).toMatch(/function okSet\(v\)\{const p=cur\(\);p\.okM=p\.okM\|\|\{\};if\(v\)p\.okM\[ym\(\)\]=\{ok:true,snap:okSnap\(p\)\}/);
+  });
+
+  test('alquileres.html: CSS MOD-ACT re-tematizado dark + botones Recibo/Índices', () => {
+    expect(html).toContain('MOD-ACT CSS');
+    for (const c of ['.actb', '.ared', '.agreen', '.ainfo', '.atl', '.at.cy', '.at.pv', '.at.nx', '.atot', '.asrc', '.okc']) expect(html).toContain(c);
+    expect(html).toContain("elegir('__rec')");
+    expect(html).toContain("elegir('__ind')");
+    // sin colores claros del standalone en el CSS del módulo
+    for (const c of ['#fee2e2', '#f3f4f6', '#f8fafc', '#fffbeb', '#dcfce7', '#eef2ff']) expect(html).not.toContain(c);
+  });
+
+  test('no vuelve el bootstrap/persistencia standalone de alquileres2', () => {
+    expect(core).not.toContain('guardarArchivo0');
+    expect(core).not.toContain('descargarCopia');
+    expect(core).not.toContain('const nomArchT');
+    expect(core).not.toMatch(/FID\s*=\s*nid\(\)/);
+    expect(core).toContain('if(S){render();tot();est();restaurarAdj()}');
+    expect(core).toContain('if(window.__ALQ_SYNC)window.__ALQ_SYNC()');
+  });
+
+  test('behavioral: actCalc acumula compuesto y recNum/recTotal parsean importes', () => {
+    const grab = (name) => {
+      const re = new RegExp('(?:function|const)\\s+' + name + '\\b[\\s\\S]*?\\n(?=function |const |/\\*)');
+      const m = core.match(re);
+      expect(m, 'no se pudo extraer ' + name).toBeTruthy();
+      return m[0];
+    };
+    const src = [grab('actMN'), grab('actPct'), grab('actCalc')].join('\n');
+    // S.ind como índice general; dos meses al 10% y 20% => 32% compuesto
+    const S = { ind: {} };
+    const p = { idx: {} };
+    const base = 2026 * 12 + 6; // julio 2026
+    p.idx['2026-07'] = { v: '10' };
+    p.idx['2026-08'] = { v: '20' };
+    const pl = { from: base, to: base + 2, n: 2, cu: base + 2, U: base + 2 };
+    // eslint-disable-next-line no-new-func
+    const C = new Function('S', 'p', 'pl', src + ';return actCalc(p,pl);')(S, p, pl);
+    expect(C.c1.miss).toBe(0);
+    expect(C.c1.tot).toBeCloseTo(32, 6);
+    expect(C.c1.simple).toBeCloseTo(30, 6);
+    // repetir mes anterior (= mes anterior) hereda el % y no rompe el acumulado
+    p.idx['2026-08'] = { r: true };
+    const C2 = new Function('S', 'p', 'pl', src + ';return actCalc(p,pl);')(S, p, pl);
+    expect(C2.c1.miss).toBe(0);
+    expect(C2.c1.tot).toBeCloseTo(21, 6); // 10% + 10% compuesto
+    const num = new Function(grab('recNum') + ';return [recNum("660.000,50"),recNum("660000"),recNum("660.000")];')();
+    expect(num[0]).toBeCloseTo(660000.5, 6);
+    expect(num[1]).toBe(660000);
+    expect(num[2]).toBe(660000);
+  });
+});
+
+
+test.describe('alquileres — port alquileres2: behavioral en browser (core real)', () => {
+  test('recibos, índices, panel de actualización y OK renderizan y funcionan sin errores', async ({ page }) => {
+    const errores = [];
+    page.on('pageerror', e => errores.push(String(e && e.message || e)));
+    await page.goto('/tests/helpers/alquileres-port-harness.html');
+    const res = await page.evaluate(() => window.__RUN());
+    expect(res.err, 'el harness no debe lanzar errores: ' + JSON.stringify(res)).toBeUndefined();
+    expect(res.ok).toBe(true);
+    expect(errores, 'sin pageerror en el browser').toEqual([]);
+    // Resumen y selector
+    expect(res.resumenOk).toBe(true);
+    expect(res.selTieneRec).toBe(true);
+    // MOD-REC
+    expect(res.recVista).toBe(true);
+    expect(res.recNumParse).toBe(true);
+    expect(res.recTotal).toBe(true);
+    expect(res.recGuardado).toBe(true);
+    expect(res.recLimpiado).toBe(true);
+    expect(res.recReutiliza).toBe(true);
+    expect(res.recBorrado).toBe(true);
+    expect(res.recPropRellena).toBe(true);
+    expect(res.recDoc).toBe(true);
+    expect(res.recHtml).toBe(true);
+    // Índices generales
+    expect(res.indVista).toBe(true);
+    expect(res.indTabla).toBe(true);
+    expect(res.indSet).toBe(true);
+    expect(res.indBorra).toBe(true);
+    // Panel de actualización en la ficha
+    expect(res.fichaPanel).toBe(true);
+    expect(res.fichaOkChk).toBe(true);
+    expect(res.panelTotales).toBe(true);
+    expect(res.plan).toBe(true);
+    expect(res.actSetGuarda).toBe(true);
+    expect(res.sinFaltantes).toBe(true);
+    expect(res.acumulado).toBe(true);
+    expect(res.nuevoPrevisto).toBe(true);
+    expect(res.repite).toBe(true);
+    // Aplicar / deshacer
+    expect(res.aplicado, 'aplicar: pend=false, alqPrev=anterior, alq=anterior*1.21').toBe(true);
+    expect(res.undoGuardado).toBe(true);
+    expect(res.ultYMSet).toBe(true);
+    expect(res.snapOIncluyeNota, 'la orden incluye la notificación de actualización').toBe(true);
+    expect(res.deshecho).toBe(true);
+    // Mantener / manual / último ajuste / texto
+    expect(res.mantener).toBe(true);
+    expect(res.manual).toBe(true);
+    expect(res.actUlt).toBe(true);
+    expect(res.actNt).toBe(true);
+    expect(res.actAuto).toBe(true);
+    // MOD-OK
+    expect(res.okGuardado).toBe(true);
+    expect(res.okEstado).toBe(true);
+    expect(res.okModificado).toBe(true);
+    expect(res.okParcial).toBe(true);
+    // Guarda de impresión
+    expect(res.pendBloquea).toBe(true);
+    expect(res.pendDejaPasar).toBe(true);
+    // Avance de mes con alquiler pendiente (no se borra el valor)
+    expect(res.mesPendiente, 'al avanzar, el alquiler queda con el valor anterior marcado pendiente').toBe(true);
   });
 });

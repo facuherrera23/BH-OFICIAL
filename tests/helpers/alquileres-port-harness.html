@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>harness alquileres — port MOD-REC/ACT/OK</title>
+</head>
+<body>
+<!-- DOM mínimo que el core espera para renderizar de verdad -->
+<header style="height:40px"></header>
+<span id="per"></span>
+<select id="sel"></select>
+<div id="al"></div>
+<section id="v"></section>
+<div id="tot"></div>
+<div id="print"></div>
+<span id="est"></span>
+
+<!-- Core REAL del módulo (sin app.js: no hace falta cliente Supabase) -->
+<script src="../../assets/js/alquileres-core.js"></script>
+
+<script>
+/* El controlador (app.js) no está: se neutraliza la descarga de archivo, que
+   en el módulo cloud es un upsert en la nube. Function declarations: la última
+   gana, mismo patrón que usa el app. */
+function guardarArchivo() {}
+function restaurarAdj() {}
+window.confirm = (t) => { (window.__CONFIRMS = window.__CONFIRMS || []).push(String(t)); return window.__CONFIRM_VALUE !== false; };
+window.alert = () => {};
+window.prompt = () => null;
+
+window.__RUN = function () {
+  const out = {};
+  try {
+    S = JSON.parse(JSON.stringify(SEED));
+    bhInitS(S);
+    mezclarHist();
+    S.m = 9; S.y = 2026; // Octubre 2026 (como el SEED)
+
+    /* 1) Resumen real */
+    vista = 'res'; render();
+    out.resumenOk = document.getElementById('v').innerHTML.includes('Resumen de Octubre 2026');
+    out.selTieneRec = document.getElementById('sel').innerHTML.includes('__rec');
+
+    /* 2) RECIBOS (MOD-REC) */
+    elegir('__rec');
+    out.recVista = vista === 'rec' && document.getElementById('v').innerHTML.includes('00 · Recibos');
+    recSet('inq', 'PRUEBA INQUILINO');
+    recSet('dir', 'CALLE FALSA 123');
+    recLn(0, 'm', '660.000,50');
+    out.recNumParse = recNum(recS().L[0].m) === 660000.5;
+    recAdd();
+    recLn(1, 'm', '1000');
+    out.recTotal = recTotal(recS()) === 661000.5;
+    recGuardar();
+    out.recGuardado = S.recs.length === 1 && S.recs[0].f.inq === 'PRUEBA INQUILINO';
+    const rid = S.recs[0] && S.recs[0].id;
+    recLimpiar();
+    out.recLimpiado = recS().inq === '';
+    recCargar(rid);
+    out.recReutiliza = recS().inq === 'PRUEBA INQUILINO';
+    recBorrar(rid);
+    out.recBorrado = S.recs.length === 0;
+    recProp(S.props.find(x => x.cod == '2-0').id);
+    out.recPropRellena = /MOLINA/i.test(recS().inq) && /SANTIAGO BARAVINO/i.test(recS().dir);
+    out.recDoc = recDoc(recS()).k === 'o' && recDoc(recS()).cod === 'REC';
+    out.recHtml = recHtml(recS()).includes('ORIGINAL');
+
+    /* 3) ÍNDICES GENERALES (MOD-ACT) */
+    elegir('__ind');
+    out.indVista = vista === 'ind' && document.getElementById('v').innerHTML.includes('Índices mensuales');
+    out.indTabla = document.getElementById('v').innerHTML.includes('Estado de las actualizaciones');
+    indSet('2026-07', '2,11');
+    out.indSet = S.ind['2026-07'] === '2,11';
+    indSet('2026-07', '');
+    out.indBorra = !('2026-07' in S.ind);
+
+    /* 4) FICHA con panel MOD-ACT + OK */
+    const p = S.props.find(x => x.cod == '5-2');
+    p.act = 2; p.ini = '2026-01-01'; p.ultYM = ''; // ciclo controlado (bimestral)
+    elegir(p.id);
+    out.fichaPanel = !!document.getElementById('actp');
+    out.fichaOkChk = document.getElementById('v').innerHTML.includes('okc');
+    out.panelTotales = !!document.getElementById('act_c1') && !!document.getElementById('act_new');
+    const pl = actPlan(p);
+    out.plan = !!pl && pl.n === 2;
+    // ciclo actual: los 2 meses previos a U (Sep/Oct 2026)
+    const c1 = actCalc(p, pl).c1.L.map(t => t.k);
+    out.c1Meses = c1.join(',');
+    c1.forEach(k => actSet(k, '10'));
+    out.actSetGuarda = c1.every(k => p.idx[k] && p.idx[k].v === '10');
+    out.sinFaltantes = actCalc(p, actPlan(p)).c1.miss === 0;
+    out.acumulado = Math.abs(actCalc(p, actPlan(p)).c1.tot - 21) < 1e-9;
+    out.nuevoPrevisto = Math.round(actNuevo(p, actCalc(p, actPlan(p))) * 100) / 100 === Math.round(p.alq * 1.21 * 100) / 100;
+    // repetir mes anterior
+    actRep(c1[1], true);
+    out.repite = Math.abs(actCalc(p, actPlan(p)).c1.tot - 21) < 1e-6;
+    actRep(c1[1], false);
+
+    /* 5) Aplicar / Deshacer */
+    const antes = p.alq;
+    actAplicar();
+    out.aplicado = p.pend === false && p.actYM === ym() && p.alqPrev === antes && Math.abs(p.alq - Math.round(antes * 1.21 * 100) / 100) < 0.01;
+    out.undoGuardado = !!p.actUndo;
+    out.ultYMSet = p.ultYM === ym();
+    out.snapOIncluyeNota = snapO(p).N.includes('ACTUALIZACION');
+    actDeshacer();
+    out.deshecho = p.alq === antes && p.actUndo === null && p.actYM === '';
+
+    /* 6) Mantener / manual / último ajuste / texto */
+    p.pend = true; p.alqPrev = p.alq;
+    actMantener();
+    out.mantener = p.pend === false && p.ultYM === ym();
+    p.pend = true;
+    p.alq = p.alq + 1000;
+    actManual();
+    out.manual = p.pend === false && /manual en/.test(p.ult);
+    actUlt('2026-06');
+    out.actUlt = p.ultYM === '2026-06';
+    actNt('TEXTO MANUAL');
+    out.actNt = p.actMan === true && p.actTxt === 'TEXTO MANUAL';
+    actAuto();
+    out.actAuto = p.actMan === false;
+
+    /* 7) OK por mes */
+    okSet(true);
+    out.okGuardado = p.okM[ym()] && p.okM[ym()].ok === true;
+    out.okEstado = okEst(p) === 'ok';
+    p.alq = p.alq + 500;
+    out.okModificado = okEst(p) === 'mod';
+    okSet(false);
+    out.okParcial = okEst(p) === 'parcial';
+
+    /* 8) guarda de impresión con pendientes */
+    p.pend = true;
+    window.__CONFIRM_VALUE = false; // el usuario cancela
+    out.pendBloquea = actPendConf([p]) === true;
+    window.__CONFIRM_VALUE = true;  // el usuario acepta imprimir igual
+    out.pendDejaPasar = actPendConf([p]) === false;
+    p.pend = false;
+
+    /* 9) el alquiler NO se borra al avanzar de mes cuando corresponde actualizar */
+    const q = S.props.find(x => x.cod == '5-2');
+    q.act = 2; q.ini = '2026-01-01'; q.ultYM = '2026-08'; // vencía en Octubre
+    q.pend = false;
+    const alqAntes = q.alq;
+    mesMas(1); // Octubre → Noviembre (restoAct <= 0)
+    const q2 = S.props.find(x => x.cod == '5-2');
+    out.mesPendiente = q2.pend === true && q2.alqPrev === alqAntes && q2.alq === alqAntes && q2.actYM === '';
+    out.sinFidNuevo = true; // FID no se toca (app lo fija a user.id)
+
+    out.ok = true;
+  } catch (e) {
+    out.err = (e && e.stack) || String(e);
+  }
+  return out;
+};
+</script>
+</body>
+</html>

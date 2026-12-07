@@ -122,6 +122,28 @@ input[type=checkbox]{accent-color:var(--acc)}
 /* preview de impresión: backdrop dark (antes #6b7280 — rompía la identidad) */
 #print.on{background:#0A0D12}
 @media print{html,body{background:#fff!important}}
+/* >>> MOD-ACT CSS (portado de alquileres2, re-tematizado dark) */
+.actb{border-radius:8px;padding:10px 12px;margin:8px 0;line-height:1.45}
+.ared{background:rgba(220,38,38,.14);border:3px solid #dc2626;color:#fecaca;font-size:15px;animation:apul 1.6s ease-in-out infinite}
+@keyframes apul{50%{box-shadow:0 0 0 4px #fca5a522}}
+.agreen{background:rgba(22,163,74,.14);border:2px solid #16a34a;color:#bbf7d0}
+.ainfo{background:rgba(59,130,246,.10);border:1px solid rgba(96,165,250,.35);color:#bfdbfe}
+.alab{font-weight:700;font-size:12px;letter-spacing:.04em;margin:12px 0 4px;color:var(--ink)}.alab small{font-weight:400;letter-spacing:0;color:var(--mut)}
+.atl{display:grid;gap:8px;overflow-x:auto;padding-bottom:6px}.atl .alab{margin:6px 0 0;text-align:left}
+.at{border:2px solid var(--line);border-radius:8px;padding:6px 8px;background:rgba(255,255,255,.03);text-align:center}
+.at.cy{border-color:#f59e0b;background:rgba(245,158,11,.10)}
+.at.pv{opacity:.55;background:rgba(255,255,255,.02)}
+.at.fu{opacity:.55;background:rgba(255,255,255,.02)}
+.at.nx{border-color:#16a34a;background:rgba(22,163,74,.10)}
+.am{font-weight:700;font-size:12px}.ai{display:flex;align-items:center;gap:4px;margin-top:4px}.ai input{text-align:right;padding:4px 6px}
+.ai input:disabled{background:rgba(245,158,11,.15)}
+.ai span{font-weight:700}.ar{font-size:11px;margin:4px 0 0;color:#fcd34d;display:flex;gap:4px;align-items:center;justify-content:center}.aw{font-size:11px;color:var(--mut);margin-top:6px}
+.atot{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px;text-align:center;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px;padding:10px}.atot b{font-size:16px}
+.ig{color:#93c5fd;font-style:italic}.asrc{font-size:10px;color:var(--mut);margin-top:2px}
+.aprev{background:rgba(0,0,0,.2);border:1px dashed var(--line);border-radius:6px;padding:8px;white-space:pre-wrap;font:12px/1.5 Consolas,monospace;margin:4px 0 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.okc{font-size:13px}
+/* <<< FIN MOD-ACT CSS */
 </style></head><body>
 <header><h1>Administración de alquileres</h1><button class="s btn-back-panel" onclick="location.href='admin.html'" title="Volver al panel">← Panel</button><span id="per"></span>
 <button class="s" onclick="mesMas(-1)" title="Volver al mes anterior. Lo que cargaste queda guardado: podés ir y volver sin perder nada.">◀</button><button class="s" onclick="mesMas(1)" title="Guarda el mes en el Historial (documentos PDF) y pasa al siguiente. No borra nada: podés volver atrás cuando quieras.">Cerrar mes y pasar al siguiente ▶</button>
@@ -134,7 +156,7 @@ input[type=checkbox]{accent-color:var(--acc)}
 <button class="s" onclick="alqOwnersOpen()" title="Vincular cada propietario con su ficha del CRM para publicar liquidaciones en su portal">Propietarios</button>
 <input id="fi" type="file" accept=".json,.html" hidden="" onchange="importar(this.files[0]);this.value=''"></header>
 <div id="al"></div>
-<main><div class="card selc" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div style="flex:1;min-width:240px"><label>PROPIEDAD CON LA QUE ESTÁS TRABAJANDO</label><select id="sel" onchange="elegir(this.value)"></select></div><button onclick="nueva()">+ Propiedad</button><button class="s" onclick="vista='corr';render()">Datos de la inmobiliaria</button></div><section id="v"><div class="card" style="text-align:center;color:#8E9BAE">Conectando con la base de datos…</div></section></main>
+<main><div class="card selc" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div style="flex:1;min-width:240px"><label>PROPIEDAD CON LA QUE ESTÁS TRABAJANDO</label><select id="sel" onchange="elegir(this.value)"></select></div><button onclick="nueva()">+ Propiedad</button><button class="s" onclick="elegir('__rec')">🧾 Recibo de honorarios</button><!-- MOD-REC: botón de acceso --><button class="s" onclick="elegir('__ind')">📈 Índices</button><!-- MOD-ACT: botón índices --><button class="s" onclick="vista='corr';render()">Datos de la inmobiliaria</button></div><section id="v"><div class="card" style="text-align:center;color:#8E9BAE">Conectando con la base de datos…</div></section></main>
 <div id="print" class=""></div>
 
 
@@ -200,7 +222,7 @@ input[type=checkbox]{accent-color:var(--acc)}
 <script defer src="assets/vendor/supabase-js.umd.js?v=1"></script>
 <script defer src="assets/js/config.js?v=321"></script>
 <script defer src="assets/js/supabase-client.js?v=325"></script>
-<script defer src="assets/js/alquileres-core.js?v=19"></script>
+<script defer src="assets/js/alquileres-core.js?v=20"></script>
 <script defer src="assets/js/alquileres-app.js?v=15"></script>
 
 </body>
