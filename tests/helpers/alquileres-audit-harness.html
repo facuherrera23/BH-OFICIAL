@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>harness alquileres — auditoría 08/12/2026 (B-1, I-1..I-7, m-2/m-3)</title>
+</head>
+<body>
+<!-- El core en carga sólo toca document.querySelector('header') (hh) -->
+<header style="height:40px"></header>
+
+<!-- Contador de conexiones a IndexedDB (antes de cargar el core) -->
+<script>
+window.__IDB_OPENS = 0;
+(function () {
+  const orig = indexedDB.open.bind(indexedDB);
+  indexedDB.open = function () { window.__IDB_OPENS++; return orig.apply(null, arguments); };
+})();
+</script>
+
+<!-- Core REAL + controlador REAL (sin Supabase: el boot queda apagado) -->
+<script src="../../assets/js/alquileres-core.js"></script>
+<script src="../../assets/js/alquileres-app.js"></script>
+
+<script>
+/* Overrides de la capa UI/archivo: la auditoría no necesita DOM ni nube.
+   Function declarations: la última gana (mismo patrón que el app). */
+function render() {}
+function tot() {}
+function guardarArchivo() {}
+function restaurarAdj() {}
+window.confirm = (t) => { (window.__CONFIRMS = window.__CONFIRMS || []).push(String(t)); return true; };
+window.alert = (t) => { (window.__ALERTS = window.__ALERTS || []).push(String(t)); };
+window.__SNAP_PRE = [];
+window.__ALQ_SNAPSHOT_PRE = (label) => { window.__SNAP_PRE.push(String(label)); };
+
+/* Estado importado "rico" (como el archivo del standalone del empleador):
+   el historial de Octubre tiene una NOTIFICACION que el core NO puede
+   regenerar (vive en el doc archivado, no en la prop). Si al cerrar el mes
+   el historial se reescribe, esa nota se pierde (bug real). */
+const RICH_DOC = {
+  k: 'o', cod: '2-0', n: 'DEL CID , MONICA  3547 54-0960',
+  p: 'SANTIAGO BARAVINO 4411 DEPTO (C2-0)', ps: [],
+  L: [['ALQUILER', 'ENERO', 2026, 304606]],
+  T: [], V: [],
+  N: 'NOTIFICACION: DETALLE DE SERVICIOS POR CONSUMO SE PAGA A MES VENCIDO',
+};
+const ESTADO_IMPORTADO = {
+  corr: { n: 'DANILO ARBO PROPIEDADES', d: 'Roberto Cayol 3224', t: 'Tel 0351', b: '', v1: 10, v2: 20, rec: 20, dAgua: 10 },
+  m: 9, y: 2026, vista: 'res', sel: null,
+  props: [{
+    id: 'prop-2-0', cod: '2-0', dir: 'SANTIAGO BARAVINO 4411 DEPTO',
+    inq: 'DEL CID , MONICA', prop: 'SANTIGO BARAVINO', alq: 304606, hon: 10,
+    ini: '2026-01-01', fin: '2027-01-01', act: 4, svProp: true, modo: '',
+    sv: { agua: { on: true, n: 1, monto: 0, prop: false, pp: true, ka: 0, kc: 0, kv: 0 } },
+    ex: [], notas: '', notasL: '', ult: '', pend: false, idx: {},
+  }],
+  hist: { '2026-10': [RICH_DOC] },
+  pagos: {},
+};
+
+window.__RUN = async function () {
+  const out = {};
+  try {
+    /* ══ 1) I-5: IndexedDB — UNA conexión cacheada ══════════════════ */
+    window.__IDB_OPENS = 0;
+    await idbDo('put', 'k-prueba', new Blob(['x']));
+    await idbDo('get', 'k-prueba');
+    await idbDo('del', 'k-prueba');
+    out.i5UnaConexion = window.__IDB_OPENS === 1;
+
+    /* ══ 2) B-1 + I-7 + m-3: importar NO destruye el historial ═════ */
+    const html = '<!doctype html><script type="application/json" id="datos">'
+      + JSON.stringify({ id: 'legacy', saved: Date.now(), S: ESTADO_IMPORTADO, adj: [] })
+      + '<\/script>';
+    S = { props: [], hist: {}, pagos: {}, corr: {}, m: 0, y: 2026, ownerMap: { 3: 'uuid-3', 5: 'uuid-5' } };
+    await importar(new File([html], 'importado.html', { type: 'text/html' }));
+    out.i7OwnerMap = JSON.stringify(S.ownerMap) === JSON.stringify({ 3: 'uuid-3', 5: 'uuid-5' });
+    out.m3LiveVacio = Object.keys(S.live || {}).length === 0;
+    out.m3SigSoloMes = Object.keys(S.sig || {}).join(',') === '2026-10';
+    out.b1FirmaV2 = !!(S.sig && S.sig['2026-10'] && String(S.sig['2026-10']).indexOf('v2:') === 0);
+    // el doc que se generaría NO es igual al archivado → el test tiene mordida
+    out.b1DocDifiere = JSON.stringify(docsMes()) !== JSON.stringify([RICH_DOC]);
+    const histAntes = JSON.stringify(S.hist['2026-10']);
+    const snapPreAntes = window.__SNAP_PRE.length;
+    mesMas(1); // cerrar Octubre
+    out.b1HistIntacto = JSON.stringify(S.hist['2026-10']) === histAntes;
+    out.b1SinRespaldoPrevio = window.__SNAP_PRE.length === snapPreAntes;
+    out.b1ConfirmSinAvisoDeCambio = !(window.__CONFIRMS || []).some(t => t.indexOf('ya estaba cerrado y lo modificaste') >= 0);
+
+    /* ══ 3) I-1 / I-2 / I-3: actualizar() ═══════════════════════════ */
+    S = JSON.parse(JSON.stringify(SEED));
+    bhInitS(S);
+    mezclarHist();
+    sembrarFirma(S);
+    S.m = 9; S.y = 2026;
+    const p = S.props.find(x => x.cod == '2-0');
+    S.sel = p.id;
+    p.alq = 100000; p.pend = false; p.actYM = ''; p.actTxt = ''; p.actMan = false; p.actNt = true;
+    p.act = 4; p.ini = '2026-01-01'; p.ultYM = '2026-06';
+    window.prompt = () => '10'; // 10 %
+    actualizar();
+    out.i1AlqPrev = p.alqPrev === 100000;          // el ANTERIOR (antes se guardaba el nuevo)
+    out.i1AlqNuevo = Math.abs(p.alq - 110000) < 0.01;
+    out.i2UndoGuardado = !!(p.actUndo && p.actUndo.alq === 100000);
+    out.i2Banner = actPanel(p).indexOf('antes $ 100.000,00') >= 0;
+    out.i3NoIncluidaPorDefecto = snapO(p).N.indexOf('ACTUALIZACION DE ALQUILER') < 0;
+    out.i3EtiquetaHonesta = actPanel(p).indexOf('NO se incluye en la orden de este mes') >= 0;
+    p.actNt = true; // el dueño tilda "Incluir en la orden de este mes"
+    out.i3LlegaAlPdf = snapO(p).N.indexOf('ACTUALIZACION DE ALQUILER') >= 0;
+    out.i3EtiquetaIncluida = actPanel(p).indexOf('ya incluida en la orden de este mes') >= 0;
+    // la etiqueta del panel se refresca al instante al tildar/des-tildar
+    const lbl = document.createElement('span'); lbl.id = 'actNtLbl'; document.body.appendChild(lbl);
+    p.actNt = false; actNtLabel();
+    out.i3EtiquetaAlDesTildar = lbl.textContent.indexOf('NO se incluye') >= 0;
+    p.actNt = true; actNtLabel();
+    out.i3EtiquetaAlTildar = lbl.textContent.indexOf('ya incluida') >= 0;
+    actDeshacer();
+    out.i2Deshacer = p.alq === 100000 && p.actUndo === null;
+
+    /* ══ 4) m-2: la firma es del DOCUMENTO, no de la prop ═══════════ */
+    S = JSON.parse(JSON.stringify(SEED));
+    bhInitS(S);
+    mezclarHist();
+    sembrarFirma(S);
+    S.m = 9; S.y = 2026;
+    const f0 = firmaDocs();
+    const pp = S.props.find(x => x.cod == '2-0');
+    pp.comprobantes = { '2026-10': [{ k: 'pc:' + pp.id + ':2026-10:abc', arch: 'recibo.pdf', tipo: 'application/pdf' }] };
+    pp.okM = { '2026-10': { ok: true } };
+    pp.facturas = { '2026-10': { 'f1': { f: 'factura.pdf', n: 123 } } };
+    out.m2FirmaIgual = firmaDocs() === f0; // subir un comprobante NO es cambiar el mes
+    pp.sv.agua.monto = 424242;             // un servicio SÍ cambia el documento
+    out.m2FirmaCambia = firmaDocs() !== f0;
+
+    /* ══ 5) I-6: pagoQuitar() no deja metadata huérfana ══════════════ */
+    S = JSON.parse(JSON.stringify(SEED));
+    bhInitS(S);
+    S.m = 9; S.y = 2026;
+    S.pagos = { '2026-10': { '2-0': { arch: 'comprobante.pdf', tipo: 'application/pdf', ok: true, monto: 1000 } } };
+    const idbBackup = IDBC;
+    IDBC = Promise.reject(new Error('IndexedDB no disponible'));
+    await pagoQuitar('2-0', '2026-10');
+    IDBC = idbBackup;
+    const oPago = S.pagos['2026-10']['2-0'];
+    out.i6SinHuérfano = !oPago.arch && !oPago.tipo;
+
+    /* ══ 6) I-4: sólo se suben a Storage los adjuntos propios ═══════ */
+    S = JSON.parse(JSON.stringify(SEED));
+    bhInitS(S);
+    mezclarHist();
+    S.m = 9; S.y = 2026;
+    const propias = alqOwnedAdjKeys();
+    const idProp = S.props[0].id;
+    S.pagos = { '2026-10': { '2-0': { arch: 'comprobante.pdf', tipo: 'application/pdf' } } };
+    const propias2 = alqOwnedAdjKeys();
+    out.i4IncluyePropia = propias.has(idProp);
+    out.i4ExcluyeAjena = !propias.has('CLAVE-DE-OTRO-USUARIO');
+    out.i4IncluyePago = propias2.has('pg:2026-10:2-0');
+
+    out.ok = true;
+  } catch (e) {
+    out.err = (e && e.stack) || String(e);
+  }
+  return out;
+};
+</script>
+</body>
+</html>

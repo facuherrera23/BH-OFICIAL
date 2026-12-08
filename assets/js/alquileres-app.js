@@ -98,7 +98,46 @@ function showRetry() {
     b.style.cssText = 'margin-top:14px;padding:9px 22px;border-radius:9px;border:0;background:linear-gradient(135deg,#1FC8C3,#0E9488);color:#fff;font-weight:700;cursor:pointer;font-family:inherit;font-size:14px';
     b.addEventListener('click', () => { b.disabled = true; b.textContent = 'Reintentando…'; init(); });
     card.appendChild(b);
+    /* Escape hatch: si la fila existe pero su estado es ilegible, reintentar no
+       sirve NUNCA (el módulo queda trabado sin salida). Este botón deja empezar
+       de cero, pero PRIMERO guarda una copia del estado actual en Respaldos
+       (☁) — nada se borra sin copia — y pide confirmación explícita. */
+    const z = document.createElement('button');
+    z.id = 'alqZeroBtn';
+    z.textContent = 'Empezar de cero (guarda una copia antes)';
+    z.style.cssText = 'margin-top:10px;padding:9px 22px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#F8FAFC;font-weight:700;cursor:pointer;font-family:inherit;font-size:13px';
+    z.addEventListener('click', () => { z.disabled = true; z.textContent = 'Preparando…'; alqStartOver(); });
+    card.appendChild(z);
   }
+}
+
+/* Empezar de cero (estado ilegible): copia el estado actual a Respaldos y
+   arranca una administración vacía. Nunca borra sin copia. */
+async function alqStartOver() {
+  if (!confirm('Esto reemplaza tu administración por una vacía.\n\nANTES se guarda una copia del estado actual en Respaldos (☁), así que no se pierde nada.\n\n¿Continuar?')) return;
+  try {
+    const { data: row } = await client.from('alquileres_state').select('state').eq('user_id', alqUser.id).maybeSingle();
+    if (row && row.state) {
+      const st = row.state || {};
+      const period = st.y ? String(st.y) + '-' + String((+st.m || 0) + 1).padStart(2, '0') : ym();
+      const { error } = await client.from('alquileres_snapshots').insert({
+        user_id: alqUser.id,
+        label: 'Copia del estado anterior a empezar de cero',
+        period: period,
+        state: st,
+      });
+      if (error) console.error('[alquileres] copia antes de empezar de cero:', error);
+    }
+  } catch (e) { console.error('[alquileres] copia antes de empezar de cero:', e); }
+  const dd = new Date();
+  S = { corr: { n: '', d: '', t: '', b: '', v1: 10, v2: 20, rec: 20, dAgua: 10 }, m: dd.getMonth(), y: dd.getFullYear(), vista: 'res', sel: null, props: [], hist: {}, pagos: {} };
+  bhInitS(S);
+  vista = 'res';
+  rowStamp = null; loadFailed = false; conflictOpen = false; forceSave = false;
+  saveError = false; attempts = 0; DIRTY = true; LAST = null;
+  render(); tot(); est();
+  syncNow();
+  alqToast('Listo: arrancaste de cero. La copia del estado anterior quedó en Respaldos (☁).');
 }
 
 /* ---------- Conflicto multi-dispositivo (Bloque 1.H) ----------
@@ -360,6 +399,40 @@ window.__ALQ_PUBLISH = (cm, cy) => { alqPortalPublish(cm, cy); };
    Best-effort total: si Storage no está disponible, el módulo funciona exacto
    como antes (IndexedDB-only). */
 const ADJ_BUCKET = 'alquileres-adj';
+
+/* Claves de adjuntos que PERTENECEN a este usuario → mapa clave → nombre de
+   archivo esperado ('' = cualquiera). Se usa al sincronizar con Storage para
+   no subir archivos de otro usuario que estén en el mismo navegador. */
+function alqOwnedAdjKeys() {
+  const map = new Map();
+  const put = (k, nombre) => {
+    if (!k) return;
+    const kk = String(k);
+    if (!map.has(kk) || !map.get(kk)) map.set(kk, nombre || '');
+  };
+  if (!S || !Array.isArray(S.props)) return map;
+  for (const p of S.props) {
+    if (!p) continue;
+    const id = String(p.id || '');
+    if (id) put(id, ''); // contrato de la propiedad
+    for (const m of Object.keys(p.facturas || {})) {
+      for (const t of Object.keys(p.facturas[m] || {})) put('f:' + id + ':' + m + ':' + t, '');
+    }
+    for (const m of Object.keys(p.comprobantes || {})) {
+      for (const c of (p.comprobantes[m] || [])) if (c && c.k) put(c.k, '');
+    }
+  }
+  for (const mes of Object.keys(S.pagos || {})) {
+    const m = S.pagos[mes] || {};
+    for (const k of Object.keys(m)) {
+      const o = m[k] || {};
+      if (o.arch || o.tipo) put('pg:' + mes + ':' + k, o.arch || '');
+      if (Array.isArray(o.parc)) for (const x of o.parc) if (x && x.kk) put(x.kk, x.arch || '');
+    }
+  }
+  return map;
+}
+
 let adjSyncBusy = false; // pausa los hooks durante la convergencia (evita eco)
 
 async function alqAdjSync() {
@@ -369,6 +442,13 @@ async function alqAdjSync() {
     const bucket = client.storage.from(ADJ_BUCKET);
     const localAll = await idbAll();
     const localByK = new Map(localAll.map(x => [String(x.k), x.v]));
+    /* ⚠️ La DB local de adjuntos (adm_files) es ÚNICA del navegador (decisión
+       del standalone): si dos personas usan la misma máquina, sus archivos
+       quedan mezclados. Antes se subían a la carpeta de Storage del usuario
+       TODOS los archivos del navegador — incluidos los del otro (contratos,
+       facturas y comprobantes ajenos). Ahora sólo se sube lo que el estado
+       de ESTE usuario referencia (bug 08/12/2026). */
+    const propias = alqOwnedAdjKeys();
     // listado remoto (paginado)
     const remotos = [];
     let offset = 0;
@@ -395,6 +475,8 @@ async function alqAdjSync() {
     for (const [k, v] of localByK) {
       if (remotosNombres.has(k)) continue;
       if (!v) continue;
+      const esperado = propias.get(k);
+      if (esperado === undefined) continue; // no pertenece a este usuario → NO se sube
       const { error: uErr } = await bucket.upload(FID + '/' + k, v, {
         upsert: true, contentType: (v && v.type) || 'application/octet-stream',
       });
@@ -510,6 +592,7 @@ async function alqSnapsRestore(i) {
     S = s.state;
     bhInitS(S);
     mezclarHist();
+    sembrarFirma(S);
     HM = ym(); vista = 'res';
     LAST = null;           // fuerza el guardado del estado restaurado
     DIRTY = true;
@@ -646,6 +729,7 @@ async function init() {
       S = row.state;
       bhInitS(S);
       mezclarHist();
+      sembrarFirma(S); // después de mezclarHist: si se siembra antes, la firma queda desfasada (mezclarHist completa datos de las props)
       vista = S.vista || 'res';
       LAST = JSON.stringify(S);
       rowStamp = row.updated_at || null; // base para el chequeo de conflicto
@@ -680,6 +764,7 @@ async function init() {
     bhInitS(S);
     vista = 'res';
     rowStamp = null; // sin fila remota: no hay conflicto posible en el primer guardado
+    sembrarFirma(S);
   }
   loadFailed = false;
 
@@ -723,7 +808,10 @@ if (OKCFG) {
   } catch (_) {}
 
   window.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && S && DIRTY && saveTimer) { clearTimeout(saveTimer); saveTimer = null; syncNow(); }
+    if (document.visibilityState !== 'hidden') return;
+    // el core agrupa las tecleadas (saveSoon): se fuerza el guardado pendiente
+    if (window.__ALQ_FLUSH_SAVE) window.__ALQ_FLUSH_SAVE();
+    if (S && DIRTY && saveTimer) { clearTimeout(saveTimer); saveTimer = null; syncNow(); }
   });
 
   /* Conflicto al volver a la pestaña (Bloque 1.H): mientras estuvo oculta,

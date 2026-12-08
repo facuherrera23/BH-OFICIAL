@@ -91,7 +91,7 @@ test.describe('alquileres-core.js — core portado del standalone', () => {
     // (docsMes), pero ANTES de blanquear servicios y avanzar: la copia es
     // exactamente "la administración como estaba al cerrar X". Guardado por
     // el controlador (window.__ALQ_SNAPSHOT), best-effort y sin IIFE.
-    expect(core).toMatch(/S\.hist\[ym\(\)\]=docsMes\(\)\}\s*S\.sig\[ym\(\)\]=firma\(S\.props\);FM=null;if\(window\.__ALQ_SNAPSHOT\)window\.__ALQ_SNAPSHOT\(S\.m,S\.y\);?if\(window\.__ALQ_PUBLISH\)?/);
+    expect(core).toMatch(/S\.hist\[ym\(\)\]=docsMes\(\)\}\s*S\.sig\[ym\(\)\]=firmaDocs\(\);FM=null;if\(window\.__ALQ_SNAPSHOT\)window\.__ALQ_SNAPSHOT\(S\.m,S\.y\);?if\(window\.__ALQ_PUBLISH\)?/);
   });
 
   test('edición #11 (2026-11-17): re-cerrar un mes ya cerrado avisa y respalda el historial previo', () => {
@@ -114,14 +114,19 @@ test.describe('alquileres-core.js — core portado del standalone', () => {
     // DETALLE DE SERVICIOS..." de la orden 2-0. Los importes NO se Lost.
     // Ahora: si la firma del mes no cambió (navegar ≠ modificar), el historial
     // NO se reescribe y NO sale el aviso.
-    expect(core).toMatch(/const yaHist=!!\(S\.hist&&S\.hist\[ym\(\)\]\),ref=S\.sig\[ym\(\)\],cambio=ref\?firma\(S\.props\)!==ref:true/);
+    expect(core).toMatch(/const yaHist=!!\(S\.hist&&S\.hist\[ym\(\)\]\),ref=S\.sig\[ym\(\)\],refV2=firmaV2\(ref\)\?ref:null,cambio=!!refV2&&firmaDocs\(\)!==refV2/);
     expect(core).toMatch(/if\(!yaHist\|\|cambio\)\{/);
-    // la firma se registra al LLEGAR a un mes y se actualiza al cerrarlo
-    expect(core).toContain("S.sig[ym()]=firma(S.props)");
-    expect(core).toMatch(/const yk=ym\(\);if\(!S\.sig\[yk\]\)S\.sig\[yk\]=firma\(S\.props\)/);
-    // bhInitS siembra S.sig con la firma del mes actual (arranque = sin cambios)
+    // la firma se registra al LLEGAR a un mes y se actualiza al cerrarlo (v2 = del DOCUMENTO)
+    expect(core).toContain("S.sig[ym()]=firmaDocs()");
+    expect(core).toMatch(/const yk=ym\(\);if\(!S\.sig\[yk\]\|\|!firmaV2\(S\.sig\[yk\]\)\)S\.sig\[yk\]=firmaDocs\(\)/);
+    // bhInitS NO siembra la firma: se siembra DESPUÉS de mezclarHist (bug B-1)
     expect(core).toContain('if(!s.sig)s.sig={}');
-    expect(core).toMatch(/const sk=s\.y\+'-'\+String\(\(\+s\.m\|\|0\)\+1\)\.padStart\(2,'0'\);if\(!s\.sig\[sk\]\)s\.sig\[sk\]=firma\(s\.props\|\|\[\]\)/);
+    expect(core).toMatch(/function sembrarFirma\(s\)\{[\s\S]{0,700}?if\(!s\.sig\[sk\]\|\|!firmaV2\(s\.sig\[sk\]\)\)s\.sig\[sk\]=firmaDocs\(\)/);
+    // la firma se calcula sobre el estado GLOBAL: si el objeto no es S, no se siembra
+    expect(core).toMatch(/function sembrarFirma\(s\)\{s=s\|\|S;if\(!s\|\|s!==S\)return;/);
+    // la firma v2 se firma sobre el DOCUMENTO del mes (docsMes), no sobre la prop
+    expect(core).toMatch(/function firmaDocs\(\)\{try\{return 'v2:'\+firma\(docsMes\(\)\)/);
+    expect(core).toContain("const firmaV2=x=>!!x&&String(x).indexOf('v2:')===0;");
     // firma order-independent (jsonb reordena las claves al guardar)
     expect(core).toContain("const estable=v=>{if(Array.isArray(v))return '['+v.map(estable).join(',')+']'");
   });
@@ -1125,7 +1130,7 @@ test.describe('alquileres — port alquileres2 (MOD-REC / MOD-ACT / MOD-OK)', ()
     // invariantes cloud intactos
     expect(bloque).toContain('capturarMes();');
     expect(bloque).toContain('S.live');
-    expect(bloque).toContain('firma(');
+    expect(bloque).toContain('firmaDocs(');
     expect(bloque).toContain('__ALQ_SNAPSHOT');
     expect(bloque).toContain('__ALQ_PUBLISH');
     expect(core).not.toMatch(/FID\s*=\s*nid\(\)/);
@@ -1393,5 +1398,142 @@ test.describe('alquileres — preview de la orden de pago (embebido en el admin)
     await page.emulateMedia({ media: 'screen' });
 
     expect(errores, 'sin pageerror en el browser').toEqual([]);
+  });
+});
+
+
+// ============================================================================
+// AUDITORÍA 08/12/2026 — fixes del módulo de Alquileres (1 bloqueante + 7
+// importantes + 6 menores). Los guards ESTÁTICOS no detectaron NINGUNO de los
+// 8 bugs de lógica (buscaban strings que seguían presentes) → los guards
+// nuevos son BEHAVIORAL: corren el core + el controlador REALES en Chromium
+// (tests/helpers/alquileres-audit-harness.html), sin DB ni red.
+// ============================================================================
+test.describe('alquileres — auditoría 08/12/2026 (fixes aplicados)', () => {
+  let core, app;
+  test.beforeAll(() => {
+    core = read('assets/js/alquileres-core.js');
+    app = read('assets/js/alquileres-app.js');
+  });
+
+  test('behavioral: importar → cerrar NO destruye el historial; actualizar() coherente', async ({ page }) => {
+    const errores = [];
+    page.on('pageerror', e => errores.push(String(e && e.message || e)));
+    await page.goto('/tests/helpers/alquileres-audit-harness.html');
+    const res = await page.evaluate(() => window.__RUN());
+    expect(res.err, 'el harness no debe lanzar errores: ' + JSON.stringify(res)).toBeUndefined();
+    expect(res.ok).toBe(true);
+    expect(errores, 'sin pageerror en el browser').toEqual([]);
+
+    /* B-1 (BLOQUEANTE): la firma del mes se sembraba ANTES de mezclarHist()
+       (que completa teléfono y alquiler de las props) → quedaba desfasada →
+       al cerrar el mes se detectaba un cambio FALSO y el historial importado
+       (más rico que el que regenera la app) se pisaba. */
+    expect(res.b1FirmaV2, 'la firma del mes debe ser la v2 (del documento)').toBe(true);
+    expect(res.b1DocDifiere, 'el doc regenerado difiere del archivado (el test tiene mordida)').toBe(true);
+    expect(res.b1HistIntacto, 'importar y cerrar NO puede reescribir el historial archivado').toBe(true);
+    expect(res.b1SinRespaldoPrevio, 'sin cambios NO se dispara el respaldo "Historial previo"').toBe(true);
+    expect(res.b1ConfirmSinAvisoDeCambio, 'sin cambios NO sale el aviso de "lo modificaste"').toBe(true);
+
+    /* I-7: el import conserva el mapeo de propietarios (si no, el portal de
+       propietarios deja de recibir liquidaciones). m-3: descarta live/sig. */
+    expect(res.i7OwnerMap).toBe(true);
+    expect(res.m3LiveVacio, 'el import descarta las copias por mes (quedan obsoletas)').toBe(true);
+    expect(res.m3SigSoloMes, 'las firmas se recalculan (sólo el mes en curso)').toBe(true);
+
+    /* I-1: el banner decía "antes X → ahora X" (guardaba el valor NUEVO). */
+    expect(res.i1AlqPrev, 'alqPrev debe ser el alquiler ANTERIOR').toBe(true);
+    expect(res.i1AlqNuevo).toBe(true);
+    /* I-2: "↩ Deshacer" no hacía nada (no se guardaba actUndo). */
+    expect(res.i2UndoGuardado).toBe(true);
+    expect(res.i2Banner, 'el banner muestra el valor anterior').toBe(true);
+    expect(res.i2Deshacer).toBe(true);
+    /* I-3: la notificación se anunciaba como "ya incluida" con el texto vacío. */
+    expect(res.i3NoIncluidaPorDefecto, 'el % suelto no se mete solo en la orden').toBe(true);
+    expect(res.i3EtiquetaHonesta, 'el panel dice la verdad sobre la notificación').toBe(true);
+    expect(res.i3LlegaAlPdf, 'si el dueño tilda "Incluir", la notificación llega al PDF').toBe(true);
+    expect(res.i3EtiquetaIncluida).toBe(true);
+    expect(res.i3EtiquetaAlDesTildar, 'la etiqueta dice que NO se incluye si la casilla está des-tildada').toBe(true);
+    expect(res.i3EtiquetaAlTildar, 'la etiqueta se refresca al instante al tildar la casilla').toBe(true);
+
+    /* m-2: la firma se hacía sobre la prop COMPLETA → subir un comprobante
+       marcaba el mes como modificado y el historial se reescribía. */
+    expect(res.m2FirmaIgual, 'un comprobante/factura NO cambia la firma del mes').toBe(true);
+    expect(res.m2FirmaCambia, 'un servicio que cambia el documento SÍ cambia la firma').toBe(true);
+
+    /* I-6: pagoQuitar() sin try/catch dejaba la metadata del comprobante
+       colgando si IndexedDB fallaba. */
+    expect(res.i6SinHuérfano).toBe(true);
+
+    /* I-4: se subían a la carpeta de Storage del usuario TODOS los archivos
+       del navegador (incluidos los de otro usuario de la misma máquina). */
+    expect(res.i4IncluyePropia).toBe(true);
+    expect(res.i4ExcluyeAjena).toBe(true);
+    expect(res.i4IncluyePago).toBe(true);
+
+    /* I-5: IndexedDB abría una conexión nueva por operación y nunca cerraba. */
+    expect(res.i5UnaConexion, 'una sola conexión de IndexedDB, cacheada').toBe(true);
+  });
+
+  test('contratos estáticos: firma v2, import con ownerMap, idb cacheada, rebote y escape hatch', () => {
+    /* la firma NO se siembra dentro de bhInitS (se siembra después de mezclarHist) */
+    expect(core).toContain('function sembrarFirma(s){');
+    expect(core).not.toMatch(/bhInitS\(s\)\{[\s\S]{0,1200}?s\.sig\[sk\]=firma\(/);
+    expect(core).toContain('La firma del mes (S.sig) NO se siembra acá');
+
+    /* el import conserva ownerMap, recalcula firmas y descarta live */
+    expect(core).toMatch(/const om=S&&S\.ownerMap\?JSON\.parse\(JSON\.stringify\(S\.ownerMap\)\):null;/);
+    expect(core).toMatch(/S\.sig=\{\};S\.live=\{\};if\(om\)S\.ownerMap=om;sembrarFirma\(S\);/);
+
+    /* el controlador siembra la firma DESPUÉS de mezclarHist (carga, respaldo
+       y usuario nuevo: 3 call sites) */
+    expect(app).toMatch(/mezclarHist\(\);\r?\n\s*sembrarFirma\(S\);/);
+    expect((app.match(/sembrarFirma\(S\)/g) || []).length, 'los 3 call sites del controlador').toBe(3);
+
+    /* IndexedDB: una conexión cacheada + onversionchange (libera el lock) */
+    expect(core).toContain('let IDBC=null;');
+    expect(core).toMatch(/const idb=\(\)=>\{if\(IDBC\)return IDBC;/);
+    expect(core).toMatch(/d\.onversionchange=\(\)=>\{try\{d\.close\(\)\}catch\(e\)\{\}IDBC=null\};/);
+
+    /* guardar con rebote (m-5) + flush al ocultar la pestaña */
+    expect(core).toContain('function saveSoon(){');
+    expect(core).toContain('window.__ALQ_FLUSH_SAVE=flushSave;');
+    expect(core).toMatch(/function actSet\([^)]*\)\{[\s\S]{0,400}?saveSoon\(\);actRefresh\(\)/);
+    expect(app).toMatch(/visibilitychange[\s\S]{0,300}__ALQ_FLUSH_SAVE/);
+
+    /* escape hatch cuando el estado de la nube es ilegible (m-4) */
+    expect(app).toContain("id = 'alqZeroBtn'");
+    expect(app).toContain('Empezar de cero (guarda una copia antes)');
+    expect(app).toMatch(/async function alqStartOver\(\)[\s\S]{0,900}?alquileres_snapshots[\s\S]{0,300}?Copia del estado anterior a empezar de cero/);
+
+    /* el sync de Storage sólo sube adjuntos propios (I-4) */
+    expect(app).toMatch(/const propias = alqOwnedAdjKeys\(\);/);
+    expect(app).toMatch(/if \(esperado === undefined\) continue;/);
+    expect(app).toMatch(/function alqOwnedAdjKeys\(\)/);
+
+    /* actualizar(): valor anterior + undo + notificación honesta */
+    const iAct = core.indexOf('function actualizar(){');
+    const act = core.slice(iAct, iAct + 1400);
+    expect(iAct).toBeGreaterThan(-1);
+    expect(act).toMatch(/p\.actUndo=\{alq:antes/);
+    expect(act).toMatch(/p\.alq=Math\.round\(antes\*\(1\+x\/100\)\*100\)\/100;p\.alqPrev=antes;/);
+    expect(act).toMatch(/p\.actYM=ym\(\);p\.actMan=true;p\.actNt=false;/);
+    expect(act).toMatch(/p\.actTxt='ACTUALIZACION DE ALQUILER: '/);
+    expect(core).toContain('(NO se incluye en la orden de este mes');
+    // la etiqueta del panel se refresca al instante al tildar la casilla
+    expect(core).toContain('function actNtLabel(){');
+    expect(core).toContain('id="actNtLbl"');
+    expect(core).toMatch(/onchange="cur\(\)\.actNt=this\.checked;save\(\);actNtLabel\(\)"/);
+
+    /* actMantener() limpia la notificación del mes (m-1) */
+    const iMant = core.indexOf('function actMantener(){');
+    expect(core.slice(iMant, iMant + 600)).toMatch(/p\.actYM='';p\.actTxt='';p\.actMan=false;/);
+
+    /* pagoQuitar() no deja metadata huérfana si IndexedDB falla (I-6) */
+    const iPQ = core.indexOf('async function pagoQuitar(');
+    expect(core.slice(iPQ, iPQ + 400)).toMatch(/try\{await idbDo\('del','pg:'\+mes\+':'\+k\)\}catch\(e\)\{\}/);
+
+    /* mezclarHist() tolera un mes null en el historial (m-6) */
+    expect(core).toContain("const d=(S.hist[k]||[]).find(x=>x.k=='o'&&x.cod==p.cod);");
   });
 });
