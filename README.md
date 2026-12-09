@@ -2414,6 +2414,7 @@ verificada**: hay **29 avisos `PUBLISHED`/`ONLINE`** en `rela_listings`, **3 `PE
 | Ingesta de contactos | `supabase/functions/rela-contacts` | **Único** punto de ingesta de consultas de RELA → CRM |
 | Sync periódico | `supabase/functions/rela-sync` | Cron de sincronización de avisos |
 | Mapper canónico | `supabase/functions/_shared/rela.mapper.ts` | `esPublicable()` + `preflightRela()` (puro, testeado) |
+| Ventanas de fecha | `supabase/functions/_shared/rela-dates.ts` | Rango ART del polling de contactos (puro, testeado) — `toDate` EXCLUSIVO |
 | Ingesta de leads | `supabase/functions/_shared/rela-leads.ts` | `ingestRelaContact()` → crea/consolida el lead |
 | Tablas | `rela_config`, `rela_tokens`, `rela_catalog_cache`, `rela_listings`, `rela_webhook_events` | 5 tablas con RLS |
 | Panel | tab **Portales** → sección RELA (`admin-portales.js`) | Preflight, catálogo, sincronización, estado |
@@ -2495,6 +2496,44 @@ base, `net.http_get` **exige** `timeout_milliseconds := 30000` (el default de 5 
 está caída…"). Se aplica en el embudo único `relaApiCall` (401/409/521/red), en el toast de Catálogos (los 5
 fallando a la vez muestra el motivo real, no "5 con error") y en el de Reconciliar (si **toda** la lista vino
 con error ya no dice "N avisos consultados" — mentía).
+
+### Incidente 08/12/2026: el día en curso NUNCA entraba (`toDate` exclusivo)
+
+**Síntoma**: el empleador reportó *"HOLA FACU 3516 74-4170, NO INGRESO AL CRM"* — una consulta de
+ZonaProp del **08/12/2026 12:41 ART** (Lucrecia, `lucreciarindertsma@gmail.com`, aviso `DA-P0023`,
+`id` 324617238) no existía en `leads` ni en `rela_webhook_events`.
+
+**Causa raíz (medida contra la API real, no inferida)**: el rango de `GET /v1/inmobiliarias/{codigo}/mensajes`
+es **`[fromDate, toDate)` → `toDate` es EXCLUSIVO**, y la API fecha los contactos por el día **ART (UTC-3)**.
+El poll pedía `toDate = hoy` ⇒ **el día en curso quedaba fuera siempre** (el lead entraba recién al día
+siguiente). Evidencia medida el 08/12/2026:
+
+| Consulta | Filas |
+|---|---|
+| `fromDate=20261208&toDate=20261208` | **0** (mismo día → exclusivo) |
+| `fromDate=20261208&toDate=20261209` | trae el contacto del 08/12 |
+| `fromDate=20261124&toDate=20261125` | trae el del 24/11 22:18 ART (= 25/11 01:18 UTC → **el día es ART**) |
+| `fromDate=20261201` (sin `toDate`) | 9 filas → `fromDate` es inclusivo |
+
+**Fix (3 capas, todas en `_shared/rela-dates.ts` + `_shared/rela-leads.ts`)**:
+
+1. **Ventana exacta calculada en cliente** (`relaDateRange`): `toDate` = **el día siguiente** ⇒ la ventana
+   cubre hoy + los `days` días previos (superset de la ventana vieja: nunca se pierde un contacto anterior).
+2. **Rango pedido al servidor con margen ±2 días** (`relaServerRange`): absorbe un cambio de semántica del
+   API (exclusivo/inclusivo, UTC vs ART).
+3. **Filtro DEFINITIVO en el cliente** (`artDayStartMs` + `enVentanaRela`): recorte exacto por día ART.
+   Sin `fecha` no se puede clasificar → **se conserva** (preferimos importar de más antes que perder un lead).
+
+**Red de seguridad**: si el rango server-side vuelve **vacío**, el poll reintenta **sin rango** (trae el
+histórico reciente, que el API ordena por fecha desc) y el filtro del cliente decide. Así, si Navent cambia o
+rompe el filtro por fecha, el módulo **no se queda ciego** (justo lo que pasó el 08/12).
+
+**Módulo puro y testeado**: `supabase/functions/_shared/rela-dates.ts` (sin I/O) + `tests/unit/rela-dates.test.mts`
+(`node --test`, 8 casos: exclusividad, ART vs UTC, margen del servidor, días inválidos, sin-fecha).
+Guards estáticos en `tests/rela-contacts-poll.spec.js` (4 checks nuevos). La lógica de fechas **no** se
+duplica en el motor: `rela-leads.ts` la importa.
+
+**Backlog (medido)**: **1 solo lead perdido** (el de Lucrecia). Los 38 anteriores sí entraron.
 
 ---
 

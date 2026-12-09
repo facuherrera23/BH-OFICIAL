@@ -21,10 +21,37 @@
      prefijo 'poll:' para no colisionar con los idEvento del callback.
    - El mensaje se traza en notes; la propiedad adicional se vincula en
      lead_properties sin crear otra fila en leads.
+   - ⚠️ EL RANGO DE FECHAS DE LA API ES [fromDate, toDate) — toDate es
+     EXCLUSIVO (verificado contra api-zp-open.navent.com el 08/12/2026:
+     fromDate=20261208&toDate=20261208 → 0 filas; fromDate=20261201&
+     toDate=20261209 → trae el contacto del 08/12; fromDate=20261208&
+     toDate=20261209 → trae el contacto del 08/12). Con toDate = hoy el
+     poll NUNCA veía los contactos del día en curso: el lead de Lucrecia
+     (08/12 12:41, DA-P0023) quedó fuera hasta el día siguiente y el
+     empleador reportó "NO INGRESO AL CRM". Por eso `toDate` es el día
+     SIGUIENTE (la ventana cubre hoy + los `days` días previos) y, si el
+     rango vuelve vacío, hay un fallback sin rango que filtra por fecha
+     en el cliente (si la API vuelve a cambiar la semántica, no nos
+     quedamos ciegos).
    ============================================================ */
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { ensureFirstContactTask } from './firstContact.ts';
+import {
+  relaDateParam,
+  relaDateRange,
+  relaServerRange,
+  artDayStartMs,
+  enVentanaRela,
+} from './rela-dates.ts';
+
+export {
+  relaDateParam,
+  relaDateRange,
+  relaServerRange,
+  artDayStartMs,
+  enVentanaRela,
+} from './rela-dates.ts';
 
 type Db = SupabaseClient;
 
@@ -257,15 +284,10 @@ export async function ingestRelaContact(
   return { lead_id: String(lead.id), created: true, consolidated: false };
 }
 
-/* Formato estricto documentado: yyyyMMdd (o 'yyyyMMdd HH:mm:ss').
-   Se calcula en ART (UTC-3) para que el día local coincida con el del panel. */
-export function relaDateParam(date: Date): string {
-  const art = new Date(date.getTime() - 3 * 3600_000);
-  const y = art.getUTCFullYear();
-  const m = String(art.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(art.getUTCDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
-}
+/* ── Las ventanas de fecha viven en _shared/rela-dates.ts (módulo puro,
+   testeado en tests/unit/rela-dates.test.mts). Ver ese archivo para la
+   semántica REAL del API (toDate EXCLUSIVO, días en ART) y el bug del
+   08/12/2026 que corrigió. ── */
 
 export interface PullResult {
   total: number;
@@ -278,6 +300,51 @@ export interface PullResult {
   detalles: Array<Record<string, unknown>>;
 }
 
+/* Trae una página de /mensajes con el rango indicado (o SIN rango cuando
+   fromDate/toDate vienen en null). Devuelve las filas crudas + el total. */
+async function fetchRelaContactPage(
+  client: RelaRequestClient,
+  codigoInmobiliaria: string,
+  fromDate: string | null,
+  toDate: string | null,
+  page: number,
+  pageSize: number,
+): Promise<{ rows: RelaContact[]; total: number }> {
+  const q = [
+    ...(fromDate ? [`fromDate=${fromDate}`] : []),
+    ...(toDate ? [`toDate=${toDate}`] : []),
+    `pageable.size=${pageSize}`,
+    `pageable.page=${page}`,
+  ].join('&');
+  const resp = await client.request<{
+    content?: RelaContact[]; total?: number; number?: number;
+  }>('GET', `/v1/inmobiliarias/${encodeURIComponent(codigoInmobiliaria)}/mensajes?${q}`);
+  const rows = Array.isArray(resp?.content) ? resp.content : [];
+  return { rows, total: Number(resp?.total ?? rows.length) };
+}
+
+/* Una pasada de polling: pagina /mensajes con el rango dado.
+   Devuelve las filas crudas (sin trimar) y el total informs por el API. */
+async function pullRelaContactRows(
+  client: RelaRequestClient,
+  codigoInmobiliaria: string,
+  fromDate: string | null,
+  toDate: string | null,
+  pageSize: number,
+): Promise<{ rows: RelaContact[]; total: number }> {
+  const rows: RelaContact[] = [];
+  let total = 0;
+  for (let page = 0; page < 50; page++) {
+    const r = await fetchRelaContactPage(
+      client, codigoInmobiliaria, fromDate, toDate, page, pageSize,
+    );
+    if (page === 0) total = r.total;
+    for (const m of r.rows) rows.push(m);
+    if (!r.rows.length || rows.length >= total) break;
+  }
+  return { rows, total };
+}
+
 /* Polling paginado + dedupe en el ledger. `preview` Consulta y clasifica
    SIN escribir: permite mostrar al dueño cuántos leads se crearían antes
    de ejecutar la importación real de los contactos históricos. */
@@ -288,29 +355,60 @@ export async function pullRelaContacts(
   days: number,
   preview = false,
 ): Promise<PullResult> {
-  const desde = new Date(Date.now() - Math.max(1, Math.min(365, days)) * 24 * 3600_000);
-  const fromDate = relaDateParam(desde);
-  const toDate = relaDateParam(new Date());
+  /* Ventana EXACTA que queremos (días ART, hoy incluido).
+     ⚠️ toDate es EXCLUSIVO (el rango es [fromDate, toDate)): con toDate = hoy
+     el poll NUNCA veía los contactos del día en curso (incidente real
+     08/12/2026: el lead de Lucrecia, del 08/12 12:41, no entró al CRM hasta
+     el día siguiente y el empleador reportó "NO INGRESO AL CRM"). */
+  const { fromDate, toDate } = relaDateRange(days);
+  /* Límites EXACTOS de la ventana en milisegundos epoch (día ART): el
+     filtro por fecha del servidor puede cambiar, el nuestro no. */
+  const ventanaDesde = artDayStartMs(fromDate);
+  const ventanaHasta = artDayStartMs(toDate);
+  /* Al servidor le pedimos la ventana ± margen: así, si el API cambia la
+     semántica de toDate (exclusivo/inclusivo) o fecha en UTC, el margen
+     absorbe la diferencia y el filtro final de abajo recorta lo que sobra. */
+  const server = relaServerRange(days);
   const pageSize = 100;
   const result: PullResult = {
     total: 0, nuevos: 0, consolidados: 0, duplicados: 0,
     errores: 0, preview, dias: days, detalles: [],
   };
 
-  for (let page = 0; page < 50; page++) {
-    const q = `fromDate=${fromDate}&toDate=${toDate}&pageable.size=${pageSize}&pageable.page=${page}`;
-    const resp = await client.request<{
-      content?: RelaContact[]; total?: number; number?: number;
-    }>('GET', `/v1/inmobiliarias/${encodeURIComponent(codigoInmobiliaria)}/mensajes?${q}`);
-    const rows = Array.isArray(resp?.content) ? resp.content : [];
-    if (page === 0) result.total = Number(resp?.total ?? rows.length);
-    /* Guardar el contacto COMPLETO: el loop de abajo necesita telefono,
-       textoMensaje, idMensaje/idContacto e idAvisoNavplat. Recortar acá a
-       5 campos hacía que el dedupe por teléfono y el mensaje en notes
-       llegaran siempre NULL (bug detectado antes del primer deploy). */
-    for (const m of rows) result.detalles.push({ ...m });
-    if (!rows.length || result.detalles.length >= result.total) break;
+  const primera = await pullRelaContactRows(
+    client, codigoInmobiliaria, server.fromDate, server.toDate, pageSize,
+  );
+  result.total = primera.total;
+  /* Guardar el contacto COMPLETO: el loop de abajo necesita telefono,
+     textoMensaje, idMensaje/idContacto e idAvisoNavplat. Recortar acá a
+     5 campos hacía que el dedupe por teléfono y el mensaje en notes
+     llegaran siempre NULL (bug detectado antes del primer deploy). */
+  for (const m of primera.rows) result.detalles.push({ ...m });
+
+  /* RED DE SEGURIDAD: si el rango server-side vuelve vacío, el filtro de
+     fechas de la API puede haber cambiado de semántica (o estar roto) y
+     nos dejaríamos ciegos (justo lo que pasó el 08/12). En ese caso se
+     consulta SIN rango y se filtra acá por la ventana ART. */
+  if (!result.detalles.length) {
+    const sinRango = await pullRelaContactRows(
+      client, codigoInmobiliaria, null, null, pageSize,
+    );
+    for (const m of sinRango.rows) result.detalles.push({ ...m });
+    result.total = sinRango.total;
+    console.warn(
+      '[rela-leads] /mensajes con rango volvió vacío: se reintenta SIN rango y se filtra por fecha ART',
+      { fromDate, toDate, filas: sinRango.rows.length },
+    );
   }
+
+  /* Filtro final por ventana ART (servidor generoso o con otra semántica:
+     el único que decide es el cliente). Sin `fecha` no se puede clasificar →
+     se conserva (preferimos importar de más antes que perder un lead). */
+  const enVentana = result.detalles.filter((raw) =>
+    enVentanaRela((raw as RelaContact).fecha, ventanaDesde, ventanaHasta),
+  );
+  result.detalles = enVentana;
+  result.total = enVentana.length;
 
   for (const raw of result.detalles) {
     /* El spread de arriba pierde el tipo RelaContact: lo recuperamos acá

@@ -470,7 +470,11 @@ test.describe('RELA — el polling de contactos importa leads SIN emails (1/12/2
     // ó yyyyMMdd". Con ese 400 el polling no veía NINGÚN contacto (el cron
     // "corría" y no detectaba nada).
     const leads = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-leads.ts'), 'utf8');
-    const fn = leads.slice(leads.indexOf('export function relaDateParam'), leads.indexOf('export interface PullResult'));
+    // La función de formato vive en el módulo PURO de fechas (08/12/2026):
+    // `relaDateParam` se movió a _shared/rela-dates.ts para poder testearla
+    // sin I/O y para que el motor no duplique la lógica.
+    const dates = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', '_shared', 'rela-dates.ts'), 'utf8');
+    const fn = dates.slice(dates.indexOf('export function relaDateParam'), dates.indexOf('export function clampDays'));
     expect(fn).toContain('${y}${m}${d}');
     expect(fn).not.toContain('T${');
     expect(fn).not.toContain('toISOString');

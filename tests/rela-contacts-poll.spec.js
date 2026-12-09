@@ -15,6 +15,8 @@ const ROOT = path.join(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 
 const SHARED = read('supabase', 'functions', '_shared', 'rela-leads.ts');
+const DATES = read('supabase', 'functions', '_shared', 'rela-dates.ts');
+const DATES_TEST = read('tests', 'unit', 'rela-dates.test.mts');
 const CALLBACKS = read('supabase', 'functions', 'rela-callbacks', 'index.ts');
 const SYNC = read('supabase', 'functions', 'rela-sync', 'index.ts');
 const CONTACTS = read('supabase', 'functions', 'rela-contacts', 'index.ts');
@@ -150,6 +152,59 @@ test.describe('RELA — captación de contactos por polling', () => {
   test('la delegación genérica rutea data-action a window.adminApp', () => {
     const APP = read('assets', 'js', 'admin-app.js');
     expect(APP).toContain("window.adminApp[btn.dataset.action]");
+  });
+
+  test('el rango de fechas es [fromDate, toDate) y cubre el día en curso', () => {
+    // Incidente real 08/12/2026: el employer's lead de Lucrecia (ZonaProp,
+    // tel. 3516 74-4170) NO entró al CRM y reportó "NO INGRESO AL CRM".
+    // Causa raíz medida contra la API real: toDate es EXCLUSIVO. El poll
+    // pedía toDate = hoy → el día en curso NUNCA aparecía.
+    expect(DATES).toContain('toDate es EXCLUSIVO');
+    expect(DATES).toContain('export function relaDateRange(');
+    // El toDate se calcula como el día SIGUIENTE (+24h), no el de hoy.
+    expect(DATES).toMatch(/toDate:\s*relaDateParam\(new Date\(now\.getTime\(\) \+ 24 \* 3600_000\)\)/);
+    // El rango que se PIDE al servidor lleva margen por los dos lados.
+    expect(DATES).toContain('export const RELA_DATE_MARGIN_DAYS');
+    expect(DATES).toContain('export function relaServerRange(');
+    expect(DATES).toMatch(/relaServerRange[\s\S]{0,900}RELA_DATE_MARGIN_DAYS/);
+    // Los días se calculan en ART (UTC-3), que es como fecha la API.
+    expect(DATES).toContain('- 3 * 3600_000');
+    expect(DATES).toContain('export function artDayStartMs(');
+    // El motor usa el módulo puro (nunca una copia de la lógica).
+    expect(SHARED).toContain("from './rela-dates.ts'");
+    expect(SHARED).toContain('const { fromDate, toDate } = relaDateRange(days)');
+    expect(SHARED).toContain('const server = relaServerRange(days)');
+    expect(SHARED).not.toMatch(/fromDate:\s*relaDateParam\([^)]*getTime\(\)\)\s*,/);
+  });
+
+  test('el filtro DEFINITIVO de la ventana se aplica en el cliente (día ART)', () => {
+    // El servidor puede cambiar la semántica del rango: el recorte final
+    // es nuestro, con el día ART exacto. Sin `fecha` no se puede clasificar
+    // → se conserva (preferimos importar de más antes que perder un lead).
+    expect(DATES).toContain('export function enVentanaRela(');
+    expect(DATES).toMatch(/if \(!Number\.isFinite\(f\) \|\| f <= 0\) return true;/);
+    expect(SHARED).toContain('const ventanaDesde = artDayStartMs(fromDate)');
+    expect(SHARED).toContain('const ventanaHasta = artDayStartMs(toDate)');
+    expect(SHARED).toContain('enVentanaRela((raw as RelaContact).fecha, ventanaDesde, ventanaHasta)');
+    expect(SHARED).toContain('result.total = enVentana.length');
+  });
+
+  test('red de seguridad: si el rango server-side vuelve vacío, hay fallback sin rango', () => {
+    // Si Navent cambia (o rompe) el filtro por fecha del API, el poll no
+    // puede quedarse ciego: se reintenta SIN rango y el filtro del cliente
+    // decide. Antes el lead se perdía en silencio.
+    expect(SHARED).toContain('async function pullRelaContactRows(');
+    expect(SHARED).toMatch(/if \(!result\.detalles\.length\) \{[\s\S]{0,400}null, null, pageSize/);
+    expect(SHARED).toContain('se reintenta SIN rango y se filtra por fecha ART');
+  });
+
+  test('la semántica de fechas está fijada por tests unitarios', () => {
+    // tests/unit/rela-dates.test.mts (node --test): fija toDate exclusivo,
+    // la ventana ART, el margen del servidor y el fallback sin fecha.
+    expect(DATES_TEST).toContain("from '../../supabase/functions/_shared/rela-dates.ts'");
+    expect(DATES_TEST).toContain('la ventana EXACTA incluye el día en curso');
+    expect(DATES_TEST).toContain('el rango del SERVIDOR lleva margen por ambos lados');
+    expect(DATES_TEST).toContain('conserva lo que no tiene fecha');
   });
 
   test('el paso a producción está preparado por escrito, sin credenciales en el repo', () => {
