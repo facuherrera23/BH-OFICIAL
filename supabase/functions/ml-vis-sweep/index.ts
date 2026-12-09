@@ -23,13 +23,18 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { getMlAccessToken } from '../_shared/auto_reply.ts';
 import { getMlCredentials, runMlApiCallWithRetry } from '../_shared/ml.ts';
+import { writeCapturaHeartbeat } from '../_shared/captura-heartbeat.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
 const ML_API = 'https://api.mercadolibre.com';
-/* 3 días de ventana: cubre un fin de semana completo de outage sin
-   re-procesar demasiado historial. */
-const WINDOW_DAYS = 3;
+/* Ventana por defecto: 3 días (cubre un fin de semana completo de outage sin
+   re-procesar demasiado historial).
+   La ventana se puede ampliar por body (`{"days": 30}`) para la pasada
+   DIARIA de reconciliación: el barrido de 30 min es para frescura, el de
+   30 días es para recuperar lo que se hubiera perdido (blindaje 09/12/2026). */
+const WINDOW_DAYS_DEFAULT = 3;
+const WINDOW_DAYS_MAX = 90;
 
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
@@ -59,6 +64,21 @@ Deno.serve(async (req: Request) => {
         return respond(401, { error: 'No autorizado' });
     }
 
+    /* Ventana de trabajo: 3 días por defecto (frescura), ampliable por body
+       para la pasada diaria de reconciliación (30 días). */
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const windowDays = Math.max(
+        1,
+        Math.min(WINDOW_DAYS_MAX, Number(body.days ?? WINDOW_DAYS_DEFAULT) || WINDOW_DAYS_DEFAULT),
+    );
+    /* Tope de páginas según la ventana: con 30 días el listado puede traer
+       bastante más que con 3 días (el API pagina de a 50). */
+    const maxBuyers = windowDays <= 3 ? 150 : 600;
+
+    /* HEARTBEAT (blindaje de captación): la señal de vida del barrido. */
+    const hb = (ok: boolean, detalle: Record<string, unknown>) =>
+        writeCapturaHeartbeat(supabase, 'ml', { ok, ...detalle });
+
     try {
         const { data: conn } = await supabase
             .from('ml_connection')
@@ -67,15 +87,18 @@ Deno.serve(async (req: Request) => {
             .order('updated_at', { ascending: false })
             .limit(1)
             .maybeSingle();
-        if (!conn?.user_id) return respond(200, { ok: true, skipped: 'sin conexión ML' });
+        if (!conn?.user_id) {
+            await hb(false, { motivo: 'sin conexión ML', ventana_dias: windowDays });
+            return respond(200, { ok: true, skipped: 'sin conexión ML' });
+        }
 
         const settings = await getMlCredentials(supabase);
         const accessToken = await getMlAccessToken(supabase);
 
         /* 1. Listado de consultas (buyers + guests) de la ventana */
-        const dateFrom = new Date(Date.now() - WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
+        const dateFrom = new Date(Date.now() - windowDays * 86400000).toISOString().slice(0, 10);
         const collected: CollectedLead[] = [];
-        for (let offset = 0; offset < 150; offset += 50) {
+        for (let offset = 0; offset < maxBuyers; offset += 50) {
             const buyersResult = await runMlApiCallWithRetry(
                 accessToken as string,
                 async () => {
@@ -116,7 +139,16 @@ Deno.serve(async (req: Request) => {
 
         /* 2. Filtrar: solo las consultas SIN lead en el CRM */
         const unique = [...new Map(collected.map((l) => [l.id, l])).values()];
-        if (!unique.length) return respond(200, { ok: true, found: 0, missing: 0, injected: 0 });
+        if (!unique.length) {
+            await hb(true, {
+                ventana_dias: windowDays,
+                encontrados: 0,
+                reingeridos: 0,
+                errores: 0,
+                detalle: { ventana: windowDays, total_listado: 0, motivo: 'sin consultas en la ventana' },
+            });
+            return respond(200, { ok: true, found: 0, missing: 0, injected: 0, days: windowDays });
+        }
 
         const { data: existing } = await supabase
             .from('leads')
@@ -124,7 +156,16 @@ Deno.serve(async (req: Request) => {
             .in('ml_lead_id', unique.map((l) => l.id));
         const existingIds = new Set((existing ?? []).map((r) => (r as { ml_lead_id: string }).ml_lead_id));
         const missing = unique.filter((l) => !existingIds.has(l.id));
-        if (!missing.length) return respond(200, { ok: true, found: unique.length, missing: 0, injected: 0 });
+        if (!missing.length) {
+            await hb(true, {
+                ventana_dias: windowDays,
+                encontrados: unique.length,
+                reingeridos: 0,
+                errores: 0,
+                detalle: { ventana: windowDays, total_listado: unique.length, ya_tenian_lead: unique.length },
+            });
+            return respond(200, { ok: true, found: unique.length, missing: 0, injected: 0, days: windowDays });
+        }
 
         /* 3. Re-inyección al webhook (sent=now: el dedup de eventos no debe
            bloquear la recuperación — los dedups reales son de leads/ledger) */
@@ -154,15 +195,35 @@ Deno.serve(async (req: Request) => {
             }
         }
 
+        await hb(errors.length === 0, {
+            ventana_dias: windowDays,
+            encontrados: unique.length,
+            reingeridos: injected,
+            errores: errors.length,
+            detalle: {
+                ventana: windowDays,
+                total_listado: unique.length,
+                sin_lead: missing.length,
+                reinyectados: injected,
+                errores: errors.slice(0, 5),
+            },
+        });
+
         return respond(200, {
             ok: true,
             found: unique.length,
             missing: missing.length,
             injected,
+            days: windowDays,
             errors: errors.slice(0, 5),
         });
     } catch (err) {
         console.error('[ml-vis-sweep] error:', (err as Error).message);
+        await hb(false, {
+            ventana_dias: windowDays,
+            errores: 1,
+            detalle: { ventana: windowDays, error: (err as Error).message.slice(0, 300) },
+        });
         return respond(500, { ok: false, error: (err as Error).message });
     }
 });

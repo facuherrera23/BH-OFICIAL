@@ -3,6 +3,7 @@ import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 import { checkRateLimit } from '../_shared/rate-limit.ts';
 import { getMlAccessToken } from '../_shared/auto_reply.ts';
 import { ML_API, getMlCredentials, fetchWithTimeout } from '../_shared/ml.ts';
+import { writeCapturaHeartbeat } from '../_shared/captura-heartbeat.ts';
 
 const supabase = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',
@@ -23,6 +24,12 @@ Deno.serve(async (req) => {
     const rl = await checkRateLimit('ml-questions-sweep', clientIp);
     if (!rl.allowed) return respond(429, { error: 'Rate limited' });
 
+    /* HEARTBEAT (blindaje de captación): la señal de vida del barrido de
+       preguntas. Sin esto, un sweep que deja de correr es indistinguible de
+       un sweep que no encuentra nada. */
+    const hb = (ok: boolean, detalle: Record<string, unknown>) =>
+        writeCapturaHeartbeat(supabase, 'ml_questions', { ok, ...detalle });
+
     const [{ data: conn }, settings] = await Promise.all([
         supabase
             .from('ml_connection')
@@ -34,16 +41,26 @@ Deno.serve(async (req) => {
             .maybeSingle(),
         getMlCredentials(supabase),
     ]);
-    if (!conn) return respond(200, { ok: true, skipped: 'sin conexión ML activa' });
-    if (!settings.clientId) return respond(200, { ok: true, skipped: 'sin credenciales ML' });
+    if (!conn) {
+        await hb(false, { motivo: 'sin conexión ML activa' });
+        return respond(200, { ok: true, skipped: 'sin conexión ML activa' });
+    }
+    if (!settings.clientId) {
+        await hb(false, { motivo: 'sin credenciales ML' });
+        return respond(200, { ok: true, skipped: 'sin credenciales ML' });
+    }
 
     let token: string | null = null;
     try {
         token = await getMlAccessToken(supabase);
     } catch (err) {
+        await hb(false, { motivo: 'token ML', error: (err as Error).message.slice(0, 200) });
         return respond(200, { ok: false, error: `ML token: ${(err as Error).message}` });
     }
-    if (!token) return respond(200, { ok: false, error: 'ML token: no hay conexión ML activa' });
+    if (!token) {
+        await hb(false, { motivo: 'sin token ML' });
+        return respond(200, { ok: false, error: 'ML token: no hay conexión ML activa' });
+    }
 
     /* Solo UNANSWERED: evita re-procesar el historial viejo ya contestado y las
        preguntas que el auto-reply del webhook ya cerró. */
@@ -52,6 +69,7 @@ Deno.serve(async (req) => {
         { headers: { authorization: `Bearer ${token}` } },
     );
     if (!qRes.ok) {
+        await hb(false, { motivo: 'ML questions HTTP', status: qRes.status });
         return respond(200, {
             ok: false,
             error: `ML questions HTTP ${qRes.status}: ${(await qRes.text()).slice(0, 200)}`,
@@ -100,6 +118,17 @@ Deno.serve(async (req) => {
     }
 
     const nuevas = ids.filter((id) => !knownIds.has(id)).length;
+    await hb(errors.length === 0, {
+        encontradas: questions.length,
+        reingeridos: replayed,
+        errores: errors.length,
+        detalle: {
+            sin_respuesta: questions.length,
+            nuevas_para_crm: nuevas,
+            reinyectadas: replayed,
+            errors: errors.slice(0, 5),
+        },
+    });
     return respond(200, {
         ok: true,
         encontradas_sin_respuesta: questions.length,

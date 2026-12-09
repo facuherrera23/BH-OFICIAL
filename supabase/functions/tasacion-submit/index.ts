@@ -25,6 +25,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 import { checkRateLimit } from '../_shared/rate-limit.ts';
 import { ensureFirstContactTask } from '../_shared/firstContact.ts';
+import { registrarIntentoCaptura } from '../_shared/captura-intento.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
@@ -70,20 +71,49 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return jsonResponse(405, { error: 'Método no permitido' }, req);
 
     const ip = clientIp(req);
+    /* El user-agent NO se persiste: el ledger de intentos guarda conteos, no
+       datos personales (la IP ya la usa el rate-limit). */
+
+    /* LEDGER DE INTENTOS (blindaje de captación 09/12/2026): este canal no
+       tiene webhook ni ledger propio — si el insert del lead fallaba, el
+       visitante veía un error y nadie más se enteraba. Cada intento queda
+       registrado (éxito / duplicado / validación / rate-limit / error).
+       NUNCA se guarda PII: sólo resultado, ruta y códigos. */
+    const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+
+    let payload: TasacionPayload | null = null;
+    try {
+        payload = (await req.clone().json()) as TasacionPayload;
+    } catch {
+        payload = null;
+    }
+
+    const ledger = (resultado: 'ok' | 'duplicado' | 'validacion' | 'rate_limit' | 'error' | 'ignorado',
+                    extra: { leadId?: string | null; errorCode?: string | null; detalle?: string | null } = {}) =>
+        registrarIntentoCaptura(supabase, {
+            canal: 'tasacion',
+            resultado,
+            leadId: extra.leadId ?? null,
+            page: 'tasacion',
+            path: '/tasacion.html',
+            errorCode: extra.errorCode ?? null,
+            detalle: extra.detalle ?? null,
+        });
+
     const rl = await checkRateLimit('tasacion-submit', ip);
     if (!rl.allowed) {
+        await ledger('rate_limit', { errorCode: 'rate_limit', detalle: `IP bloqueada (${rl.remaining} restantes)` });
         return jsonResponse(429, { error: 'Demasiados intentos. Probá más tarde.' }, req);
     }
 
-    let payload: TasacionPayload;
-    try {
-        payload = await req.json();
-    } catch {
+    if (!payload) {
+        await ledger('validacion', { errorCode: 'json_invalido' });
         return jsonResponse(400, { error: 'JSON inválido' }, req);
     }
 
     // Honeypot: responder éxito falso y no persistir nada
     if (payload.website && payload.website.trim() !== '') {
+        await ledger('ignorado', { errorCode: 'honeypot' });
         return jsonResponse(200, { ok: true }, req);
     }
 
@@ -92,10 +122,20 @@ Deno.serve(async (req) => {
     const email = clip(String(payload.email ?? ''), 200).toLowerCase();
     const digits = phone.replace(/\D/g, '');
 
-    if (!name) return jsonResponse(400, { error: 'Falta el nombre' }, req);
-    if (digits.length < 8) return jsonResponse(400, { error: 'Teléfono inválido' }, req);
-    if (email && !EMAIL_RE.test(email)) return jsonResponse(400, { error: 'Email inválido' }, req);
+    if (!name) {
+        await ledger('validacion', { errorCode: 'sin_nombre' });
+        return jsonResponse(400, { error: 'Falta el nombre' }, req);
+    }
+    if (digits.length < 8) {
+        await ledger('validacion', { errorCode: 'telefono_invalido' });
+        return jsonResponse(400, { error: 'Teléfono inválido' }, req);
+    }
+    if (email && !EMAIL_RE.test(email)) {
+        await ledger('validacion', { errorCode: 'email_invalido' });
+        return jsonResponse(400, { error: 'Email inválido' }, req);
+    }
     if (payload.consent !== true) {
+        await ledger('validacion', { errorCode: 'sin_consentimiento' });
         return jsonResponse(400, { error: 'Falta aceptar la política de privacidad' }, req);
     }
 
@@ -119,8 +159,6 @@ Deno.serve(async (req) => {
         || clip(String(legacy.title ?? legacyFields.f_direccion ?? legacyFields.f_barrio ?? ''), 220);
     const operacion = sOperacion || clip(String(legacyFields.f_destino ?? ''), 40);
     const opLower = operacion.toLowerCase();
-
-    const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
     // Detalle de la solicitud para el historial del lead.
     const detalle = [
@@ -176,6 +214,9 @@ Deno.serve(async (req) => {
         }]).select('id').single();
         if (leadErr) {
             console.error('[tasacion-submit] lead insert error:', leadErr);
+            /* ESTE es el punto de la pérdida en silencio: el propietario pidió
+               la tasación y NO quedó lead. El ledger lo deja registrado. */
+            await ledger('error', { errorCode: 'lead_insert_error', detalle: leadErr.message });
             return jsonResponse(500, { error: 'No pudimos registrar tu solicitud. Probá de nuevo.' }, req);
         }
         leadId = leadRow?.id ?? null;
@@ -193,5 +234,6 @@ Deno.serve(async (req) => {
         }
     }
 
+    await ledger(duplicate ? 'duplicado' : 'ok', { leadId });
     return jsonResponse(200, { ok: true, lead: !!leadId, duplicate }, req);
 });

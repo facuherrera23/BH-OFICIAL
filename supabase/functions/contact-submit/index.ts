@@ -12,6 +12,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 import { checkRateLimit } from '../_shared/rate-limit.ts';
 import { ensureFirstContactTask } from '../_shared/firstContact.ts';
+import { registrarIntentoCaptura } from '../_shared/captura-intento.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
@@ -69,20 +70,61 @@ Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return jsonResponse(405, { error: 'Método no permitido' }, req);
 
   const ip = clientIp(req);
+  /* El user-agent NO se persiste: el ledger de intentos guarda conteos, no
+     datos personales (la IP ya la usa el rate-limit). */
+
+  /* LEDGER DE INTENTOS (blindaje de captación 09/12/2026): este canal NO
+     tiene webhook ni ledger propio — si el insert del lead fallaba, el
+     visitante veía un error y nadie más se enteraba nunca. Cada intento
+     (éxito, duplicado, validación, rate-limit o error) queda registrado.
+     NUNCA se guarda PII: sólo canal, resultado, página/ruta y códigos. */
+  const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+
+  /* El body se lee sobre un CLON para poder registrar el canal del intento
+     incluso cuando el rate-limit lo rechaza (sabemos si fue el formulario
+     normal, el handoff de WhatsApp o el newsletter). El original queda
+     intacto por si hay que volver a leerlo. */
+  let payload: ContactPayload | null = null;
+  try {
+    payload = (await req.clone().json()) as ContactPayload;
+  } catch {
+    payload = null;
+  }
+
+  const canal = payload?.kind === 'whatsapp' ? 'whatsapp'
+    : payload?.kind === 'newsletter' ? 'newsletter'
+    : 'web';
+  const page = payload?.page ? String(payload.page).slice(0, 20) : null;
+  const path = payload?.path ? String(payload.path).slice(0, 200) : null;
+  const propertyCodeRaw = payload?.property_code ? String(payload.property_code).toUpperCase().slice(0, 20) : null;
+
+  const ledger = (resultado: 'ok' | 'duplicado' | 'validacion' | 'rate_limit' | 'error' | 'ignorado',
+                  extra: { leadId?: string | null; errorCode?: string | null; detalle?: string | null } = {}) =>
+    registrarIntentoCaptura(supabase, {
+      canal,
+      resultado,
+      leadId: extra.leadId ?? null,
+      page,
+      path,
+      propertyCode: propertyCodeRaw,
+      errorCode: extra.errorCode ?? null,
+      detalle: extra.detalle ?? null,
+    });
+
   const rl = await checkRateLimit('contact-submit', ip);
   if (!rl.allowed) {
+    await ledger('rate_limit', { errorCode: 'rate_limit', detalle: `IP bloqueada (${rl.remaining} restantes)` });
     return jsonResponse(429, { error: 'Demasiados intentos. Probá más tarde.' }, req);
   }
 
-  let payload: ContactPayload;
-  try {
-    payload = await req.json();
-  } catch {
+  if (!payload) {
+    await ledger('validacion', { errorCode: 'json_invalido' });
     return jsonResponse(400, { error: 'JSON inválido' }, req);
   }
 
   // Honeypot: responder éxito falso y no persistir nada
   if (payload.website && payload.website.trim() !== '') {
+    await ledger('ignorado', { errorCode: 'honeypot' });
     return jsonResponse(200, { ok: true }, req);
   }
 
@@ -109,26 +151,35 @@ Deno.serve(async (req: Request) => {
   const isHandoff = payload.kind === 'whatsapp';
   if (isHandoff) {
     if (payload.consent !== true) {
+      await ledger('validacion', { errorCode: 'sin_consentimiento' });
       return jsonResponse(400, { error: 'Necesitamos tu consentimiento para guardarte el teléfono.' }, req);
     }
     const telDigits = (phone || whatsapp).replace(/\D/g, '');
     if (telDigits.length < 8) {
+      await ledger('validacion', { errorCode: 'telefono_invalido' });
       return jsonResponse(400, { error: 'Escribí un teléfono válido (mínimo 8 dígitos).' }, req);
     }
   }
 
   const isNewsletter = payload.kind === 'newsletter';
   if (!isNewsletter && !isHandoff) {
-    if (!email || !EMAIL_RE.test(email)) return jsonResponse(400, { error: 'Email inválido' }, req);
-    if (!name) return jsonResponse(400, { error: 'Falta el nombre' }, req);
-    if (!message) return jsonResponse(400, { error: 'Falta el mensaje' }, req);
+    if (!email || !EMAIL_RE.test(email)) {
+      await ledger('validacion', { errorCode: 'email_invalido' });
+      return jsonResponse(400, { error: 'Email inválido' }, req);
+    }
+    if (!name) {
+      await ledger('validacion', { errorCode: 'sin_nombre' });
+      return jsonResponse(400, { error: 'Falta el nombre' }, req);
+    }
+    if (!message) {
+      await ledger('validacion', { errorCode: 'sin_mensaje' });
+      return jsonResponse(400, { error: 'Falta el mensaje' }, req);
+    }
   }
   if (isHandoff && email && !EMAIL_RE.test(email)) {
     // En el handoff el email es opcional: si viene roto se ignora, no se
     // rechaza la consulta (el teléfono es el dato que importa).
   }
-
-  const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
   /* En el handoff el visitante puede mandar el teléfono en cualquiera de los
      dos campos → se unifica para que el dedup y el SLA works igual. */
@@ -169,6 +220,7 @@ Deno.serve(async (req: Request) => {
            esta nueva consulta arranca (o reconfirma) el reloj. */
         await ensureFirstContactTask(supabase, dup.id, { channelLabel: isHandoff ? 'whatsapp' : 'web' });
       }
+      await ledger('duplicado', { leadId: dup.id });
       return jsonResponse(200, { ok: true, duplicate: true }, req);
     }
   }
@@ -188,8 +240,10 @@ Deno.serve(async (req: Request) => {
     }]);
     if (nlErr) {
       console.error('[contact-submit] newsletter insert error:', nlErr);
+      await ledger('error', { errorCode: 'newsletter_insert_error', detalle: nlErr.message });
       return jsonResponse(500, { error: 'No pudimos registrar tu suscripción. Probá de nuevo.' }, req);
     }
+    await ledger('ok');
     return jsonResponse(200, { ok: true }, req);
   }
 
@@ -198,6 +252,7 @@ Deno.serve(async (req: Request) => {
     ? budgetRaw
     : parseFloat(String(budgetRaw ?? '').replace(/[^\d.]/g, ''));
   if (budgetRaw != null && budgetRaw !== '' && (!isFinite(budget) || budget < 0)) {
+    await ledger('validacion', { errorCode: 'presupuesto_invalido' });
     return jsonResponse(400, { error: 'Presupuesto inválido' }, req);
   }
 
@@ -261,6 +316,10 @@ Deno.serve(async (req: Request) => {
   const { data: newLead, error } = await supabase.from('leads').insert([record]).select('id').single();
   if (error || !newLead) {
     console.error('[contact-submit] insert error:', error);
+    /* ESTE es el punto de la pérdida en silencio: el visitante mandó su
+       consulta y NO quedó lead. El ledger lo deja registrado para que la
+       reconciliación lo detecte. */
+    await ledger('error', { errorCode: 'lead_insert_error', detalle: error?.message });
     return jsonResponse(500, { error: 'No pudimos registrar tu consulta. Probá de nuevo.' }, req);
   }
 
@@ -274,5 +333,6 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  await ledger('ok', { leadId: newLead.id });
   return jsonResponse(200, { ok: true }, req);
 });

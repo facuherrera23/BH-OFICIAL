@@ -176,9 +176,12 @@ test.describe('handoff de WhatsApp (1 campo → lead → chat)', () => {
     expect(contactSubmit).toContain("payload.consent !== true");
     expect(contactSubmit).toContain("source: isHandoff ? 'whatsapp' : 'landing_page'");
     // El flujo normal (formulario) sigue exigiendo email + nombre + mensaje.
-    expect(contactSubmit).toContain("if (!email || !EMAIL_RE.test(email)) return jsonResponse(400, { error: 'Email inválido' }, req);");
-    expect(contactSubmit).toContain("if (!name) return jsonResponse(400, { error: 'Falta el nombre' }, req);");
-    expect(contactSubmit).toContain("if (!message) return jsonResponse(400, { error: 'Falta el mensaje' }, req);");
+    // El bloque ahora incluye la traza del ledger de intentos (09/12/2026),
+    // así que se verifica el contrato (condición + respuesta) y no la línea
+    // exacta: lo que importa es que el rechazo siga devolviendo 400.
+    expect(contactSubmit).toMatch(/if \(!email \|\| !EMAIL_RE\.test\(email\)\) \{[\s\S]{0,200}return jsonResponse\(400, \{ error: 'Email inválido' \}, req\);/);
+    expect(contactSubmit).toMatch(/if \(!name\) \{[\s\S]{0,200}return jsonResponse\(400, \{ error: 'Falta el nombre' \}, req\);/);
+    expect(contactSubmit).toMatch(/if \(!message\) \{[\s\S]{0,200}return jsonResponse\(400, \{ error: 'Falta el mensaje' \}, req\);/);
   });
 
   test('contact-submit: el handoff resuelve el código de propiedad (DA-P0002 → UUID)', () => {

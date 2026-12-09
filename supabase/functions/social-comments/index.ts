@@ -40,6 +40,15 @@ import { requireAdmin } from '../_shared/auth.ts';
 import { rateLimitMiddleware } from '../_shared/rate-limit.ts';
 import { getSocialAccessToken } from '../_shared/social.ts';
 import { ensureFirstContactTask } from '../_shared/firstContact.ts';
+/* Motor de sincronización EXTRACTADO (blindaje de captación 09/12/2026): lo
+   usa también el barrido horario `social-comments-sweep`, que es la red de
+   seguridad cuando Meta deja de entregar los comentarios por webhook. */
+import {
+    clip,
+    graphFetch,
+    GRAPH_API,
+    syncSocialComments,
+} from '../_shared/social-comments.ts';
 
 const supabase = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',
@@ -47,11 +56,7 @@ const supabase = createClient(
     { auth: { persistSession: false } },
 );
 
-const GRAPH_API = 'https://graph.facebook.com/v21.0';
 const WEBHOOK_KEY = 'social_meta_webhook';
-const SYNC_DAYS = 45; // posts publicados en los últimos 45 días
-const SYNC_POSTS_PER_ACCOUNT = 25;
-const COMMENTS_PER_POST = 50;
 
 interface CommentRow {
     id: string;
@@ -74,38 +79,9 @@ interface CommentRow {
     metadata: Record<string, unknown>;
 }
 
-function clip(s: string, max: number): string {
-    return s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ' ').trim().slice(0, max);
-}
-
-/** Traduce un error del Graph API a algo accionable (los crudos dicen
-    poco y el toast del panel tiene ~260 chars). */
-function friendlyGraphError(status: number, raw: string): string {
-    let code = 0;
-    let msg = '';
-    try {
-        const json = JSON.parse(raw) as { error?: { code?: number; message?: string; error_user_msg?: string } };
-        code = json?.error?.code ?? 0;
-        msg = json?.error?.error_user_msg || json?.error?.message || raw.slice(0, 140);
-    } catch (_) {
-        msg = raw.slice(0, 140);
-    }
-    if (code === 190) return 'El token de la página está vencido o la app fue desautorizada — desconectá y volvé a conectar la cuenta.';
-    if (/pages_manage_metadata/i.test(msg) || code === 200) {
-        return 'La app de Meta no tiene el permiso necesario para suscribir/leer (pages_manage_metadata / instagram_manage_comments). Agregalo en el dashboard de Meta y reconectá la cuenta.';
-    }
-    return `Meta rechazó la consulta (HTTP ${status}): ${msg}`.slice(0, 240);
-}
-
-async function graphFetch(url: string, init?: RequestInit): Promise<any> {
-    const res = await fetch(url, init);
-    if (!res.ok) {
-        const raw = (await res.text()).slice(0, 2000);
-        throw new Error(friendlyGraphError(res.status, raw));
-    }
-    if (res.status === 204 || res.headers.get('content-length') === '0') return {};
-    return res.json();
-}
+/* NOTE: `clip`, `graphFetch`, `GRAPH_API` y el motor `syncSocialComments`
+   viven ahora en `_shared/social-comments.ts` (los usa también el barrido
+   horario `social-comments-sweep`). */
 
 /* ------------------------------------------------------------
    Extracción de contacto desde el texto (mismo criterio que
@@ -209,130 +185,10 @@ async function subscribeAccounts(platform: string) {
 }
 
 async function syncComments(platform: string) {
-    if (platform !== 'facebook' && platform !== 'instagram') {
-        throw new Error('Plataforma inválida (facebook|instagram)');
-    }
-    const { data: accounts } = await supabase
-        .from('social_accounts')
-        .select('id, external_id, display_name, status')
-        .eq('platform', platform)
-        .eq('status', 'active');
-    if (!accounts?.length) throw new Error(`No hay cuentas de ${platform} conectadas — conectala desde Cuentas`);
-
-    const since = new Date(Date.now() - SYNC_DAYS * 86400000).toISOString();
-    let posts = 0;
-    let fetched = 0;
-    let selfSkipped = 0;
-    const errors: string[] = [];
-
-    for (const acc of accounts) {
-        /* Nuestros PROPIOS comentarios/replies (from.id == external_id de
-           la cuenta) son ruido para la triage: se saltan acá y el webhook
-           los inserta como dismissed + metadata.self — la bandeja queda
-           solo con gente externa. */
-        const isSelf = (fromId: unknown): boolean =>
-            !!fromId && String(fromId) === String(acc.external_id);
-        let token: string;
-        try {
-            token = await getSocialAccessToken(supabase, acc.id);
-        } catch (err) {
-            errors.push(`${acc.display_name}: ${(err as Error).message}`);
-            continue;
-        }
-        const { data: publishedPosts } = await supabase
-            .from('social_posts')
-            .select('id, external_post_id, property_id, account_id')
-            .eq('account_id', acc.id)
-            .eq('status', 'published')
-            .not('external_post_id', 'is', null)
-            .gte('published_at', since)
-            .limit(SYNC_POSTS_PER_ACCOUNT);
-        for (const post of publishedPosts ?? []) {
-            posts++;
-            try {
-                const fields =
-                    platform === 'facebook'
-                        ? 'id,from{name},message,created_time,like_count,parent{id}'
-                        : 'id,text,from{username},timestamp,like_count,replies{id,text,timestamp,from{username},like_count}';
-                const url = `${GRAPH_API}/${post.external_post_id}/comments?fields=${encodeURIComponent(fields)}&limit=${COMMENTS_PER_POST}&access_token=${encodeURIComponent(token)}`;
-                const res = await graphFetch(url);
-                const comments = Array.isArray(res?.data) ? res.data : [];
-
-                const rows = (comments as any[]).flatMap((c) => {
-                    const isFb = platform === 'facebook';
-                    if (isSelf(c.from?.id)) {
-                        selfSkipped++;
-                        return [];
-                    }
-                    const externalId = clip(isFb ? c.id : c.id, 80);
-                    if (!externalId) return [];
-                    const base = {
-                        platform,
-                        external_id: externalId,
-                        external_post_id: String(post.external_post_id),
-                        social_post_id: post.id,
-                        property_id: post.property_id ?? null,
-                        account_id: post.account_id ?? null,
-                        author_name: clip(isFb ? c.from?.name : c.from?.username, 120) || null,
-                        author_handle: isFb ? null : clip(c.from?.username, 120) || null,
-                        body: clip(isFb ? c.message : c.text, 3000) || null,
-                        parent_external_id: c.parent?.id ? clip(c.parent.id, 120) : null,
-                        like_count: Number(c.like_count ?? 0) || 0,
-                        commented_at:
-                            (isFb ? toIso(c.created_time) : toIso(c.timestamp)) ?? new Date().toISOString(),
-                        metadata: { source: 'sync', from_id: clip(c.from?.id, 60) },
-                    };
-                    const replies = !isFb && Array.isArray(c.replies) ? c.replies : [];
-                    const replyRows = replies
-                        .filter((r: any) => {
-                            if (isSelf(r.from?.id)) {
-                                selfSkipped++;
-                                return false;
-                            }
-                            return true;
-                        })
-                        .map((r: any) => ({
-                        ...base,
-                        external_id: clip(r.id, 80),
-                        body: clip(r.text, 3000) || null,
-                        parent_external_id: externalId,
-                        author_name: clip(r.from?.username, 120) || null,
-                        author_handle: clip(r.from?.username, 120) || null,
-                        like_count: Number(r.like_count ?? 0) || 0,
-                        commented_at: toIso(r.timestamp) ?? base.commented_at,
-                    }));
-                    return [base, ...replyRows];
-                });
-                fetched += rows.length;
-                if (rows.length) {
-                    const { error } = await supabase.from('social_comments').upsert(rows, {
-                        onConflict: 'external_id',
-                        ignoreDuplicates: true,
-                    });
-                    if (error) throw new Error(error.message);
-                }
-            } catch (err) {
-                errors.push(`${String(post.external_post_id).slice(-12)}: ${(err as Error).message.slice(0, 120)}`);
-            }
-        }
-    }
-    return { accounts: accounts.length, posts, fetched, self_skipped: selfSkipped, errors: errors.slice(0, 5) };
-}
-
-/** FB unix-seconds / IG ISO string → ISO. */
-function toIso(t: unknown): string | null {
-    if (t == null) return null;
-    if (typeof t === 'number' && isFinite(t) && t > 0) {
-        const d = new Date(t < 1e12 ? t * 1000 : t);
-        return isNaN(d.getTime()) ? null : d.toISOString();
-    }
-    if (typeof t === 'string') {
-        const n = Number(t);
-        if (isFinite(n) && n > 0 && !t.includes('-')) return toIso(n);
-        const d = new Date(t);
-        return isNaN(d.getTime()) ? null : d.toISOString();
-    }
-    return null;
+    /* El motor vive en _shared/social-comments.ts: lo usa también el
+       barrido horario social-comments-sweep (la red de seguridad cuando
+       Meta deja de entregar comentarios por webhook). */
+    return syncSocialComments(supabase, platform);
 }
 
 /* ------------------------------------------------------------

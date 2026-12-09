@@ -503,6 +503,13 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
         if (submitSuccess) submitSuccess.classList.add('show');
       } catch (err) {
         logError('Error submitting form:', err);
+        /* BLINDALE DE CAPTACIÓN (09/12/2026): el visitante intentó enviar su
+           consulta y NO se pudo. Sin este evento, un formulario roto se ve
+           como "nadie consultó" (entró form_start pero nunca form_submit).
+           La causa concreta la deja el ledger server-side; acá va el count. */
+        if (typeof window.bhTrack === 'function') {
+          window.bhTrack('form_submit_error', { form: 'contacto' });
+        }
         alert('Hubo un error al enviar tu consulta. Por favor intentá de nuevo.');
       } finally {
         if (btnSubmit) {
@@ -2177,6 +2184,10 @@ function renderSocialLinks(social) {
         newsletterForm.innerHTML = '<p style="color:var(--accent); font-size:14px; font-weight:500; padding:12px 0;"><i class="fas fa-check-circle"></i> ¡Gracias por suscribirte!</p>';
       } catch (err) {
         logError('Newsletter error:', err);
+        /* BLINDALE DE CAPTACIÓN: la suscripción falló (red / 5xx / validación). */
+        if (typeof window.bhTrack === 'function') {
+          window.bhTrack('form_submit_error', { form: 'newsletter' });
+        }
         if (btn) { btn.disabled = false; btn.innerHTML = 'Suscribirse <i class="fas fa-arrow-right"></i>'; }
         emailInput.value = '';
         emailInput.placeholder = 'Error — intentá de nuevo';

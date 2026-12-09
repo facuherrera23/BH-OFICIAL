@@ -427,7 +427,22 @@ async function mergeMlEventIntoLead(
     }
 
     if (Object.keys(patch).length) {
-        await supabase.from('leads').update(patch).eq('id', leadId);
+        const { error: patchErr } = await supabase.from('leads').update(patch).eq('id', leadId);
+        /* Si el update falló y lo que falló fue asignar ml_lead_id (UNIQUE:
+           otro lead ya tiene ese evento), la cobertura por COLUMNA no queda
+           → hay que dejarla por NOTA, o la reconciliación contaría este
+           evento como huérfano (falsa alarma de pérdida). */
+        if (patchErr && patch.ml_lead_id && opts.mlLeadId) {
+            const marca = `Evento ML vinculado: ${opts.mlLeadId}`;
+            const notesAhora = (lead.notes as string) || '';
+            if (!notesAhora.includes(marca)) {
+                await supabase
+                    .from('leads')
+                    .update({ notes: notesAhora ? `${notesAhora}\n${marca}` : marca })
+                    .eq('id', leadId);
+            }
+            console.error('[ml-webhook] ml_lead_id rechazado (UNIQUE), cobertura por nota', patchErr.message);
+        }
     }
 
     /* Propiedad adicional: la misma persona consultó otra publicación — queda
@@ -453,6 +468,53 @@ async function mergeMlEventIntoLead(
        vive en el helper (chequea last_contacted_at, dedup, teléfono/email). */
     await ensureFirstContactTask(supabase, leadId, { channelLabel: 'Mercado Libre' });
     return true;
+}
+
+/* Marca de cobertura: deja constancia de que un EVENTO de ML quedó asociado
+   a un lead, aunque no sea el lead "primario" de ese evento.
+   POR QUÉ (blindaje de captación 09/12/2026): la reconciliación busca
+   "evento vis_leads procesado SIN lead" contrastando contra
+   `leads.ml_lead_id` y contra la nota 'Evento ML vinculado: <uuid>'. Sin esta
+   marca, un evento que se consolidó en un lead que ya tenía otro ml_lead_id
+   (o una PREGUNTA que ya estaba respondida con lead) aparece como HUÉRFANO
+   → falsa alarma de pérdida. Con la marca, la cobertura es explícita. */
+async function marcarEventoVinculado(
+    supabase: ReturnType<typeof createClient>,
+    leadId: string,
+    mlEventId: string,
+): Promise<void> {
+    try {
+        const marca = `Evento ML vinculado: ${mlEventId}`;
+        const { data } = await supabase
+            .from('leads')
+            .select('id, ml_lead_id, notes')
+            .eq('id', leadId)
+            .maybeSingle();
+        const lead = data as any;
+        if (!lead) return;
+        const notes = (lead.notes as string) || '';
+        if (notes.includes(marca)) return;
+        /* Si este evento YA es el ml_lead_id del lead, la cobertura la da la
+           columna: no hace falta ensuciar las notes con una marca repetida. */
+        if (lead.ml_lead_id === mlEventId) return;
+
+        /* Si el lead todavía no tiene ml_lead_id, se le asigna este evento
+           (si otro lead ya lo tiene, el UNIQUE lo rechaza y caemos a la
+           nota: las dos coberturas sirven). */
+        if (!lead.ml_lead_id) {
+            const { error } = await supabase
+                .from('leads')
+                .update({ ml_lead_id: mlEventId })
+                .eq('id', leadId);
+            if (!error) return;
+        }
+        await supabase
+            .from('leads')
+            .update({ notes: notes ? `${notes}\n${marca}` : marca })
+            .eq('id', leadId);
+    } catch (err) {
+        console.error('[ml-webhook] marcarEventoVinculado falló', (err as Error).message);
+    }
 }
 
 const VIS_CONTACT_LABELS: Record<string, string> = {
@@ -533,7 +595,13 @@ async function handleVisLeads(payload: MlWebhookPayload): Promise<void> {
            respondidas en ML pero sin fila en el CRM. Ahora solo se saltea si el
            lead YA existe; si fue respondida sin lead (backfill o gate viejo), se
            crea la fila y el auto-reply no repite (chequea status). */
-        if (existingQ?.lead_id) return;
+        if (existingQ?.lead_id) {
+            /* La pregunta ya tiene lead (la ganó otro evento). Este evento
+               vis_leads NO crea un lead nuevo → hay que marcar la cobertura
+               explícita o la reconciliación lo contaría como huérfano. */
+            await marcarEventoVinculado(supabase, existingQ.lead_id, leadId);
+            return;
+        }
 
         /* Claim atómico: la misma pregunta llega por el tópico clásico y por
            vis_leads en paralelo; la UNIQUE de ml_questions deja UN ganador. Si

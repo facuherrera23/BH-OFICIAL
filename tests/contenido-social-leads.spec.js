@@ -29,6 +29,9 @@ const orchestrator = read('assets/js/admin-contenido.js');
 const deployYml = read('.github/workflows/deploy.yml');
 const adminHtml = read('admin.html');
 const rateLimit = read('supabase/functions/_shared/rate-limit.ts');
+// El motor de sync vive en el módulo compartido desde el 09/12/2026: lo usan
+// el panel (action 'sync') y el barrido horario `social-comments-sweep`.
+const socialSync = read('supabase/functions/_shared/social-comments.ts');
 
 test.describe('Captación de leads desde redes — infraestructura', () => {
   test('migración social_comments: claim por external_id + RLS solo lectura', () => {
@@ -72,11 +75,15 @@ test.describe('Captación de leads desde redes — infraestructura', () => {
     expect(noVerify).toBeTruthy();
     expect(noVerify[1]).toMatch(/\bsocial-webhook-meta\b/);
     // Y social-comments con verify_jwt ON (el panel manda Bearer).
-    expect(noVerify[1]).not.toMatch(/\bsocial-comments\b/);
+    // OJO: el match es EXACTO con comillas — `social-comments-sweep` (el
+    // barrido horario, que SÍ va con OFF) comparte prefijo con `social-comments`.
+    expect(noVerify[1]).not.toMatch(/"social-comments"/);
+    expect(noVerify[1]).toMatch(/"social-comments-sweep"/);
     // Nunca excluido del deploy (trampa del EXCLUDED_FUNCTIONS 2026-10-26).
     const excluded = deployYml.match(/EXCLUDED_FUNCTIONS=\(([^)]*)\)/);
     expect(excluded[1]).not.toMatch(/social-webhook-meta/);
-    expect(excluded[1]).not.toMatch(/social-comments/);
+    expect(excluded[1]).not.toMatch(/"social-comments"/);
+    expect(excluded[1]).not.toMatch(/"social-comments-sweep"/);
   });
 
   test('social-comments: bandeja + crear lead con patrón comment_lead', () => {
@@ -179,9 +186,14 @@ test.describe('Ronda 2 — bandeja completa (responder/moderar/realtime/self-noi
   });
 
   test('server: los replies PROPIOS se saltan en sync (self-noise)', () => {
-    expect(server).toMatch(/const isSelf = /);
-    expect(server).toMatch(/selfSkipped/);
-    expect(server).toMatch(/self_skipped: selfSkipped/);
+    // El skip de self-noise vive en el motor COMPARTIDO (el panel y el
+    // barrido horario usan el mismo código).
+    expect(socialSync).toMatch(/const isSelf = /);
+    expect(socialSync).toMatch(/selfSkipped/);
+    expect(socialSync).toMatch(/self_skipped: selfSkipped/);
+    // Y el server lo CONSUME (no reimplementa el sync).
+    expect(server).toContain("from '../_shared/social-comments.ts'");
+    expect(server).toContain('syncSocialComments');
   });
 
   test('webhook: los comentarios propios llegan como dismissed + metadata.self', () => {

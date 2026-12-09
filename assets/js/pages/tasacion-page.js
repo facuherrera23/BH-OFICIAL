@@ -556,6 +556,13 @@ async function submitTasacionRequest(){
     }
     return true;
   } catch (e) {
+    /* BLINDALE DE CAPTACIÓN (09/12/2026): el propietario pidió la tasación y
+       NO se pudo registrar. Sin este evento, un formulario roto se ve como
+       "nadie pidió tasaciones" (entró tasacion_start pero nunca llegó la
+       solicitud). La causa concreta la deja el ledger server-side. */
+    if (typeof window.bhTrack === 'function') {
+      window.bhTrack('form_submit_error', { form: 'tasacion_request' });
+    }
     showError('No pudimos enviar tu solicitud: ' + (e.message || e));
     resetBtn();
     return false;

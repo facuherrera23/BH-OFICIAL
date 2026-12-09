@@ -202,6 +202,9 @@
     sin_publicaciones:  { color: 'var(--warning)', label: 'Sin publicaciones' },
     sin_avisos:         { color: 'var(--warning)', label: 'Sin avisos' },
     sin_captura:        { color: 'var(--warning)', label: 'Sin capturas' },
+    /* La Voz no tiene API: no es un canal "conectado" ni "roto" — es un
+       canal de carga manual. Se muestra informational, nunca como alarma. */
+    carga_manual:       { color: 'var(--text-muted)', label: 'Carga manual' },
   };
 
   function captacionFecha(iso) {
@@ -229,6 +232,9 @@
         : (d.estado === 'sin_callbacks'
           ? 'Hay avisos publicados pero no llega ningún callback: el endpoint de callbacks puede no estar configurado en el panel de RELA.'
           : '');
+    } else if (ch.key === 'lavoz') {
+      metricas = `${d.avisos_publicados ?? 0} avisos publicados · ${d.leads_7d ?? 0} leads (7 d) · ${d.leads_30d ?? 0} (30 d)`;
+      hint = d.aviso || 'La Voz no tiene API: los avisos se publican a mano y las consultas llegan por WhatsApp o email, fuera del CRM.';
     } else {
       metricas = `${d.leads_7d} leads (7 d) · ${d.leads_30d} (30 d)`;
       hint = d.estado === 'sin_captura'
@@ -253,22 +259,122 @@
       </div>`;
   }
 
+  /* ------------------------------------------------
+     RECONCILIACIÓN (blindaje de captación 09/12/2026)
+     Por qué existe: el 08/12/2026 se perdió un lead de ZonaProp y nadie se
+     enteró. La causa fue un rango de API mal calculado, pero el hallazgo de
+     fondo es que NO había ninguna señal: los crons "corrían" (pg_cron marca
+     succeeded porque lo que ejecutó fue el SELECT de net.http_post) y el
+     canal simplemente dejaba de entregar. Ahora cada barrido deja un
+     HEARTBEAT con el resultado real de su pasada, y el panel muestra:
+       · heartbeat por canal  → ¿la red de seguridad está viva?
+       · lead sin crear       → ¿se procesó una consulta sin dejar lead?
+       · intentos (web/tas)   → ¿el visitante intentó y no quedó lead?
+     ------------------------------------------------ */
+  const HB_ESTADOS = {
+    ok:        { color: 'var(--success)', label: 'Barrido OK' },
+    fallando:  { color: 'var(--danger)',  label: 'Fallando' },
+    sin_pasada:{ color: 'var(--danger)',  label: 'Sin señal de vida' },
+  };
+
+  function reconciliacionFila(hb) {
+    const est = HB_ESTADOS[hb.estado] || { color: 'var(--text-dim)', label: hb.estado || '—' };
+    const ventana = hb.ventana_dias ? ` · ventana ${hb.ventana_dias} d` : '';
+    const conteo = `encontrados ${hb.encontrados ?? 0} · reingeridos ${hb.reingeridos ?? 0} · errores ${hb.errores ?? 0}`;
+    const mins = hb.minutos_desde_pasada ?? 0;
+    return `
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line);">
+        <div style="flex:1; min-width:240px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:12.5px; color:#fff;">${esc(hb.canal)}</strong>
+            <span style="font-size:10px; padding:2px 8px; border-radius:999px; background:${est.color}22; color:${est.color}; font-weight:600;">${esc(est.label)}</span>
+          </div>
+          <p style="font-size:11px; color:var(--text-dim); margin:3px 0 0;">Última pasada: ${esc(captacionFecha(hb.ultima_pasada_at))} (hace ${esc(String(mins))} min) · umbral ${esc(String(hb.umbral_min ?? '—'))} min${esc(ventana)}</p>
+          <p style="font-size:11px; color:var(--text-muted); margin:2px 0 0;">${esc(conteo)}</p>
+        </div>
+      </div>`;
+  }
+
+  function reconciliacionPanel(rec) {
+    const hbs = Array.isArray(rec.heartbeats) ? rec.heartbeats : [];
+    const sinCrear = rec.lead_sin_crear || {};
+    const int = rec.intentos || {};
+    const sinLead = (sinCrear.ml || 0) + (sinCrear.rela || 0);
+    const erroresInt = int.errores_24h || 0;
+    const intSinLead = int.sin_lead_24h || 0;
+    const hbsRotos = hbs.filter(h => h.estado !== 'ok').length;
+
+    /* Un rojo sólo si hay algo REAL roto: un canal sin señal de vida, una
+       consulta procesada sin lead, o un intento que no dejó lead. */
+    const problemas = hbsRotos + sinLead + erroresInt + intSinLead;
+    const color = problemas > 0 ? 'var(--danger)' : 'var(--success)';
+    const resumen = problemas > 0
+      ? `${problemas} problema(s) sin resolver`
+      : 'Todo en orden: los barridos pasan y no hay consultas sin lead';
+
+    const detalle = `
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin:8px 0 10px;">
+        <div style="flex:1; min-width:150px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--line);">
+          <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-dim);">Consultas procesadas sin lead</div>
+          <div style="font-size:20px; font-weight:700; color:${sinLead > 0 ? 'var(--danger)' : '#fff'}; margin-top:3px; line-height:1;">${esc(String(sinLead))}</div>
+          <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">ML ${esc(String(sinCrear.ml ?? 0))} · RELA ${esc(String(sinCrear.rela ?? 0))} (24 h)</div>
+        </div>
+        <div style="flex:1; min-width:150px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--line);">
+          <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-dim);">Intentos web / tasación (24 h)</div>
+          <div style="font-size:20px; font-weight:700; color:${erroresInt + intSinLead > 0 ? 'var(--danger)' : '#fff'}; margin-top:3px; line-height:1;">${esc(String(int.total_24h ?? 0))}</div>
+          <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">${esc(String(int.ok_24h ?? 0))} ok · ${esc(String(erroresInt))} error · ${esc(String(int.validaciones_24h ?? 0))} rechazados</div>
+        </div>
+        <div style="flex:1; min-width:150px; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--line);">
+          <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-dim);">Barridos sin señal</div>
+          <div style="font-size:20px; font-weight:700; color:${hbsRotos > 0 ? 'var(--danger)' : '#fff'}; margin-top:3px; line-height:1;">${esc(String(hbsRotos))}</div>
+          <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">de ${esc(String(hbs.length))} canales vigilados</div>
+        </div>
+      </div>`;
+
+    const filas = hbs.length
+      ? hbs.map(reconciliacionFila).join('')
+      : '<p style="font-size:12px; color:var(--text-dim);">Todavía no hay heartbeats registrados.</p>';
+
+    return `
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--line);">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:13px; color:#fff;">Reconciliación</strong>
+          <span style="font-size:10px; padding:2px 8px; border-radius:999px; background:${color}22; color:${color}; font-weight:600;">${esc(resumen)}</span>
+        </div>
+        <p style="font-size:11px; color:var(--text-muted); margin:4px 0 0;">Cada barrido deja constancia de que pasó y de qué encontró. Si un canal deja de dar señal, se abre una alerta en Supervisión.</p>
+        ${detalle}
+        ${filas}
+      </div>`;
+  }
+
   async function loadCaptacionPanel() {
     const el = $('#captacionPanelBody');
     if (!el || !window.supabaseClient) return;
-    const { data, error } = await window.supabaseClient.rpc('bh_captacion_status');
+    /* La Voz va en su propia RPC (canal sin API): si falla, el resto del
+       panel se muestra igual (fail-soft). */
+    const [statusRes, lavozRes] = await Promise.all([
+      window.supabaseClient.rpc('bh_captacion_status'),
+      window.supabaseClient.rpc('bh_captacion_lavoz').catch(() => ({ data: null, error: null })),
+    ]);
+    const { data, error } = statusRes;
     if (error) {
       logWarn('captacion: error leyendo el estado: ' + error.message);
       el.innerHTML = '<p style="font-size:12px; color:var(--text-dim);">No se pudo leer el estado de captación.</p>';
       return;
     }
     const st = data || {};
+    const lavoz = lavozRes?.data || {};
     const canales = [
       { key: 'ml', label: 'Mercado Libre', icon: 'fas fa-shopping-cart' },
       { key: 'rela', label: 'RELA / ZonaProp', icon: 'fas fa-building' },
       { key: 'web', label: 'Web (landing + fichas)', icon: 'fas fa-globe' },
+      { key: 'lavoz', label: 'La Voz (a mano)', icon: 'fas fa-newspaper' },
     ];
-    el.innerHTML = canales.map(c => captacionFila(c, st[c.key] || {})).join('');
+    const filas = canales.map(c => {
+      const d = c.key === 'lavoz' ? (lavoz || {}) : (st[c.key] || {});
+      return captacionFila(c, d);
+    }).join('');
+    el.innerHTML = filas + reconciliacionPanel(st.reconciliacion || {});
   }
 
   /* ------------------------------------------------

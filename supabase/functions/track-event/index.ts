@@ -47,6 +47,13 @@ const EVENTS = new Set([
   'wa_handoff_error',
   'form_start',
   'form_submit',
+  /* BLINDALE DE CAPTACIÓN (09/12/2026): el visitante intentó enviar el
+     formulario y NO se pudo (error de red, 5xx, CORS, gateway). Sin este
+     evento, un formulario roto se ve como "nadie consultó": el
+     form_start entró pero el form_submit nunca llegó. La causa concreta la
+     deja el ledger server-side (audit_log, action='captura_intento'); acá
+     sólo queda la cuenta de que el visitante lo intentó y falló. */
+  'form_submit_error',
   'property_view',
   'property_open',
   'ficha_link_click',

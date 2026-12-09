@@ -217,6 +217,9 @@ jobs:
           # net.http_post manda x-sync-secret, no JWT (verify_jwt ON = 401).
           # alquileres-contract-reminder: cron diario de vencimientos de
           # contratos a las 08:00 ART — ídem, manda x-sync-secret, no JWT.
+          # social-comments-sweep: barrido horario de comentarios de FB/IG —
+          # red de seguridad de las consultas de redes cuando Meta deja de
+          # entregar los comentarios por webhook (ídem: x-sync-secret, no JWT).
           NO_VERIFY=(
             "agent-daily-digest"
             "alquileres-contract-reminder"
@@ -248,6 +251,7 @@ jobs:
             "social-auth-youtube"
             "social-auth-facebook"
             "social-auth-tiktok"
+            "social-comments-sweep"
             "social-webhook-meta"
             "supervision-api"
             "supervision-digest"

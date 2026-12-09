@@ -16,6 +16,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { loadRelaEnv, RelaClient, listOnlineAvisos, resolveAviso } from '../_shared/rela.ts';
 import { BhProperty, hashPayload, mapPropertyToRela, validateForRela } from '../_shared/rela.mapper.ts';
 import { pullRelaContacts } from '../_shared/rela-leads.ts';
+import { writeCapturaHeartbeat } from '../_shared/captura-heartbeat.ts';
 
 type ListingRow = {
   id: string; property_id: string; codigo_aviso: string;
@@ -84,8 +85,16 @@ Deno.serve(async (req: Request) => {
   }
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
 
+  /* HEARTBEAT (blindaje de captación): el cron puede "correr" sin que nadie
+     entienda que NO hizo su trabajo (pg_cron marca succeeded porque lo que
+     ejecutó fue el SELECT de net.http_post). El heartbeat deja señal de vida
+     con el resultado REAL de la pasada de polledo. */
+  const hb = (ok: boolean, detalle: Record<string, unknown>) =>
+    writeCapturaHeartbeat(supabase, 'rela', { ok, ...detalle });
+
   const { data: cfgRow } = await supabase.from('rela_config').select('*').eq('id', true).maybeSingle();
   if (!cfgRow?.codigo_inmobiliaria) {
+    await hb(false, { motivo: 'rela_config incompleta', ventana_dias: null });
     return json({ ok: false, skipped: true, reason: 'rela_config incompleta' });
   }
   /* DRY_RUN aplica SOLO a publicar avisos (gasta créditos). La lectura de
@@ -94,7 +103,10 @@ Deno.serve(async (req: Request) => {
      polling corre aunque dry_run siga activo. */
 
   const env = loadRelaEnv();
-  if (!env) return json({ ok: false, skipped: true, reason: 'sin credenciales RELA' });
+  if (!env) {
+    await hb(false, { motivo: 'sin credenciales RELA', ventana_dias: null });
+    return json({ ok: false, skipped: true, reason: 'sin credenciales RELA' });
+  }
   env.baseUrl = cfgRow.base_url || env.baseUrl;
   env.role = cfgRow.role || env.role;
   const client = new RelaClient(supabase, env);
@@ -119,6 +131,26 @@ Deno.serve(async (req: Request) => {
     contactsError = String((err as Error)?.message ?? err).slice(0, 500);
     console.error('[rela-sync] polling de contactos falló (API RELA caída?)', contactsError);
   }
+
+  /* HEARTBEAT: se escribe DESPUÉS del polledo y ANTES de reconciliar avisos.
+     Lo que importa para la captación es que el poll haya corrido y qué
+     encontró: si la función se cae después (auto-push, cobertura), la señal
+     de vida de la captación ya está. `errores` cuenta los fallos de ingesta
+     de contactos + el error de la API. */
+  await hb(!contactsError, {
+    ventana_dias: contactDays,
+    encontrados: contacts?.total ?? 0,
+    reingeridos: (contacts?.nuevos ?? 0) + (contacts?.consolidados ?? 0),
+    errores: (contacts?.errores ?? 0) + (contactsError ? 1 : 0),
+    detalle: {
+      total: contacts?.total ?? 0,
+      nuevos: contacts?.nuevos ?? 0,
+      consolidados: contacts?.consolidados ?? 0,
+      duplicados: contacts?.duplicados ?? 0,
+      preview: contacts?.preview ?? body.preview === true,
+      error: contactsError,
+    },
+  });
 
   /* El DRY_RUN sigue frenando la RECONCILIACIÓN de avisos (no gasta nada,
      pero no hay listings publicados mientras tanto). */

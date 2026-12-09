@@ -93,7 +93,8 @@ test.describe('guard del incidente 05/12/2026 (disco lleno)', () => {
     expect(readme).toContain('bh-db-size-check-hourly');
     expect(readme).toContain('bh-vacuum-full-weekly');
     expect(readme).toContain('bh-job-run-details-purge-weekly');
-    expect(readme).toContain('37 jobs');
+    // Cifra real de crons activos medida contra producción (09/12/2026).
+    expect(readme).toContain('42 jobs');
   });
 
   test('migración 2: auditoría a 30 días (la palanca anti-recurrencia)', () => {

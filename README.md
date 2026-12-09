@@ -62,7 +62,7 @@
 
 ## 🧭 Estado del sistema (verificado)
 
-> Cifras medidas **contra producción** el **02/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
+> Cifras medidas **contra producción** el **09/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
 > (conteo de archivos). Este bloque es la referencia única: el guard `tests/readme-freshness.spec.js`
 > falla si el README declara un número que ya no coincide con el repo.
 
@@ -70,17 +70,17 @@
 |---|---|---|
 | Tablas en el esquema `public` | **93** (92 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
 | Tablas con RLS | **93 / 93** (100 %) | `relrowsecurity` |
-| Políticas RLS | **153** | `pg_policies` |
-| Tablas "club service_role" (RLS ON, 0 policies) | **21** | lista exacta abajo |
-| Funciones en `public` | **146** (16 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
+| Políticas RLS | **149** | `pg_policies` |
+| Tablas "club service_role" (RLS ON, 0 policies) | **22** | lista exacta abajo |
+| Funciones en `public` | **150** (16 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
-| Crons `pg_cron` | **37 jobs, todos activos** | `cron.job` |
+| Crons `pg_cron` | **42 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
-| Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
-| Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **208** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **107** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 6 unitarios `node --test` + 17 harnesses browser) | `tests/` |
-| Suite E2E | **1.215 passed · 3 skipped · 0 failed** (1.218 tests, corrida completa del 09/12/2026) | `npm test` |
+| Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
+| Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
+| Migraciones SQL | **210** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **108** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación**) (+ 6 unitarios `node --test` + 17 harnesses browser) | `tests/` |
+| Suite E2E | **1.243 passed · 3 skipped · 0 failed** (1.246 tests, corrida completa del 09/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -90,13 +90,13 @@
 |---|---|---|
 | `anon_security_definer_function_executable` | **16** | 14 RPC públicas por token + `compute_lead_score` y `notify_new_lead` (triggers sobre `leads`, tabla anon-writable) + `portal_get_liquidaciones` |
 | `search_path_mutable` | **0** | toda función nueva nace con `SET search_path = ''` |
-| `rls_enabled_no_policy` | **21** | club "sólo service_role" (lista abajo) |
+| `rls_enabled_no_policy` | **22** | club "sólo service_role" (lista abajo) |
 | `unindexed_foreign_keys` | **0** | corregido el 29/11/2026 (`20261129000005`) |
 
-**Las 21 tablas del club "sólo `service_role`"** (RLS activada, sin policies — es intencional):
+**Las 22 tablas del club "sólo `service_role`"** (RLS activada, sin policies — es intencional):
 `alquileres_portal_liquidaciones` · `alquileres_snapshots_archive` · `audit_log_archive` ·
 `audit_log_default` · las 7 particiones `audit_log_p202609…audit_log_p202703` · `bh_io_samples` ·
-`ml_oauth_states` · `ml_sync_history_success_archive` · `ml_sync_queue_failed_archive` ·
+`captura_heartbeats` · `ml_oauth_states` · `ml_sync_history_success_archive` · `ml_sync_queue_failed_archive` ·
 `ml_sync_queue_success_archive` · `ml_webhook_events_archive` · `page_events` · `rela_tokens` ·
 `supervision_baselines_archive` · `zernio_webhook_events`.
 
@@ -557,7 +557,7 @@ Los usuarios se crean desde el propio panel (**Usuarios & Permisos**) mediante l
 
 ## 🗄️ Base de datos
 
-PostgreSQL gestionado por Supabase. **93 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 153 políticas RLS (verificado contra producción el **02/12/2026** vía SQL de sólo lectura: `pg_class` + `pg_policies`; además **34 jobs de `pg_cron` activos**, **146 funciones** en `public` —16 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
+PostgreSQL gestionado por Supabase. **93 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 149 políticas RLS (verificado contra producción el **09/12/2026** vía SQL de sólo lectura: `pg_class` + `pg_policies`; además **42 jobs de `pg_cron` activos**, **150 funciones** en `public` —16 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
 
 > ⚠️ El conteo de 93 incluye `audit_log`, que desde el 17/11/2026 es una **tabla particionada** (padre +
 > 7 particiones mensuales + `audit_log_default`) y las 4 tablas de archivo `*_archive`. Ver
@@ -822,8 +822,10 @@ erDiagram
 | `audit_log_integrity` | Cadena de hashes del audit log (no recalcula si `event_hash` ya viene puesto) |
 | `trg_owners_revoke_tokens_on_deactivate` | Al desactivar un propietario se revocan sus tokens del portal |
 | `get_sidebar_badge_counts` (RPC, SECURITY DEFINER) | Contadores del sidebar respetando RLS (incluye `alq_contracts_expiring`) |
-| `bh_captacion_status()` (RPC, SECURITY DEFINER, `search_path=''`) | Estado de captación de los 3 canales (ML / RELA / web): consultas reales, avisos bloqueados, leads y días de silencio. Sólo `authenticated`/`service_role` |
-| `bh_check_captacion_health(p_umbral, p_horas)` (RPC, SECURITY DEFINER, `search_path=''`) | Escribe/auto-resuelve la alarma de captación en `supervision_alerts`. **Sólo `service_role`** (la llama el cron) |
+| `bh_captacion_status()` (RPC, SECURITY DEFINER, `search_path=''`) | Estado de captación de los canales (ML / RELA / web) + sección `reconciliacion` (heartbeats, leads sin crear, ledger de intentos). Sólo `authenticated`/`service_role` |
+| `bh_captacion_lavoz()` (RPC, SECURITY DEFINER, `search_path=''`) | Estado de La Voz (canal sin API): avisos publicados/vencidos + leads de carga manual (`source='lavoz'`). Sólo `authenticated`/`service_role` |
+| `bh_check_captacion_health(p_umbral, p_horas)` (RPC, SECURITY DEFINER, `search_path=''`) | Escribe/auto-resuelve la alarma de captación en `supervision_alerts` (defaults recalibrados: 288 h ML / 12 días RELA). **Sólo `service_role`** (la llama el cron) |
+| `bh_check_captacion_reconciliacion()` (RPC, SECURITY DEFINER, `search_path=''`) | **Blindaje de captación**: dead-man de heartbeats, consultas procesadas sin lead y ledger de intentos → 4 alarmas con auto-resolve. **Sólo `service_role`** (cron `*/15`) |
 | `bh_web_metrics(p_dias)` (RPC, SECURITY DEFINER, `search_path=''`) | Métricas del sitio (vistas, clics de WhatsApp, formularios, tasa, top páginas). Sólo `authenticated`/`service_role` |
 | `bh_check_io_budget()` (RPC, SECURITY DEFINER, `search_path=''`) | Alarma de Disk IO: mide `blks_read` vs. muestras horarias y auto-resuelve. **Sólo `service_role`** |
 | `bh_ensure_audit_log_partitions()` | Crea la partición mensual que falta y mueve las filas del `DEFAULT` |
@@ -1030,8 +1032,8 @@ El permiso se resuelve con `profiles.role` (enum `user_role`):
 
 ## 🔒 Seguridad
 
-- **RLS en las 93 tablas (100 %)** y **153 policies**; lectura pública solo donde corresponde.
-- **Hardening de funciones**: `search_path` fijo (`SET search_path = ''`), `REVOKE ALL` a `PUBLIC`, `anon` y `authenticated` en toda función nueva + `GRANT` explícitos al invocador real. Hoy: **146 funciones** en `public`, de las cuales **16** son `SECURITY DEFINER` ejecutables por `anon` (las justificadas) y **85** `SECURITY DEFINER` **sin** acceso para `anon`.
+- **RLS en las 93 tablas (100 %)** y **149 policies**; lectura pública solo donde corresponde.
+- **Hardening de funciones**: `search_path` fijo (`SET search_path = ''`), `REVOKE ALL` a `PUBLIC`, `anon` y `authenticated` en toda función nueva + `GRANT` explícitos al invocador real. Hoy: **150 funciones** en `public`, de las cuales **16** son `SECURITY DEFINER` ejecutables por `anon` (las justificadas) y **85** `SECURITY DEFINER` **sin** acceso para `anon`.
 - **⚠️ `SECURITY DEFINER` + `search_path` mutable = fuga de datos**: todo `CREATE FUNCTION` nuevo nace con `EXECUTE TO PUBLIC` por defecto (y `ALTER DEFAULT PRIVILEGES` le da también a `anon`/`authenticated`) → hay que **revocar los tres roles explícitamente** en la misma migración. Guard: `tests/security.spec.js` + re-escaneo del advisor de Supabase.
 - **XSS**: `esc()` obligatorio antes de todo `innerHTML`; `safeUrl` / `safeImageUrl` / `safeCssUrl` para atributos; `sanitizeRichText` con allowlist estricta para el CMS. Guards de regresión en `tests/security.spec.js` (CSP por página, cero handlers inline en admin, delegación `data-action`, sin secretos en `config.js`).
 - **Identificadores no declarados = ReferenceError**: los `admin-*.js` corren en `'use strict'` → toda variable usada debe estar declarada. El auditor `tests/helpers/audit-undeclared.cjs` (parser **acorn**, scopes ECMAScript reales) barre los `assets/js` y falla si aparece una asignación a un identificador no declarado. Ejemplo real (27/11/2026): `suggestHtml is not defined` dejó **todos** los paneles de lead en "Cargando…".
@@ -1860,10 +1862,33 @@ Antes: las 27 fichas tenían **1 link a `wa.me`, 0 teléfono y 0 formulario** �
 
 | Pieza | Detalle |
 |---|---|
-| RPC `bh_captacion_status()` | Lectura del estado de los 3 canales: **ML** (consultas reales, no "conectado"), **RELA** (avisos bloqueados/publicados) y **web** (leads + silencio) |
-| RPC `bh_check_captacion_health(p_umbral, p_horas)` | Escribe la alarma en `supervision_alerts` (patrón `bh_check_io_budget`): `SECURITY DEFINER`, `search_path=''`, **sólo `service_role`**, auto-resolve cuando el canal vuelve |
+| RPC `bh_captacion_status()` | Lectura del estado de los 3 canales: **ML** (consultas reales, no "conectado"), **RELA** (avisos bloqueados/publicados) y **web** (leads + silencio). Desde el 09/12/2026 incluye la sección `reconciliacion` (heartbeats + leads sin crear + ledger de intentos) |
+| RPC `bh_captacion_lavoz()` | Estado de **La Voz** (canal sin API): avisos publicados/vencidos + leads cargados a mano con `source='lavoz'`. Sólo `authenticated`/`service_role` |
+| RPC `bh_check_captacion_health(p_umbral, p_horas)` | Escribe la alarma en `supervision_alerts` (patrón `bh_check_io_budget`): `SECURITY DEFINER`, `search_path=''`, **sólo `service_role`**, auto-resolve cuando el canal vuelve. **Recalibrada el 09/12/2026**: defaults `288 h` (ML) y `12 días` (RELA) — el umbral viejo de 48 h era ruido y el dueño terminó ignorando la alarma |
+| RPC `bh_check_captacion_reconciliacion()` | **El corazón del blindaje** (09/12/2026): `SECURITY DEFINER`, `search_path=''`, **sólo `service_role`**. Corre cada 15 min y abre/cierra 3 alarmas: `captura_sweep_sin_heartbeat`, `captura_lead_sin_crear`, `captura_intento_fallido` (+ `captura_formulario_roto`) |
+| Tabla `captura_heartbeats` | 1 fila por canal (`rela` 45 min · `ml` 90 · `ml_questions` 45 · `social` 120). Guarda el **resultado real** de la última pasada (`ultima_pasada_ok`, `encontrados`, `reingeridos`, `errores`, `ventana_dias`). RLS ON sin policies → sólo `service_role` |
 | Cron `bh-captacion-health-hourly` | `'20 * * * *'` — corre cada hora |
-| Panel "Estado de captación" | Portales → los 3 canales con su estado y la última consulta |
+| Cron `bh-captacion-reconciliacion-15min` | `'*/15 * * * *'` — reconciliación (heartbeat + leads sin crear + ledger) |
+| Panel "Estado de captación" | Portales → los canales con su estado, la última consulta y la sección **Reconciliación** (heartbeats, consultas procesadas sin lead, intentos de formulario) |
+
+#### Blindaje de captación (09/12/2026) — por qué existe y qué cubre
+
+El **08/12/2026 se perdió un lead de ZonaProp del día en curso** y nadie se enteró. La causa inmediata fue el rango `[fromDate, toDate)` de la API de RELA (`toDate` **exclusivo** + día ART), ya corregida. Pero el hallazgo de fondo es más grave que el bug:
+
+- **pg_cron marca "succeeded" aunque la edge function falle por dentro**: lo que se ejecutó fue el `SELECT` de `net.http_post`, que devuelve un `request_id`. `bh_check_cron_health` mira `cron.job_run_details.status='failed'` y **no ve nada** ⇒ ese es el hueco exacto del blackout.
+- **Una alarma por silencio NO detecta la pérdida de un solo día**: con la cadencia real (ML 15,3 leads/mes, RELA 13,3 leads/mes, gaps reales de hasta 9 días) cualquier umbral corto es ruido y cualquier umbral largo llega tarde. La defensa correcta es la **reconciliación** (sweep contra la fuente + contraste con el ledger local), no el silencio.
+
+| Lote | Qué se construyó | Piezas |
+|---|---|---|
+| **1 — Heartbeat + reconciliación** | Cada barrido deja constancia de que pasó y de qué encontró; la RPC contrasta heartbeats, leads huérfanos (RELA + ML) y el ledger de intentos | `captura_heartbeats`, `bh_check_captacion_reconciliacion()`, `_shared/captura-heartbeat.ts`, cron `*/15` |
+| **2 — Barridos de 30 días** | Ventana ampliable por body (`days`, máx 90) para recuperar lo que ya se había perdido | `ml-vis-sweep` parametrizado · `rela-contacts-poll` con `days=30` · crons diarios `rela-contacts-reconcile-daily` (03:25 UTC) y `ml-vis-sweep-reconcile-daily` (03:35 UTC) |
+| **3 — Ledger de intentos (web / tasación)** | Los canales SIN webhook registraban los fallos en silencio: ahora **cada intento** (ok / duplicado / validación / rate-limit / error) queda en `audit_log` con `action='captura_intento'`, **sin PII** (sólo canal, resultado, ruta, código de propiedad y `error_code`; **tampoco IP ni user-agent** — la IP ya la usa `rate_limit_logs`) | `_shared/captura-intento.ts` · `contact-submit` · `tasacion-submit` · `form_submit_error` en `track-event` (whitelist 19) |
+| **4 — Barrido de comentarios (redes)** | Meta deja de entregar comentarios sin avisar → barrido horario con el **mismo motor** que el botón "Sincronizar" (idempotente, `upsert` con `ignoreDuplicates`) | `_shared/social-comments.ts` · edge `social-comments-sweep` (`NO_VERIFY`, `x-sync-secret`) · cron horario |
+| **5 — Guards + docs** | El guard falla si alguien deja el sistema como única defensa (borrar el heartbeat, la reconciliación o el ledger) | `tests/captacion-blindaje.spec.js` (28 tests) |
+
+**Cobertura de ML contra falsos positivos**: un evento `vis_leads` se considera cubierto si el lead tiene `ml_lead_id = <uuid>` **o** una nota `'Evento ML vinculado: <uuid>'`. Sin la segunda cobertura, las preguntas ya respondidas (`existingQ.lead_id`) generaban huérfanos falsos; `ml-webhook` ahora marca el evento vinculado (`marcarEventoVinculado`) y el merge cae a la nota si el UNIQUE de `ml_lead_id` rechaza el update.
+
+**La Voz** es el único canal **sin API**: no hay heartbeat ni barrido posible (los avisos se publican a mano con `scripts/lavoz-publisher.mjs` y las consultas llegan por WhatsApp/email, fuera del CRM). Su defensa es la **visibilidad**: el panel lo muestra como "carga manual" con la cantidad de avisos y los leads cargados a mano. Los leads se cargan con `source='lavoz'`.
 
 **Dato real del 18/11/2026** (corrige el "landing 0/mes" que estaba en el README):
 
@@ -2663,7 +2688,7 @@ listas tiene nombres zombie.
 | `ml-revoke-tokens` | **ON** | Revoca los tokens guardados de la conexión ML |
 | `ml-sync` | **OFF** (cron) | Sync bidireccional de publicaciones (cola `ml_sync_queue`, dedup por propiedad+operación) |
 | `ml-sync-import` | **ON** (JWT o `x-sync-secret`) | Importación inversa desde el panel admin |
-| `ml-vis-sweep` | **OFF** (cron) | Barrido de `vis/leads` de los últimos 3 días (red de seguridad de las consultas con identidad) |
+| `ml-vis-sweep` | **OFF** (cron) | Barrido de `vis/leads` de los últimos 3 días (red de seguridad de las consultas con identidad). Ventana ampliable por body (`{"days":30}`) para la pasada diaria de reconciliación |
 | `ml-webhook` | **OFF** (webhook externo) | Notificaciones de ML: `questions` (claim + auto-reply, **nunca** crea leads) y `vis_leads` (identity gate + consolidación) |
 | `monthly_commission_liquidation` | **OFF** (cron) | Liquidación mensual de comisiones (día 1, 02:00 UTC) |
 | `notify-new-lead` | **OFF** (trigger SQL) | Email de lead nuevo al agente (Brevo). La llama el trigger `notify_new_lead()` vía pg_net, **sin JWT** → con `verify_jwt` ON el gateway responde 401 y los emails mueren en silencio |
@@ -2678,6 +2703,7 @@ listas tiene nombres zombie.
 | `social-auth-tiktok` | **OFF** (OAuth (callback sin JWT)) | OAuth de TikTok (Login Kit + Content Posting API) |
 | `social-auth-youtube` | **OFF** (OAuth (callback sin JWT)) | OAuth de Google (YouTube): popup + `postMessage`; el callback vuelve por redirect sin JWT → se protege con `state` firmado (HMAC) + `requireAdmin` en el `start` |
 | `social-comments` | **ON** | **Bandeja de Consultas** (FB/IG/YT): `list`, `reply`, `moderate`, `sync`, `create_lead`, `webhook_info`, `subscribe` |
+| `social-comments-sweep` | **OFF** (cron) | **Barrido horario de comentarios FB/IG** (mismo motor que el botón "Sincronizar", extraído a `_shared/social-comments.ts`): red de seguridad cuando Meta deja de entregar comentarios por webhook. Idempotente (`upsert` con `ignoreDuplicates`) |
 | `social-facebook` | **ON** | Publicación en **Páginas** de Facebook: `profile`, `upload_temp`, `create`, `status`, `media_info`, `delete`, `cleanup_temp` |
 | `social-instagram` | **ON** | Publicación y administración en Instagram (`profile`, `media`, `upload_temp`, `create`, `status`, `publish`, `media_info`, `delete`, `cleanup_temp`) |
 | `social-publish-youtube` | **ON** | Subida **resumable** a YouTube (bytes directo del navegador a Google, nunca por Supabase/Cloudinary): `init` → `complete` / `fail`, más `dry_run` |
@@ -2691,7 +2717,7 @@ listas tiene nombres zombie.
 | `supervision-notifications` | **OFF** (stub 410) | **Stub 410** deprecado: las preferencias viven en `app_settings`, no en `notification_preferences` |
 | `supervision-notify` | **OFF** (stub 410) | **Stub 410** deprecado (Fase 2, 2026-10-12): lo reemplaza el digest semanal |
 | `tasacion-submit` | **OFF** (pública, pre-login) | Pedido de tasación del sitio público: crea **lead** (`source='tasacion'`) + actividad. **NUNCA** inserta en `tasaciones` (el wizard es del agente) |
-| `track-event` | **OFF** (pública, pre-login) | Medición first-party sin cookies: recibe los eventos de `assets/js/tracking.js` (whitelist de 17, rate limit 60/min, sin IP/PII) y los escribe en `page_events` |
+| `track-event` | **OFF** (pública, pre-login) | Medición first-party sin cookies: recibe los eventos de `assets/js/tracking.js` (whitelist de 19, rate limit 60/min, sin IP/PII) y los escribe en `page_events` |
 | `trigger_commission_on_close` | **OFF** (evento / cron) | Genera la comisión del agente al cerrar una operación |
 | `visits-process-reminders` | **OFF** (cron) | Procesa los recordatorios de visita (24 h y 2 h antes) y las reprogramaciones |
 | `zernio-proxy` | **OFF** (valida JWT + rol staff dentro) | Chat: `send_message`, `mark_read`, `typing`, `list_accounts`, `backfill_*`, `diagnose` (super_admin; broker: send/typing/mark_read en conversaciones propias) |
@@ -2699,20 +2725,21 @@ listas tiene nombres zombie.
 | `zernio-webhook` | **OFF** (webhook externo) | Recibe webhooks de Zernio (HMAC timing-safe, dedup, persistencia) — **pendiente registrar** en el dashboard de Zernio |
 | `zernio-webhook-test` | **OFF** | Test de configuración del webhook de Zernio |
 
-### Crons activos verificados (05/12/2026, `pg_cron` — 37 jobs, todos activos)
+### Crons activos verificados (09/12/2026, `pg_cron` — 42 jobs, todos activos)
 
 | Grupo | Jobs |
 |---|---|
-| **Mercado Libre** | `ml-sync-every-5-min` (`*/5`) · `ml-questions-sweep` (`*/10`) · `ml-vis-sweep-every-30-min` (`*/30`, red de seguridad de leads ML) · `ml-webhook-events-purge-daily` (07:45) |
+| **Mercado Libre** | `ml-sync-every-5-min` (`*/5`) · `ml-questions-sweep` (`*/10`) · `ml-vis-sweep-every-30-min` (`*/30`, red de seguridad de leads ML) · `ml-vis-sweep-reconcile-daily` (03:35 UTC, ventana 30 d) · `ml-webhook-events-purge-daily` (07:45) |
 | **Zernio** | `zernio-sync-every-2-min` (`*/2`) |
 | **Visitas y encuestas** | `visits-reminders` (`*/15` → llama a `visits-process-reminders`) · `survey-reminders-daily` (15:00 UTC) |
 | **Tareas y leads** | `owner-tasks-reminder` (`*/15`) · `lead-tasks-reminder` (`*/15`) · `lead-reparto-daily` (12:05 ART) · `agent-daily-digest` (11:00 UTC) · `crm-followup-alerts` (12:00) · `crm-stale-leads` (lunes 12:00) · `crm-overdue-visits` (`15 * * * *`) · `crm-operacion-proactiva` (14:30) |
 | **Alquileres** | `alquileres-month-reminder` (`0 15 2,3 * *` = días 2 y 3, 12:00 ART) · `alquileres-contract-reminder` (11:00 UTC) · `bh-alquileres-snapshots-retention` (11:15 UTC) |
 | **Supervisión** | `evaluate-supervision-rules` (`*/5`) · `supervision-anomalies-15min` (`*/15`) · `supervision-baselines-hourly` (`5 * * * *`) · `supervision-digest-weekly` (lunes 11:00 UTC) · `purge-supervision-daily` (06:00) · `bh-baselines-archive-daily` (04:15) · `bh-cron-health-15min` (`*/15`, guardián de crons) |
-| **RELA** | `rela-contacts-poll` (`*/10`, ingesta de consultas → CRM con SLA) |
+| **RELA** | `rela-contacts-poll` (`*/10`, ingesta de consultas → CRM con SLA) · `rela-contacts-reconcile-daily` (03:25 UTC, ventana 30 d) |
 | **Exclusividad y comisiones** | `exclusive-expiry-alert-daily` (12:00) · `monthly-commission-liquidation` (día 1, 02:00 UTC) |
 | **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) · `bh-db-size-check-hourly` (`40 * * * *`, alarma de tamaño ≥400/460 MB con auto-resolve) · `bh-vacuum-full-weekly` (domingos 09:00 UTC, `CALL bh_vacuum_full_mantenimiento()`) · `bh-job-run-details-purge-weekly` (domingos 09:30 UTC, telemetría pg_cron >30d) |
-| **Captación** | `bh-captacion-health-hourly` (`20 * * * *`, alarma ML/RELA/web con auto-resolve) |
+| **Captación** | `bh-captacion-health-hourly` (`20 * * * *`, alarma ML/RELA/web con auto-resolve) · `bh-captacion-reconciliacion-15min` (`*/15`, **heartbeat + reconciliación + ledger de intentos**) |
+| **Redes (comentarios)** | `social-comments-sweep-hourly` (`10 * * * *`, barrido FB/IG cuando Meta deja de entregar comentarios) |
 | **Backups** | `backup-snapshot-daily` (07:00 UTC → bucket privado `backups`, retención 30 días) |
 
 > ⚠️ Los jobs HTTP de `pg_cron` se crean **después** del deploy de la edge function que llaman: si el job
@@ -2779,6 +2806,10 @@ listas tiene nombres zombie.
 | `20261201000004_visits_nacen_agendadas.sql` | **Regla dura (01/12/2026)**: toda visita **nace agendada** — trigger `trg_visits_scheduled_birth` rechaza el INSERT fuera de `pendiente`/`confirmada` |
 | `20261201000005_*.sql` | **RLS de visitas por handoff**: el agente **asignado al lead** ve y gestiona las visitas de ese lead (el histórico conserva su `agent_id`; `DELETE` sigue siendo `super_admin`-only) |
 | `20261130000001_*.sql` · `20261130000002_*.sql` · `20261201000001_*.sql` · `20261201000002_*.sql` | **RELA**: RPC de preflight (`rela_portal_status` con `not_publishable`), reglas de publicabilidad, `contacto_telefono` y **SLA de primer contacto** (`ingestRelaContact` → `ensureFirstContactTask`) |
+| `20261205000001_db_size_alarm_vacuum_crons.sql` | Alarma de tamaño de la base (`bh_check_db_size`) + crons de `VACUUM FULL` y purga de `cron.job_run_details` |
+| `20261209000001_retention_cron_restore_3_calls.sql` | **Fix (09/12/2026)**: `cron.alter_job` reemplaza el command ENTERO → el cron de retención había perdido 2 de sus 3 llamadas. Se re-declara el command completo + guard en `tests/disk-io-retention.spec.js` |
+| `20261209000002_captura_blindaje.sql` | **Blindaje de captación (09/12/2026)**: tabla `captura_heartbeats` (4 canales sembrados), RPC `bh_check_captacion_reconciliacion()` (dead-man + lead sin crear + ledger de intentos), `bh_captacion_status()` con la sección `reconciliacion`, `bh_check_captacion_health()` **recalibrada** (288 h / 12 d) y 4 crons nuevos (`bh-captacion-reconciliacion-15min`, `rela-contacts-reconcile-daily`, `ml-vis-sweep-reconcile-daily`, `social-comments-sweep-hourly`) |
+| `20261209000003_captura_lavoz.sql` | Estado de La Voz (canal sin API) para el panel: RPC `bh_captacion_lavoz()` (avisos publicados/vencidos + leads de carga manual `source='lavoz'`) |
 
 > ⚠️ **Drift conocido (auditoría 2026-10-15)**: la publicación realtime de `lead_properties`, `lead_tasks`, `lead_activities` y `owner_tasks` se aplicó directo en producción vía MCP **sin archivo de migración** (el cambio está activo y verificado en `supabase_realtime`, pero no es reproducible desde el repo). Pendiente: crear la migración equivalente para que un rebuild desde cero quede idéntico.
 
@@ -2981,7 +3012,7 @@ falso).
 
 | Área | Specs |
 |---|---|
-| **Páginas públicas** | `pages.spec.js` (catálogo, formularios, CSP), `captacion-medicion.spec.js` (tracking + handoff), `seo-estatico.spec.js` (hub, fichas, CSP, beacon), `tasacion-request.spec.js` |
+| **Páginas públicas** | `pages.spec.js` (catálogo, formularios, CSP), `captacion-medicion.spec.js` (tracking + handoff), `captacion-blindaje.spec.js` (heartbeat + reconciliación + ledger de intentos), `seo-estatico.spec.js` (hub, fichas, CSP, beacon), `tasacion-request.spec.js` |
 | **CRM / leads** | `crm-lead-panel.spec.js` (behavioral con acorn), `mi-dia.spec.js`, `mi-bandeja.spec.js`, `lead-batch.spec.js`, `lead-espera.spec.js`, `siguiente-accion.spec.js`, `lead-origins.spec.js`, `tipo-cliente-colega.spec.js`, `crm-no-contact.spec.js`, `crm-owners-status.spec.js`, `crm-owners-ui.spec.js`, `crm-owners-modal.spec.js` |
 | **Agenda / visitas / encuestas** | `survey-merge.spec.js`, guards de la encuesta y de la Agenda, `tasacion-print.spec.js`, `tasacion-from-lead.spec.js` |
 | **Alquileres** | `alquileres-module.spec.js` (80 guards + 2 behaviorales) |
@@ -3045,7 +3076,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 | Notificaciones push reales (Web Push / VAPID) | Futuro | Service Worker pendiente |
 | `usd_rate` sin uso en tarjetas del landing | Feature | Conectar `fmtARS` cuando se necesite |
 | Advisor: `pg_net`/`pg_trgm` en schema `public` | Info | Requeridas por Edge Functions / búsqueda trigram |
-| Advisor: **21 tablas RLS sin policies** (club service_role: `alquileres_portal_liquidaciones`, `alquileres_snapshots_archive`, `audit_log_archive`, `audit_log_default`, las 7 particiones `audit_log_p202609…audit_log_p202703`, `bh_io_samples`, `ml_oauth_states`, `ml_sync_history_success_archive`, `ml_sync_queue_failed_archive`, `ml_sync_queue_success_archive`, `ml_webhook_events_archive`, `page_events`, `rela_tokens`, `supervision_baselines_archive`, `zernio_webhook_events`) | Intencional | Sólo `service_role`. Las tablas de archivo y las de auditoría por partición están bloqueadas a propósito; `page_events` escribe sólo la edge function `track-event` y se lee por la RPC `bh_web_metrics` |
+| Advisor: **22 tablas RLS sin policies** (club service_role: `alquileres_portal_liquidaciones`, `alquileres_snapshots_archive`, `audit_log_archive`, `audit_log_default`, las 7 particiones `audit_log_p202609…audit_log_p202703`, `bh_io_samples`, `captura_heartbeats`, `ml_oauth_states`, `ml_sync_history_success_archive`, `ml_sync_queue_failed_archive`, `ml_sync_queue_success_archive`, `ml_webhook_events_archive`, `page_events`, `rela_tokens`, `supervision_baselines_archive`, `zernio_webhook_events`) | Intencional | Sólo `service_role`. Las tablas de archivo y las de auditoría por partición están bloqueadas a propósito; `page_events` escribe sólo la edge function `track-event` y se lee por la RPC `bh_web_metrics`; `captura_heartbeats` la escriben las edge functions de barrido (service role) y la leen las RPC de panel |
 | **ALQUILERES — 12 hallazgos de la auditoría 2026-11-18** (ver la sección del módulo) | Varios | **9 RESUELTOS** el 18/11: (P2) la fila de prueba deja de recibir recordatorios y de tapar los KPIs (criterio "administración activa" = `props` + `corr.n`); `importar()` ahora deja respaldo previo; (P3) `revoke update, delete` a `authenticated` en `alquileres_snapshots`; purga de snapshots **archivando antes de borrar** (cron diario); `esc()` en el concepto de los ítems extra y en `p.ult`; detección de build viejo con banner "Recargar ahora"; espejo de `localStorage` liviano. **3 siguen abiertos a propósito**: podar `S.live` automáticamente (perdería las copias exactas de los meses que el dueño pidió conservar), hash no criptográfico de la firma (riesgo muy bajo) y el recordatorio que no re-avisa de un mes cerrado y modificado (el aviso es orientativo, no de control). **PENDIENTE DE OK DEL DUEÑO**: borrar la fila vacía de `helmutscheibengraf@yahoo.com.ar` y la fila de prueba de `hfacundo45@gmail.com` (ya neutralizadas por el criterio nuevo; no se borra data sin aprobación) |
 | **ALQUILERES — decisión "personal vs compartido"** | Producto / arquitectura | Abierta desde el 14/11: hoy cada usuario tiene su propia administración (1 fila por usuario). El badge ya es por-usuario, pero la tarjeta de KPIs del Dashboard usa "la fila no vacía más reciente" → con 2 operadores puede alternar. Decidir: un solo operador (limpiar filas de prueba) o set compartido con permisos por rol |
 | **RELA — sin pack/créditos de producción** | Comercial (no técnico) | QuintoAndar cerró el ticket `SP-61526` como *"Resuelta — Esperando por el cliente"*. **La publicación YA funciona** (29 avisos ONLINE medidos el 02/12) → lo que falta es el contrato de pack/créditos. Hilo abierto con Bryan Díaz (jira@navent.atlassian.net) |
@@ -3148,6 +3179,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-09 | — | **Blindaje de captación: que no se vuelva a perder un lead de NINGÚN canal (ML, ZonaProp, web, redes, tasación, La Voz)**. **Contexto**: el 08/12/2026 se perdió el lead de ZonaProp del día en curso (Lucrecia, `DA-P0023`) y nadie se enteró. La causa inmediata (rango `[fromDate, toDate)` de la API RELA con `toDate` EXCLUSIVO + día ART) ya estaba corregida, pero el **hallazgo de fondo** es que **no había ninguna señal**: `pg_cron` marca "succeeded" porque lo que ejecutó fue el `SELECT` de `net.http_post` (la edge function puede fallar por dentro sin que el cron lo note ⇒ `bh_check_cron_health` no ve nada) y una **alarma por silencio NO detecta la pérdida de un solo día** (cadencia real: ML 15,3 leads/mes, RELA 13,3 leads/mes, gaps de hasta 9 días ⇒ el umbral de 48 h era ruido y el dueño terminó ignorándolo). **5 lotes**: (1) **heartbeat + reconciliación** — tabla `captura_heartbeats` (1 fila por canal: `rela` 45 min · `ml` 90 · `ml_questions` 45 · `social` 120; guarda el **resultado real** de la pasada, no sólo que corrió) + RPC `bh_check_captacion_reconciliacion()` (SECDEF, `search_path=''`, sólo `service_role`, cron `*/15`) con 4 ramas: dead-man, **consulta procesada sin lead**, silencio **reportado** (la alarma vive en `bh_check_captacion_health`, **recalibrada a 288 h / 12 días**) y **ledger de intentos**; (2) **barridos diarios de 30 días** para recuperar lo ya perdido (`rela-contacts-reconcile-daily` 03:25 UTC, `ml-vis-sweep-reconcile-daily` 03:35 UTC; `ml-vis-sweep` ahora parametrizable por body, máx 90 d); (3) **ledger de intentos web/tasación** — `contact-submit` y `tasacion-submit` registran **CADA** intento (`ok|duplicado|validacion|rate_limit|error|ignorado`) vía `insert_audit_log` (`action='captura_intento'`), **sin PII ni IP ni user-agent**; el cliente emite `form_submit_error` (whitelist de `track-event` 17→19); (4) **barrido horario de comentarios FB/IG** con el motor extraído a `_shared/social-comments.ts` (lo usan el botón "Sincronizar" y el barrido: feature duplicada = bug) + edge `social-comments-sweep` (`NO_VERIFY`, `x-sync-secret`); (5) **guards + docs** — `tests/captacion-blindaje.spec.js` (28 tests) que falla si el sistema queda como **única** defensa. **Además**: `ml-webhook` marca el evento vinculado (`marcarEventoVinculado`) y el merge cae a la nota `'Evento ML vinculado: <uuid>'` si el UNIQUE de `ml_lead_id` rechaza (sin esto, las preguntas ya respondidas generaban huérfanos falsos); **La Voz** (canal sin API) aparece en el panel como "carga manual" con su propia RPC `bh_captacion_lavoz()`; el panel "Estado de captación" gana la sección **Reconciliación** (heartbeats, consultas sin lead, intentos). **Aplicado en producción antes del push** (2 migraciones: `20261209000002_captura_blindaje.sql` + `20261209000003_captura_lavoz.sql`; advisor sin cambios: **16/0/22**; crons **38→42**; funciones **148→150**; tablas **93** con RLS 100 %). Suite: **1.243 passed · 3 skipped · 0 failed** + 94 unitarios. |
 | 2026-12-08 | — | **Alquileres: auditoría completa del módulo + 14 fixes aplicados (1 bloqueante, 7 importantes, 6 menores)**. Auditoría del módulo cloud (core + controlador + shell) contrastada contra el **standalone del empleador** (`alquileres2.html`, untracked) y verificada en runtime con el core real: **1 bug bloqueante, 7 importantes y 6 menores**, todos corregidos en este commit. **B-1 (BLOQUEANTE) — importar el archivo del standalone y cerrar el mes DESTRUÍA el historial**: la firma del mes se sembraba dentro de `bhInitS()`, **antes** de `mezclarHist()` (que completa teléfono y alquiler de las props) → la firma quedaba desfasada → al cerrar se detectaba un "cambio" falso → `S.hist[mes]=docsMes()` **pisaba el historial importado** (más rico que el que regenera la app: se perdían notas como "NOTIFICACION: DETALLE DE SERVICIOS…"); lo mismo pasaba en el **path de carga normal** de la nube. **Fix**: `sembrarFirma()` aparte (después de `mezclarHist()`, en los 3 call sites del controlador y los 2 del import) y `cambio` pasó a ser **comprobable** (`cambio=!!refV2&&firmaDocs()!==refV2`) → **sin firma de referencia NUNCA** se reescribe un historial archivado (el confirm lo dice: "se conserva tal cual (no se pisa)"). **Firma v2 = firma del DOCUMENTO** (`firmaDocs()` = `'v2:'+firma(docsMes())`), no de la prop completa: subir un comprobante/factura o tildar "orden terminada" generaba cambios falsos; las firmas viejas se migran a línea base v2 al llegar al mes. **I-1 / I-2 — `actualizar()` (%, suelto)**: el banner decía "antes X → ahora X" (guardaba `alqPrev` con el valor NUEVO) y "↩ Deshacer" no deshacía nada (no se guardaba `actUndo`) → ahora se captura el valor anterior y se guarda `actUndo={alq,ult,ultYM,pend}`. **I-3 — la notificación se anunciaba como "ya incluida en la orden" con el texto VACÍO** (no llegaba al PDF; si se cargaba un índice, `actRefresh()` metía placeholders `___`) → el **% suelto ya no se mete solo** (`actNt=false` + texto real precargado) y el panel lo dice con honestidad ("NO se incluye en la orden de este mes — tildá *Incluir*…"); al tildarlo **sí llega al PDF**. **I-4 — se subían a Storage los adjuntos de OTRO usuario** (`adm_files` es una DB local única del navegador) → `alqOwnedAdjKeys()` (mapa claves→archivo del estado de este usuario: contrato, facturas `f:`, comprobantes `pc:`, pagos `pg:`) y la subida sólo sube lo que el estado referencia. **I-5 — IndexedDB abría una conexión nueva por operación y nunca cerraba** (decenas de conexiones vivas; otra pestaña podía quedar bloqueada) → conexión **cacheada** con `onversionchange` que la libera. **I-6 — `pagoQuitar()` sin `try/catch`**: si IndexedDB fallaba, la metadata del comprobante quedaba colgando → try/catch. **I-7 — importar perdía `S.ownerMap`** → el Portal del Propietario dejaba de recibir liquidaciones → el import conserva `ownerMap`, recalcula las firmas y descarta `S.live`. **Menores**: `actMantener()` limpia la notificación del mes · escape hatch **"Empezar de cero (guarda una copia antes)"** cuando el estado de la nube es ilegible (antes el módulo quedaba trabado sin salida) · guardado con **rebote** de 500 ms en las rutas por tecla (`saveSoon()` + flush al ocultar la pestaña) · `mezclarHist()` tolera un mes `null`. **Tests**: `tests/alquileres-module.spec.js` → **102** (2 nuevos: 1 **behavioral** con el nuevo `tests/helpers/alquileres-audit-harness.html` — 24 aserciones sobre el core y el controlador REALES — + 1 de contratos estáticos); los guards estáticos **no detectaban ninguno** de los 8 bugs de lógica → el harness nuevo **verificado contra el código viejo** (con HEAD fallan `b1HistIntacto`, `i7OwnerMap`, `i5UnaConexion` y `b1FirmaV2` → el guard tiene dientes). Sin migraciones: los datos nuevos viajan en el JSONB de `alquileres_state`. |
 | 2026-12-07 | — | **Ingesta de logs: el monitor diario informaba "OK: 0 MB" y era falso.** El alarmín `aut_24d92159…` (v2, "parseo robusto") hacía `Object.values()` sobre el `result` de `query_logs`, que vuelve como **string** con wrapper (`{"result":[…]}` dentro de `<untrusted-data>`) → `Object.values` devuelve **caracteres**, cada "fila" queda con `f.mb = undefined` y el total da **0**: la alarma daba OK con **183k eventos / 37,5 MB de mensajes (≈150 MB/día con metadata)** detrás. **Medición real** (24 h, `query_logs`): 183.018 eventos · 37,5 MB → **~150 MB/día** (el día anterior: 468.753 eventos · 60,7 MB → ~243 MB/día) — **4× el umbral de 40 MB/día** de la propia alarma, aunque el proyecto ya está en **plan Pro** (cuota 5 GB/ciclo, no 1 GB de free). **No es tormenta de errores** (91k/122k de `edge_logs` son 200; ~1,7k 4xx/5xx): es volumen legítimo de la **máquina de sync de ML** (~52k requests/día) + el **registro de rate-limit** (~12k escrituras + 12k lecturas/día). **Monitor corregido (v3)**: `aut_252c78da7001hpzQVOIdkRkZNH` — parsea el JSON embebido, ventana ISO explícita de 24 h, reporta MB + eventos + top de fuentes, y **nunca dice "OK" si no midió** (parse fallido o 0 eventos → avisa que no pudo medir). Umbrales: **>120 MB/día** = alerta (ciclo >3,6 GB sobre la cuota Pro), **>40 MB/día** = ritmo de free. La v2 queda pausada. Sin cambios de código de la aplicación ni migraciones. |
 | 2026-12-07 | — | **Alquileres: el preview de la orden de pago se ve desde el principio (sin scroll)** (reporte del empleador: "cuando toco Orden de pago tengo que hacer scroll hacia arriba para ver el recibo"). **Causa raíz**: el módulo vive embebido en un iframe del alto **total** del módulo y el scroll real es del **parent**; `#print.on{position:fixed;inset:0}` se posiciona contra el viewport del iframe → el overlay quedaba anclado al **inicio** del iframe, fuera de la zona visible. **Fix** (en `assets/js/alquileres-core.js`): `alqPvArea()` mide la **región visible** del iframe (contra `window.parent.innerHeight` y `window.frameElement`, descontando el topbar sticky del admin), `alqPvScrollParent()` trae el módulo a la vista (scroll instantáneo), `alqPvPosition(e)` ubica el overlay sobre esa región y `escalarPreviewA4(e)` escala la hoja A4 por **ancho Y alto** (antes sólo por ancho → ahora entra completa, piso 0,42); un listener en el parent y un `ResizeObserver` sobre el iframe reposicionan el overlay si el panel se scrollea o el dueño cambia de tab. Al **imprimir** se anula el escalado y el posicionamiento de pantalla (`@media print`) para que el documento salga a tamaño real. Tests: **100** en `tests/alquileres-module.spec.js` (4 guards + behavioral con dos harnesses nuevos que simulan el admin: iframe alto + topbar + scroll del padre). Sin migraciones. |
