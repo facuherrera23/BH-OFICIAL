@@ -74,6 +74,49 @@ test.describe('Guardián de crons → Supervisión', () => {
   });
 });
 
+test.describe('Auto-resolución del guardián: la ÚLTIMA corrida COMPLETA (fix 09/12/2026)', () => {
+  // La fila de una corrida EN VUELO tiene start_time = NULL y status='connecting'.
+  // `ORDER BY ... DESC` en Postgres pone los NULLs PRIMERO ⇒ esa fila ganaba el
+  // LIMIT 1 ⇒ la alerta NUNCA se auto-resolvía (jobs cada 2-5 min: siempre había
+  // una en vuelo cuando corría el guardián).
+  const dir = path.join(ROOT, 'supabase', 'migrations');
+  const defs = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .filter((f) =>
+      fs
+        .readFileSync(path.join(dir, f), 'utf8')
+        .includes('CREATE OR REPLACE FUNCTION public.bh_check_cron_health('),
+    );
+
+  test('la última definición de bh_check_cron_health es la que manda', () => {
+    expect(defs.length).toBeGreaterThan(0);
+    expect(defs[defs.length - 1]).toBe('20261209000004_cron_health_ultima_corrida.sql');
+  });
+
+  test('el auto-resolve mira la última corrida COMPLETA (NULLS LAST)', () => {
+    const body = fs.readFileSync(path.join(dir, defs[defs.length - 1]), 'utf8');
+    const idx = body.indexOf('SELECT r.status INTO v_ultimo');
+    expect(idx).toBeGreaterThan(-1);
+    const bloque = body.slice(idx, idx + 500);
+    expect(bloque).toContain('r.start_time IS NOT NULL');
+    expect(bloque).toContain('ORDER BY r.start_time DESC NULLS LAST');
+    // Nunca el ORDER BY "peligroso" (NULLS FIRST en DESC).
+    expect(bloque).not.toMatch(/ORDER BY r\.start_time DESC\s*\n\s*LIMIT 1/);
+  });
+
+  test('la migración del fix conserva permisos y no edita la anterior', () => {
+    const fix = fs.readFileSync(path.join(dir, '20261209000004_cron_health_ultima_corrida.sql'), 'utf8');
+    expect(fix).toContain('REVOKE ALL ON FUNCTION public.bh_check_cron_health(integer) FROM PUBLIC, anon, authenticated;');
+    expect(fix).toContain('GRANT EXECUTE ON FUNCTION public.bh_check_cron_health(integer) TO service_role;');
+    expect(fix).toContain("SET search_path = ''");
+    expect(fix).toContain('SECURITY DEFINER');
+    // Una migración ya aplicada NO se edita: el fix va en un archivo NUEVO.
+    expect(fix).toContain('POR QUÉ UNA MIGRACIÓN NUEVA');
+  });
+});
+
 test.describe('Secretos de crons en runtime', () => {
   test('los 2 crons con el secret en claro pasan a leerlo de zernio_config', () => {
     expect(secret).toContain("'zernio-sync-every-2-min'");
