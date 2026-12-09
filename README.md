@@ -78,9 +78,9 @@
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Edge Functions **en el repo** | **70** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **72** (69 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **207** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **107** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 5 unitarios `node --test` + 17 harnesses browser) | `tests/` |
-| Suite E2E | **1.156 passed · 3 skipped · 0 failed** (1.159 tests, corrida completa del 02/12/2026) | `npm test` |
+| Migraciones SQL | **208** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **107** (100 previos + el guard anti-drift de este README + 2 de Chat Redes) (+ 6 unitarios `node --test` + 17 harnesses browser) | `tests/` |
+| Suite E2E | **1.215 passed · 3 skipped · 0 failed** (1.218 tests, corrida completa del 09/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -405,9 +405,9 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 207 migraciones SQL versionadas
+│   └── migrations/               # 208 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (107 specs + 5 unitarios + 17 harnesses browser)
+├── tests/                        # Suite E2E Playwright (107 specs + 6 unitarios + 17 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -942,6 +942,27 @@ Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después 
 - Retención cada 6 h + lotes: `bh-archive-retention-daily` pasó de `15 11 * * *` a `15 */6 * * *` y las
   funciones de archivado procesan **varios lotes** por corrida (`p_batches`, default 20) → un pico de 30k
   jobs de ML se limpia el mismo día en vez de dejar backlog.
+
+### ⚠️ El cron de retención había PERDIDO 2 de sus 3 llamadas (05–09/12/2026)
+
+- **Síntoma**: el comando final del cron `bh-archive-retention-daily` en producción era **sólo**
+  `SELECT public.bh_archive_audit_log(30, 5000, 20);`. La cola de sync de ML y los webhook events dejaron de
+  archivarse → `ml_sync_queue` volvió a crecer sin parar (**25.255 filas**, de las cuales **11.703** con más de
+  7 días) y el disco no bajaba.
+- **Causa**: la migración `20261205000002_retention_tightening.sql` "endureció" la retención con
+  `cron.alter_job(jobid, command => 'SELECT public.bh_archive_audit_log(...)')` → **`cron.alter_job` REEMPLAZA
+  el command ENTERO, no lo agrega**: las otras 2 llamadas se perdieron en silencio. El guard estático
+  (`tests/disk-io-retention.spec.js`) lo detectó el 05/12 → **el CI quedó rojo y las edge functions dejaron de
+  desplegarse 5 días** (del 03/12 al 09/12).
+- **Fix** (`20261209000001_retention_cron_restore_3_calls.sql`, aplicado en producción): el command vuelve a
+  traer las **3 llamadas con firma explícita** (`bh_archive_audit_log(30,5000,20)`,
+  `bh_archive_ml_sync_queue_success(7,5000,20)`, `bh_archive_ml_webhook_events(180,20000,5)`) + un bloque
+  `DO` que **verifica en la propia migración** que el comando final tiene las 3. Backlog limpiado a mano:
+  **11.713 filas archivadas** (`ml_sync_queue_success_archive` 116.561 → **128.274**) y borradas de la tabla
+  operativa (**25.255 → 13.552**). La tabla operativa no libera espacio hasta el `VACUUM FULL` semanal.
+- **Regla dura**: al tocar un cron con `cron.alter_job` hay que **re-declarar el command COMPLETO** (nunca
+  asumir que "agrega" una línea). El guard del repo ahora parsea el `alter_job` entero (respetando literales y
+  dollar-quotes) y exige las 3 llamadas con sus 3 argumentos.
 
 ### Ingesta de logs (medida 07/12/2026): el monitor informaba "0 MB" y mentía
 

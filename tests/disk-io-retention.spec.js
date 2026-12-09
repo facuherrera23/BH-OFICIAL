@@ -129,6 +129,50 @@ function cronBlock(sql, jobname) {
 }
 
 /**
+ * Extrae una llamada SQL completa desde `startIdx` (apunta a "cron.alter_job(")
+ * hasta su paréntesis de cierre, RESPEANDO literales ('...') y dollar-quotes
+ * ($tag$...$tag$). Sin esto, el comando de un alter_job con varios `;` dentro
+ * del string se cortaba en el primer `;` y el guard no veía las llamadas
+ * siguientes (falso negativo: el cron perdía 2 de sus 3 archivados y el guard
+ * no lo notaba).
+ */
+function extractSqlCall(sql, startIdx) {
+  let i = sql.indexOf('(', startIdx);
+  if (i === -1) return sql.slice(startIdx);
+  let depth = 0;
+  let quote = null; // "'" o "$tag$"
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (quote) {
+      if (quote === "'") {
+        if (ch === "'") {
+          if (sql[i + 1] === "'") { i += 1; } else { quote = null; }
+        }
+      } else {
+        // dollar-quoted: se cierra con el mismo tag
+        if (sql.startsWith(quote, i)) {
+          const n = quote.length;
+          quote = null;
+          i += n - 1;
+        }
+      }
+    } else if (ch === "'") {
+      quote = "'";
+    } else if (ch === '$') {
+      const m = /^\$[A-Za-z_0-9]*\$/.exec(sql.slice(i));
+      if (m) { quote = m[0]; i += m[0].length - 1; }
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      depth--;
+      if (depth === 0) return sql.slice(startIdx, i + 1);
+    }
+    i++;
+  }
+  return sql.slice(startIdx);
+}
+
+/**
  * Estado FINAL del cron de retención: se recorren las migraciones en orden y
  * gana la última que defina el job (cron.schedule o cron.alter_job). Es lo
  * que realmente corre en producción, no lo que diga la migración original.
@@ -144,9 +188,7 @@ function lastRetentionCronCommand() {
     let altered = null;
     if (alterIdx !== -1) {
       const start = sql.lastIndexOf('cron.alter_job(', alterIdx);
-      // El cierre de la llamada va ANTES del FROM ... WHERE; se toma hasta el ;
-      const end = sql.indexOf(';', alterIdx);
-      if (start !== -1 && end !== -1) altered = sql.slice(start, end + 1);
+      if (start !== -1) altered = extractSqlCall(sql, start);
     }
     if (altered || scheduled) last = altered || scheduled;
   }
@@ -375,6 +417,28 @@ test.describe('crons', () => {
     expect(fix).not.toContain('cron.unschedule(');
     expect(fix).not.toContain('cron.schedule(');
     expect(fix).toContain("jobname = 'bh-archive-retention-daily'");
+  });
+
+  test('el cron de retención NO puede perder llamadas (fix 09/12/2026)', () => {
+    // Incidente real 05/12/2026: la migración de "endurecimiento" usó
+    // `cron.alter_job(..., command => 'SELECT public.bh_archive_audit_log(...)')`
+    // → alter_job REEMPLAZA el command ENTERO: las otras 2 llamadas de
+    // retención (cola de sync de ML + webhook events) dejaron de correr y la
+    // cola de ML volvió a crecer sin parar. El guard estático lo detectó,
+    // el CI quedó rojo y las edge functions dejaron de desplegarse 5 días.
+    const fix = read('supabase/migrations/20261209000001_retention_cron_restore_3_calls.sql');
+    expect(fix).toContain('cron.alter_job(');
+    expect(fix).not.toContain('cron.unschedule(');
+    expect(fix).not.toContain('cron.schedule(');
+    for (const fn of RETENTION_FNS) {
+      expect(fix).toContain(`public.${fn}(`);
+    }
+    // Y el comando final (el que corre de verdad) trae las 3.
+    const cmd = lastRetentionCronCommand();
+    expect(cmd, 'no se encontró el comando final del cron').not.toBeNull();
+    for (const fn of RETENTION_FNS) {
+      expect(cmd, `el comando final no llama a ${fn}`).toContain(`public.${fn}(`);
+    }
   });
 
   test('la alarma de IO tiene cron horario', () => {

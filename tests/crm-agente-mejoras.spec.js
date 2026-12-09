@@ -93,12 +93,24 @@ test.describe('CRM — mejoras del agente (Capa A)', () => {
     expect(bandeja.tarjetas).toBeGreaterThan(0);
     expect(bandeja.botones).toBeGreaterThan(0);
     expect(bandeja.sub).toContain('2');
+    // Un lead NUEVO sin agente NO muestra acciones (decisión del dueño del
+    // 03/12/2026, commit d893430): la acción pendiente real es ASIGNARLO.
+    // El fixture tiene 2 leads ("Con Sugerencias" = calificado CON agente y
+    // "Sin Sugerencias" = nuevo SIN agente) → sale 1 sola tarjeta.
+    expect(bandeja.tarjetas).toBe(1);
+    const sinTarjeta = await page.evaluate(() => {
+      const b = document.querySelector('[data-sig-body]');
+      const lead = Array.from(b.querySelectorAll('.crm-sig-bandeja-lead'))
+        .find(x => (x.textContent || '').indexOf('Lead Sin Sugerencias') !== -1);
+      return lead ? lead.querySelectorAll('.crm-sig-accion').length : -1;
+    });
+    expect(sinTarjeta).toBe(0);
     // El delegado de la ficha tiene que estar vinculado ANTES del primer
     // click: si se vincula dentro del handler, el primer clic no hace nada.
     const bound = await page.evaluate(() => Array.from(
       document.querySelectorAll('[data-sig-body] .crm-sig-accion')
     ).map(x => x.dataset.sigBound || ''));
-    expect(bound).toEqual(['1', '1']);
+    expect(bound).toEqual(['1']);
     expect(errores).toEqual([]);
   });
 });
