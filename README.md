@@ -74,13 +74,13 @@
 | Tablas "club service_role" (RLS ON, 0 policies) | **22** | lista exacta abajo |
 | Funciones en `public` | **150** (16 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
-| Crons `pg_cron` | **42 jobs, todos activos** | `cron.job` |
+| Crons `pg_cron` | **43 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **211** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **108** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación**) (+ 6 unitarios `node --test` + 17 harnesses browser) | `tests/` |
-| Suite E2E | **1.246 passed · 3 skipped · 0 failed** (1.249 tests, corrida completa del 09/12/2026) | `npm test` |
+| Migraciones SQL | **213** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **109** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML**) (+ 6 unitarios `node --test` + 17 harnesses browser) | `tests/` |
+| Suite E2E | **1.255 passed · 3 skipped · 0 failed** (1.258 tests, corrida completa del 09/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -405,9 +405,9 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 211 migraciones SQL versionadas
+│   └── migrations/               # 213 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (107 specs + 6 unitarios + 17 harnesses browser)
+├── tests/                        # Suite E2E Playwright (108 specs + 6 unitarios + 17 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -557,7 +557,7 @@ Los usuarios se crean desde el propio panel (**Usuarios & Permisos**) mediante l
 
 ## 🗄️ Base de datos
 
-PostgreSQL gestionado por Supabase. **93 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 149 políticas RLS (verificado contra producción el **09/12/2026** vía SQL de sólo lectura: `pg_class` + `pg_policies`; además **42 jobs de `pg_cron` activos**, **150 funciones** en `public` —16 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
+PostgreSQL gestionado por Supabase. **93 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 149 políticas RLS (verificado contra producción el **09/12/2026** vía SQL de sólo lectura: `pg_class` + `pg_policies`; además **43 jobs de `pg_cron` activos**, **150 funciones** en `public` —16 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
 
 > ⚠️ El conteo de 93 incluye `audit_log`, que desde el 17/11/2026 es una **tabla particionada** (padre +
 > 7 particiones mensuales + `audit_log_default`) y las 4 tablas de archivo `*_archive`. Ver
@@ -969,7 +969,8 @@ Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después 
 ### Ingesta de logs (medida 07/12/2026): el monitor informaba "0 MB" y mentía
 
 - **El plan es Pro** (`get_organization` → `plan: "pro"`), no free: la cuota de **Log Ingestion** es de
-  **5 GB/ciclo** (no 1 GB). El disco de Postgres ya no es el límite; la ingesta de trazas sí.
+  **20 GB/ciclo** (no 1 GB ni 5 GB — el dato de 5 GB quedó viejo; verificado en `supabase.com/pricing` el
+  09/12/2026). El disco de Postgres ya no es el límite; la ingesta de trazas sí.
 - **Medición real de las últimas 24 h** (vía `query_logs` sobre el stream unificado): **183.018 eventos ·
   37,5 MB de mensajes** → **~150 MB/día** con metadata (el payload real ronda 4× el mensaje). El día anterior
   (5→6 dic) fueron **468.753 eventos · 60,7 MB** → **~243 MB/día**: la tendencia baja, pero el nivel sigue
@@ -984,7 +985,7 @@ Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después 
 - **Monitor corregido (v3)**: `aut_252c78da7001hpzQVOIdkRkZNH` — parsea el JSON embebido, usa ventana ISO
   explícita de 24 h, reporta **MB + eventos + top de fuentes** y **nunca dice "OK" si no midió** (si el parse
   falla o dan 0 eventos → avisa que no pudo medir). Umbrales: **>120 MB/día** = alerta (proyección de ciclo
-  >3,6 GB sobre la cuota Pro de 5 GB); **>40 MB/día** = ritmo de free (por si el plan vuelve a degradarse).
+  >3,6 GB sobre la cuota Pro de 20 GB); **>40 MB/día** = ritmo de free (por si el plan vuelve a degradarse).
 - **No es una tormenta de errores**: de los 122k eventos de `edge_logs`, 91k son 200, 15k 204 y 14k 201; sólo
   ~1,7k son 4xx/5xx (988 × 503, 381 × 401, 219 × 500). Es **volumen legítimo** del crono.
 - **Productores (24 h; `edge_logs` = 79 % de los bytes)**: `GET ml_webhook_events` 16.203 (4,22 MB) ·
@@ -992,9 +993,36 @@ Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después 
   `GET property_ml_meta` 5.793 · `POST rpc/ml_enqueue` 5.404 · `POST+PATCH ml_webhook_events` 10.802 ·
   `GET rela_listings` 4.251 · `GET site_settings` 4.083 · `GET rela_tokens` 4.000. O sea: la **máquina de sync
   de ML** (~52k requests/día) + el **registro de rate-limit** (~12k escrituras + 12k lecturas/día).
-- **Decisión pendiente del dueño**: bajar la verbosidad de esos productores (el sync de ML lee y escribe el
-  ledger `ml_webhook_events` en cada corrida; el rate-limit loguea cada chequeo). A ~150 MB/día el ciclo de 5 GB
-  se llena antes de los 30 días — el **dashboard de Supabase (Log Ingestion)** es la fuente autoritativa.
+- **Causa raíz encontrada (09/12/2026): el eco autoalimentado `sync → ML → webhook → sync`.** El sync
+  empujaba un PUT **idéntico** a Mercado Libre cada 5 minutos por propiedad; ML respondía con una
+  notificación `items`; `ml-webhook` la reencolaba como un `update`; el sync volvía a empujar… El loop se
+  autoalimentaba: **2.880 PUTs/día** (14.058 jobs en 28 días para 24 propiedades), **6.394 eventos `items`/día**
+  y ~**60k requests/día al API Gateway** (35 MB/día de `edge_logs` = el 80 % de la ingesta del proyecto). La
+  cola `ml_sync_queue` estaba alimentada **exclusivamente** por el webhook: `ml-publish` (el botón del panel)
+  empuja **directo** a ML, sin cola ⇒ cortar el eco no rompe el flujo del dueño.
+- **Corte en 3 capas (FIX 2026-12-09, migraciones `20261209000005` + `20261209000006`)**:
+  1. **`ml-webhook` NO reencola el eco de nuestro propio push.** La columna `property_ml_meta.last_push_at`
+     se escribe **ANTES** de cada llamada a ML (en `ml-sync` y en `ml-publish`); toda notificación `items`
+     posterior dentro de una ventana de **180 s** se reconoce como eco (`esEcoDeNuestroPush`) y se corta
+     ANTES del `ml_enqueue`. La cola queda sólo para cambios reales.
+  2. **`ml-sync` convergente**: hace un **GET del item antes** del PUT (el estado de ML es la verdad) y sólo
+     empuja si (a) nuestra DB cambió desde el último push (`property.updated_at > meta.last_sync_at` con
+     `last_sync_status='success'`) o (b) ML derivó del precio/moneda. Si no hay cambios ⇒ **no hay PUT** (y no
+     se suben fotos). El GET post-PUT se eliminó: el PUT ya devuelve el item ⇒ 1 request menos por job.
+  3. **Barrido de estado contra ML (cada 30 min)**: nueva action `refresh` de `ml-sync` + cron
+     `ml-status-refresh-30min`. Verifica el estado REAL de cada publicación y actualiza `ml_listings.ml_status`
+     + `property_ml_meta.status` **sin tocar `last_sync_at`/`last_sync_status`** (esa pareja es la señal del
+     sync). Si detecta drift de precio ⇒ encola el `update` que lo corrige. Es lo que garantiza que el badge
+     "Pendiente ML"/"cerrado" no vuelva a congelarse (doctrina: *el estado guardado es una conjetura; sin
+     verificación continua es una conjetura*).
+- **Optimización**: `logWebhookEvent` pasó de **SELECT + INSERT/PATCH (3 requests)** a **un solo `upsert`**
+  (`onConflict: 'user_id,resource,topic,sent_at'`) ⇒ 1 request por evento en vez de 3.
+- **Guard**: `tests/ml-sync-convergencia.spec.js` (7 tests estáticos) falla si el webhook vuelve a reencolar
+  el eco, si el GET se hace después del PUT, si el barrido toca `last_sync_at` o si la alarma de base vuelve a
+  los umbrales del plan free.
+- **Medición post-deploy**: el eco cortado debería llevar las ~60k requests/día del ciclo ML a ~0 ⇒ la ingesta
+  debería bajar de ~150 MB/día a la franja de 20–40 MB/día. **Hay que verificar a las 24 h** (monitor v3:
+  `aut_252c78da7001hpzQVOIdkRkZNH`) antes de declarar el resultado.
 
 ### Índices y límites (migración `20261117000001`)
 
@@ -2393,6 +2421,16 @@ Los tokens se guardan cifrados (AES-256-GCM) y nunca llegan al frontend. Estados
   propiedad (la cola procesa 120/hora y los updates nunca llegaban). `ml_enqueue`/`ml_enqueue_batch` ahora
   ignoran el insert si ya hay un job `pending`/`processing` para la misma propiedad+operación. Cola sana:
   `count(*) WHERE status='pending'` < 20.
+- **⚠️ `supabase-js` upsert = UPDATE PARCIAL (regla dura del módulo ML)**: el cliente manda
+  `Prefer: missing=default` en los upserts ⇒ **las columnas que NO están en el payload se pisan con su
+  default (NULL si no tienen default)**. Ejemplo real (corregido el 09/12/2026): el path de fallo de `ml-sync`
+  hacía `upsert({property_id, last_sync_at, last_sync_status})` ⇒ **borraba `ml_item_id`, `status`, `permalink`
+  y `price`** → al fallar un job se perdía el id del item (el sync siguiente decía "no tiene item en Mercado
+  Libre") y el panel perdía el link a la publicación. **Reglas**: (1) todo upsert de `property_ml_meta` /
+  `ml_listings` lleva el **set completo** (o el código que lo llama devuelve los valores previos); (2) para
+  escribir UNA columna usar `.update()` — **nunca** un upsert parcial; (3) al agregar una columna nueva a esas
+  tablas, revisar **todos** los upserts que las escriben (el guard `tests/ml-sync-convergencia.spec.js` falla
+  si algún upsert de `property_ml_meta` omite `last_push_at`).
 - **Borrado manual pendiente del dueño**: cerrar las publicaciones huérfanas DA-P0019/21/22/03 en el panel
   de ML antes de republicar. **"Importar desde ML" duplica propiedades** → no usar para esas.
 
@@ -2766,7 +2804,7 @@ listas tiene nombres zombie.
 | **Supervisión** | `evaluate-supervision-rules` (`*/5`) · `supervision-anomalies-15min` (`*/15`) · `supervision-baselines-hourly` (`5 * * * *`) · `supervision-digest-weekly` (lunes 11:00 UTC) · `purge-supervision-daily` (06:00) · `bh-baselines-archive-daily` (04:15) · `bh-cron-health-15min` (`*/15`, guardián de crons) |
 | **RELA** | `rela-contacts-poll` (`*/10`, ingesta de consultas → CRM con SLA) · `rela-contacts-reconcile-daily` (03:25 UTC, ventana 30 d) |
 | **Exclusividad y comisiones** | `exclusive-expiry-alert-daily` (12:00) · `monthly-commission-liquidation` (día 1, 02:00 UTC) |
-| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) · `bh-db-size-check-hourly` (`40 * * * *`, alarma de tamaño ≥400/460 MB con auto-resolve) · `bh-vacuum-full-weekly` (domingos 09:00 UTC, `CALL bh_vacuum_full_mantenimiento()`) · `bh-job-run-details-purge-weekly` (domingos 09:30 UTC, telemetría pg_cron >30d) |
+| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) · `bh-db-size-check-hourly` (`40 * * * *`, alarma de tamaño ≥5.000/6.500 MB — calibrada para el **plan Pro**: disco de 8 GB con autoescalado al 90 % y read-only al 95 %) · `bh-vacuum-full-weekly` (domingos 09:00 UTC, `CALL bh_vacuum_full_mantenimiento()`) · `bh-job-run-details-purge-weekly` (domingos 09:30 UTC, telemetría pg_cron >30d) |
 | **Captación** | `bh-captacion-health-hourly` (`20 * * * *`, alarma ML/RELA/web con auto-resolve) · `bh-captacion-reconciliacion-15min` (`*/15`, **heartbeat + reconciliación + ledger de intentos**) |
 | **Redes (comentarios)** | `social-comments-sweep-hourly` (`10 * * * *`, barrido FB/IG cuando Meta deja de entregar comentarios) |
 | **Backups** | `backup-snapshot-daily` (07:00 UTC → bucket privado `backups`, retención 30 días) |
@@ -2836,6 +2874,8 @@ listas tiene nombres zombie.
 | `20261201000005_*.sql` | **RLS de visitas por handoff**: el agente **asignado al lead** ve y gestiona las visitas de ese lead (el histórico conserva su `agent_id`; `DELETE` sigue siendo `super_admin`-only) |
 | `20261130000001_*.sql` · `20261130000002_*.sql` · `20261201000001_*.sql` · `20261201000002_*.sql` | **RELA**: RPC de preflight (`rela_portal_status` con `not_publishable`), reglas de publicabilidad, `contacto_telefono` y **SLA de primer contacto** (`ingestRelaContact` → `ensureFirstContactTask`) |
 | `20261205000001_db_size_alarm_vacuum_crons.sql` | Alarma de tamaño de la base (`bh_check_db_size`) + crons de `VACUUM FULL` y purga de `cron.job_run_details` |
+| `20261209000005_ml_sync_convergencia.sql` | Columna `property_ml_meta.last_push_at` (señal del eco) + cron `ml-status-refresh-30min` (barrido de estado real contra ML) |
+| `20261209000006_db_size_alarm_pro.sql` | Recalibra `bh_check_db_size` al **plan Pro** (aviso 5.000 MB / crítico 6.500 MB sobre 8 GB de disco con autoescalado) |
 | `20261209000001_retention_cron_restore_3_calls.sql` | **Fix (09/12/2026)**: `cron.alter_job` reemplaza el command ENTERO → el cron de retención había perdido 2 de sus 3 llamadas. Se re-declara el command completo + guard en `tests/disk-io-retention.spec.js` |
 | `20261209000002_captura_blindaje.sql` | **Blindaje de captación (09/12/2026)**: tabla `captura_heartbeats` (4 canales sembrados), RPC `bh_check_captacion_reconciliacion()` (dead-man + lead sin crear + ledger de intentos), `bh_captacion_status()` con la sección `reconciliacion`, `bh_check_captacion_health()` **recalibrada** (288 h / 12 d) y 4 crons nuevos (`bh-captacion-reconciliacion-15min`, `rela-contacts-reconcile-daily`, `ml-vis-sweep-reconcile-daily`, `social-comments-sweep-hourly`) |
 | `20261209000003_captura_lavoz.sql` | Estado de La Voz (canal sin API) para el panel: RPC `bh_captacion_lavoz()` (avisos publicados/vencidos + leads de carga manual `source='lavoz'`) |
@@ -3209,6 +3249,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-09 | — | **Ingesta de logs: cortada la causa raíz — el eco autoalimentado `sync → ML → webhook → sync`** (la alarma reportaba 42,9 MB/24 h de mensajes ⇒ ~172 MB/día con metadata). **Diagnóstico (sólo lectura)**: el sync empujaba un PUT **idéntico** a Mercado Libre cada 5 min por propiedad → ML notificaba `items` (~2 s después) → `ml-webhook.handleItems` reencolaba vía `ml_enqueue` → otro PUT. El loop se autoalimentaba: **14.058 jobs / 24 props en 28 días**, 2.880 `ml_sync_history` update success/día, 6.394 eventos `items`/día (29.258/7 d) y **~60k requests/día al API Gateway** (35 MB/día de `edge_logs` = el 80 % de la ingesta del proyecto). Top paths 24 h: `GET ml_webhook_events` 19.329 · `GET properties` 8.551 · `GET ml_connection` 7.197 · `POST+GET rate_limit_logs` ~6.9k cada · `GET property_ml_meta` 6.900 · `PATCH+POST ml_webhook_events` ~6.4k · `POST rpc/ml_enqueue` 6.435. **Dato de contexto corregido**: el plan es **Pro** ⇒ la cuota de Log Ingestion es de **20 GB/ciclo** (no 5 GB — el dato que circulaba en README/AGENTS/monitor era viejo; verificado en `supabase.com/pricing`). **Corte en 3 capas** (migración `20261209000005_ml_sync_convergencia.sql`, aplicada en producción ANTES del push): (1) **el webhook NO reencola el eco de nuestro propio push** — nueva columna `property_ml_meta.last_push_at` que se escribe **ANTES** de cada llamada a ML (en `ml-sync` y en `ml-publish`); toda notificación `items` posterior dentro de una ventana de **180 s** se reconoce como eco (`esEcoDeNuestroPush`) y se corta **antes** del `ml_enqueue`; (2) **`ml-sync` convergente** — GET del item **antes** del PUT (el estado de ML es la verdad) y sólo empuja si nuestra DB cambió (`property.updated_at > meta.last_sync_at` con `last_sync_status='success'`) o si ML derivó del precio/moneda ⇒ si no hay cambios, **no hay PUT** (ni subida de fotos: `prepareImagesForML` sólo corre cuando hay push) y se **eliminó el GET post-PUT** (el PUT ya devuelve el item ⇒ 1 request menos por job); un item `closed` ya no se empuja (estado real + error visible); (3) **nueva action `refresh` + cron `ml-status-refresh-30min`** (jobid 62): verifica el estado REAL de cada publicación contra ML y actualiza `ml_listings.ml_status` + `property_ml_meta.status` **sin tocar `last_sync_at`/`last_sync_status`** (esa pareja es la señal del sync) ⇒ el badge "Pendiente ML"/"cerrado" no se congela y la cola recupera un propósito real (corregir drift de precio). **La cola la alimentaba EXCLUSIVAMENTE el webhook** (`ml-publish`, el botón del panel, empuja directo a ML sin cola) ⇒ cortar el eco NO rompe el flujo del dueño. **Extra**: `logWebhookEvent` pasó de SELECT+INSERT/PATCH (3 requests/evento) a **un solo upsert** (`onConflict: 'user_id,resource,topic,sent_at'`). **Bug preexistente encontrado de paso**: el path de fallo de `ml-sync` hacía un **upsert parcial** de `property_ml_meta` (`property_id` + `last_sync_at` + `last_sync_status`) ⇒ con `Prefer: missing=default` (lo que manda `supabase-js`) **borraba `ml_item_id`, `status`, `permalink` y `price`** → al fallar un job se perdía el id del item (el sync siguiente decía "no tiene item en Mercado Libre") y el panel perdía el link a la publicación. Ahora es un `.update()` (sólo toca el estado del intento) y la marca del push se escribe con UPDATE/INSERT (nunca upsert parcial) ⇒ **todos** los upsert de esas tablas llevan el set completo. **Alarma `db_size` recalibrada al plan Pro** (migración `20261209000006_db_size_alarm_pro.sql`): los umbrales 400/460 MB eran del plan FREE y con la base en 837 MB la alarma crítica era un **falso positivo** abierto desde el 07/12; ahora aviso **5.000 MB** / crítico **6.500 MB** sobre el disco de 8 GB con autoescalado al 90 % y read-only al 95 %. **Guard**: `tests/ml-sync-convergencia.spec.js` (9 tests) + `tests/ml-sla.spec.js` actualizado para verificar la **invariante** del `processed_at` (no la forma del código). Suite: **1.255 passed · 3 skipped · 0 failed** + 94 unitarios. |
 | 2026-12-09 | — | **Blindaje de captación: que no se vuelva a perder un lead de NINGÚN canal (ML, ZonaProp, web, redes, tasación, La Voz)**. **Contexto**: el 08/12/2026 se perdió el lead de ZonaProp del día en curso (Lucrecia, `DA-P0023`) y nadie se enteró. La causa inmediata (rango `[fromDate, toDate)` de la API RELA con `toDate` EXCLUSIVO + día ART) ya estaba corregida, pero el **hallazgo de fondo** es que **no había ninguna señal**: `pg_cron` marca "succeeded" porque lo que ejecutó fue el `SELECT` de `net.http_post` (la edge function puede fallar por dentro sin que el cron lo note ⇒ `bh_check_cron_health` no ve nada) y una **alarma por silencio NO detecta la pérdida de un solo día** (cadencia real: ML 15,3 leads/mes, RELA 13,3 leads/mes, gaps de hasta 9 días ⇒ el umbral de 48 h era ruido y el dueño terminó ignorándolo). **5 lotes**: (1) **heartbeat + reconciliación** — tabla `captura_heartbeats` (1 fila por canal: `rela` 45 min · `ml` 90 · `ml_questions` 45 · `social` 120; guarda el **resultado real** de la pasada, no sólo que corrió) + RPC `bh_check_captacion_reconciliacion()` (SECDEF, `search_path=''`, sólo `service_role`, cron `*/15`) con 4 ramas: dead-man, **consulta procesada sin lead**, silencio **reportado** (la alarma vive en `bh_check_captacion_health`, **recalibrada a 288 h / 12 días**) y **ledger de intentos**; (2) **barridos diarios de 30 días** para recuperar lo ya perdido (`rela-contacts-reconcile-daily` 03:25 UTC, `ml-vis-sweep-reconcile-daily` 03:35 UTC; `ml-vis-sweep` ahora parametrizable por body, máx 90 d); (3) **ledger de intentos web/tasación** — `contact-submit` y `tasacion-submit` registran **CADA** intento (`ok|duplicado|validacion|rate_limit|error|ignorado`) vía `insert_audit_log` (`action='captura_intento'`), **sin PII ni IP ni user-agent**; el cliente emite `form_submit_error` (whitelist de `track-event` 17→19); (4) **barrido horario de comentarios FB/IG** con el motor extraído a `_shared/social-comments.ts` (lo usan el botón "Sincronizar" y el barrido: feature duplicada = bug) + edge `social-comments-sweep` (`NO_VERIFY`, `x-sync-secret`); (5) **guards + docs** — `tests/captacion-blindaje.spec.js` (28 tests) que falla si el sistema queda como **única** defensa. **Además**: `ml-webhook` marca el evento vinculado (`marcarEventoVinculado`) y el merge cae a la nota `'Evento ML vinculado: <uuid>'` si el UNIQUE de `ml_lead_id` rechaza (sin esto, las preguntas ya respondidas generaban huérfanos falsos); **La Voz** (canal sin API) aparece en el panel como "carga manual" con su propia RPC `bh_captacion_lavoz()`; el panel "Estado de captación" gana la sección **Reconciliación** (heartbeats, consultas sin lead, intentos). **Aplicado en producción antes del push** (2 migraciones: `20261209000002_captura_blindaje.sql` + `20261209000003_captura_lavoz.sql`; advisor sin cambios: **16/0/22**; crons **38→42**; funciones **148→150**; tablas **93** con RLS 100 %). Suite: **1.243 passed · 3 skipped · 0 failed** + 94 unitarios. |
 | 2026-12-09 | — | **Guardián de crons: las alertas `cron_failed` de los jobs rápidos NUNCA se auto-resolvían (2 rojas pegadas desde el 04/12)**. Al verificar el blindaje de captación aparecieron 2 alertas abiertas para jobs que encadenan `succeeded`: `ml-sync-every-5-min` (`*/5`) y `zernio-sync-every-2-min` (`*/2`). **Causa raíz**: el auto-resolve hacía `SELECT r.status ... ORDER BY r.start_time DESC LIMIT 1` y en Postgres **`DESC` pone los NULLs PRIMERO**: la fila de la corrida **en vuelo** (`start_time = NULL`, `status = 'connecting'`) ganaba siempre el `LIMIT 1` ⇒ el guardián veía `connecting` (nunca `succeeded`) ⇒ la alerta jamás se cerraba. Con un job cada 5 minutos, la probabilidad de que haya una corrida en vuelo cuando corre el guardián (cada 15 min) es altísima ⇒ las alertas de los jobs rápidos quedaban **pegadas para siempre**. **Fix** (1 línea, migración `20261209000004_cron_health_ultima_corrida.sql`, aplicada en producción): `ORDER BY r.start_time DESC NULLS LAST` + `r.start_time IS NOT NULL` ⇒ manda la última corrida **completa**. **Verificado**: la corrida de `bh_check_cron_health()` devolvió `alertas_resueltas: 2` y quedan **0** alertas `cron_failed` abiertas. **Por qué no es cosmético**: una alarma que nunca se cierra **enseña a ignorar las alarmas** — es exactamente el motivo por el que la alarma de captación de 48 h terminó ignorada (y por lo que ahora hay reconciliación y no sólo silencio). **Guard**: `tests/cron-health.spec.js` (+3 tests) falla si la **última** definición de `bh_check_cron_health` vuelve al `ORDER BY` sin `NULLS LAST` (la spec recorre TODAS las migraciones y se queda con la última, que es la que manda en producción). Suite: **1.246 passed · 3 skipped · 0 failed** + 94 unitarios. |
 | 2026-12-08 | — | **Alquileres: auditoría completa del módulo + 14 fixes aplicados (1 bloqueante, 7 importantes, 6 menores)**. Auditoría del módulo cloud (core + controlador + shell) contrastada contra el **standalone del empleador** (`alquileres2.html`, untracked) y verificada en runtime con el core real: **1 bug bloqueante, 7 importantes y 6 menores**, todos corregidos en este commit. **B-1 (BLOQUEANTE) — importar el archivo del standalone y cerrar el mes DESTRUÍA el historial**: la firma del mes se sembraba dentro de `bhInitS()`, **antes** de `mezclarHist()` (que completa teléfono y alquiler de las props) → la firma quedaba desfasada → al cerrar se detectaba un "cambio" falso → `S.hist[mes]=docsMes()` **pisaba el historial importado** (más rico que el que regenera la app: se perdían notas como "NOTIFICACION: DETALLE DE SERVICIOS…"); lo mismo pasaba en el **path de carga normal** de la nube. **Fix**: `sembrarFirma()` aparte (después de `mezclarHist()`, en los 3 call sites del controlador y los 2 del import) y `cambio` pasó a ser **comprobable** (`cambio=!!refV2&&firmaDocs()!==refV2`) → **sin firma de referencia NUNCA** se reescribe un historial archivado (el confirm lo dice: "se conserva tal cual (no se pisa)"). **Firma v2 = firma del DOCUMENTO** (`firmaDocs()` = `'v2:'+firma(docsMes())`), no de la prop completa: subir un comprobante/factura o tildar "orden terminada" generaba cambios falsos; las firmas viejas se migran a línea base v2 al llegar al mes. **I-1 / I-2 — `actualizar()` (%, suelto)**: el banner decía "antes X → ahora X" (guardaba `alqPrev` con el valor NUEVO) y "↩ Deshacer" no deshacía nada (no se guardaba `actUndo`) → ahora se captura el valor anterior y se guarda `actUndo={alq,ult,ultYM,pend}`. **I-3 — la notificación se anunciaba como "ya incluida en la orden" con el texto VACÍO** (no llegaba al PDF; si se cargaba un índice, `actRefresh()` metía placeholders `___`) → el **% suelto ya no se mete solo** (`actNt=false` + texto real precargado) y el panel lo dice con honestidad ("NO se incluye en la orden de este mes — tildá *Incluir*…"); al tildarlo **sí llega al PDF**. **I-4 — se subían a Storage los adjuntos de OTRO usuario** (`adm_files` es una DB local única del navegador) → `alqOwnedAdjKeys()` (mapa claves→archivo del estado de este usuario: contrato, facturas `f:`, comprobantes `pc:`, pagos `pg:`) y la subida sólo sube lo que el estado referencia. **I-5 — IndexedDB abría una conexión nueva por operación y nunca cerraba** (decenas de conexiones vivas; otra pestaña podía quedar bloqueada) → conexión **cacheada** con `onversionchange` que la libera. **I-6 — `pagoQuitar()` sin `try/catch`**: si IndexedDB fallaba, la metadata del comprobante quedaba colgando → try/catch. **I-7 — importar perdía `S.ownerMap`** → el Portal del Propietario dejaba de recibir liquidaciones → el import conserva `ownerMap`, recalcula las firmas y descarta `S.live`. **Menores**: `actMantener()` limpia la notificación del mes · escape hatch **"Empezar de cero (guarda una copia antes)"** cuando el estado de la nube es ilegible (antes el módulo quedaba trabado sin salida) · guardado con **rebote** de 500 ms en las rutas por tecla (`saveSoon()` + flush al ocultar la pestaña) · `mezclarHist()` tolera un mes `null`. **Tests**: `tests/alquileres-module.spec.js` → **102** (2 nuevos: 1 **behavioral** con el nuevo `tests/helpers/alquileres-audit-harness.html` — 24 aserciones sobre el core y el controlador REALES — + 1 de contratos estáticos); los guards estáticos **no detectaban ninguno** de los 8 bugs de lógica → el harness nuevo **verificado contra el código viejo** (con HEAD fallan `b1HistIntacto`, `i7OwnerMap`, `i5UnaConexion` y `b1FirmaV2` → el guard tiene dientes). Sin migraciones: los datos nuevos viajan en el JSONB de `alquileres_state`. |
