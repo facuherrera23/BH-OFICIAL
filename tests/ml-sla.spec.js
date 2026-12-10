@@ -122,9 +122,21 @@ test.describe('SLA de primer contacto — leads de Mercado Libre', () => {
 
   test('ml-webhook: processed_at se estampa en los estados terminales del evento', () => {
     // FIX 2026-11-02: la columna existía pero NADIE la escribía (155k NULL).
-    // Update path e insert path de logWebhookEvent, y los rechazados de parse.
+    // La invariante: en todo estado terminal (processed/failed/deduplicated)
+    // el evento queda con processed_at; 'received' queda sin él porque todavía
+    // no terminó de manejarse.
+    // FIX 2026-12-09: logWebhookEvent pasó de SELECT+INSERT/PATCH (2 caminos
+    // con el spread) a UN upsert → el spread vive una sola vez (en la fila que
+    // se upserta). El guard verifica la INVARIANTE, no la cantidad de copies.
     const spread = "status !== 'received' ? { processed_at: new Date().toISOString() } : {}";
-    expect((webhookSrc.match(new RegExp(spread.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length).toBe(2);
+    const occurrences = (
+      webhookSrc.match(new RegExp(spread.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []
+    ).length;
+    expect(occurrences).toBeGreaterThanOrEqual(1);
+    // Y esa fila es la que se escribe (upsert, no un update parcial).
+    const fn = webhookSrc.slice(webhookSrc.indexOf('async function logWebhookEvent'));
+    expect(fn.slice(0, fn.indexOf('\n}'))).toContain('processed_at');
+    expect(fn.slice(0, fn.indexOf('\n}'))).toContain('.upsert(row');
     expect(webhookSrc).toContain('processed_at: nowIso'); // logRejectedPayload
   });
 

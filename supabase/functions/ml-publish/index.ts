@@ -451,6 +451,46 @@ async function closeMlItem(accessToken: string, itemId: string): Promise<MlItem>
     throw new Error(summarizeMlError('ML closeItem failed', putRes.status, putText));
 }
 
+/* FIX 2026-12-09 (corte del eco): registra el instante del push a ML ANTES de
+   llamar a la API. La notificación 'items' que ML manda como consecuencia
+   llega con ese timestamp y ml-webhook la reconoce como eco → no reencola un
+   update de lo que nosotros acabamos de publicar (el loop
+   sync→ML→webhook→sync era la causa raíz del 80 % de la ingesta de logs).
+
+   ⚠️ POR QUÉ UPDATE/INSERT Y NO UPSERT: `supabase-js` manda
+   `Prefer: missing=default` en los upserts (defaultToNull) ⇒ las columnas
+   OMITIDAS se pisan con NULL. Un upsert parcial de `last_push_at` borraría
+   `status`, `permalink`, `price`, `last_sync_at` y `last_sync_status` (el
+   estado real de la publicación) ⇒ el badge volvería a mentir. */
+async function markLastPush(
+    propertyId: string,
+    mlItemId: string | null,
+): Promise<string> {
+    const lastPushAt = new Date().toISOString();
+    try {
+        const { data: existing } = await supabase
+            .from('property_ml_meta')
+            .select('property_id')
+            .eq('property_id', propertyId)
+            .maybeSingle();
+        if (existing) {
+            const { error } = await supabase
+                .from('property_ml_meta')
+                .update({ last_push_at: lastPushAt })
+                .eq('property_id', propertyId);
+            if (error) console.warn('[ml-publish] markLastPush:', error.message);
+            return lastPushAt;
+        }
+        const { error } = await supabase
+            .from('property_ml_meta')
+            .insert({ property_id: propertyId, ml_item_id: mlItemId, last_push_at: lastPushAt });
+        if (error) console.warn('[ml-publish] markLastPush:', error.message);
+    } catch (err) {
+        console.warn('[ml-publish] markLastPush falló:', (err as Error).message);
+    }
+    return lastPushAt;
+}
+
 async function getActiveConnection(): Promise<MlConnectionRow | null> {
     const { data } = await supabase
         .from('ml_connection')
@@ -471,6 +511,9 @@ async function upsertListing(args: {
     price: number | null;
     title: string;
     listingType: string;
+    /* FIX 2026-12-09: la marca del push se devuelve tal cual — un upsert con
+       missing=default pisa con NULL las columnas omitidas. */
+    lastPushAt?: string | null;
 }): Promise<void> {
     const { data: existing } = await supabase
         .from('ml_listings')
@@ -513,6 +556,9 @@ async function upsertListing(args: {
             last_sync_at: nowIso,
             last_sync_status: 'success',
             updated_at: nowIso,
+            /* Se preserva la marca del último push (upsert con missing=default
+               ⇒ lo omitido se pisa con NULL y se perdería la señal del eco). */
+            last_push_at: args.lastPushAt ?? null,
         },
         { onConflict: 'property_id' },
     );
@@ -614,6 +660,12 @@ Deno.serve(async (req) => {
             const payload = buildItemPayload(property, defaults);
             payload.pictures = mlImageUrls.map((url) => ({ source: url }));
 
+            /* FIX 2026-12-09 (corte del eco): se marca el push ANTES de llamar a
+               ML para que la notificación 'items' que ML manda como
+               consecuencia sea reconocida como eco por ml-webhook — y no
+               reencole un update de la publicación que acabamos de crear. */
+            const lastPushAt = await markLastPush(propertyId, null);
+
             const item = await createMlItem(accessToken, payload);
             // ML puede rechazar la descripción (p.ej. DESCRIPTION_PLAIN_TEXT_NOT_ALLOWED en
             // inmuebles). El ítem YA está creado: si esto lanza, quedaría una publicación
@@ -634,6 +686,7 @@ Deno.serve(async (req) => {
                 price: item.price ?? null,
                 title: item.title ?? property.title,
                 listingType: property.listing_type,
+                lastPushAt,
             });
 
             await auditLog({
@@ -676,6 +729,10 @@ Deno.serve(async (req) => {
 
             if (action === 'remove') {
                 let closedStatus = 'closed';
+                /* FIX 2026-12-09 (corte del eco): el cierre también dispara una
+                   notificación 'items' en ML → se marca el push para que el
+                   webhook no reencole un update de un item ya cerrado. */
+                await markLastPush(propertyId, mlItemId);
                 try {
                     const item = await closeMlItem(accessToken, mlItemId);
                     closedStatus = item.status || 'closed';
@@ -764,6 +821,11 @@ Deno.serve(async (req) => {
                 updatePayload.pictures = mlImageUrls.map((url) => ({ source: url }));
             }
 
+            /* FIX 2026-12-09 (corte del eco): ver el comentario en el path
+               'create' — la notificación 'items' de este push no debe
+               reencolar otro update. */
+            const lastPushAt = await markLastPush(propertyId, mlItemId);
+
             const item = await updateMlItem(accessToken, mlItemId, updatePayload);
             let descriptionWarning: string | null = null;
             if (property.description) {
@@ -783,6 +845,7 @@ Deno.serve(async (req) => {
                 price: item.price ?? null,
                 title: item.title ?? property.title,
                 listingType: property.listing_type,
+                lastPushAt,
             });
 
             await auditLog({

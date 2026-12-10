@@ -62,7 +62,8 @@ interface LogEntry {
         | 'claim_failed'
         | 'requeue_failed'
         | 'requeued_stuck_jobs'
-        | 'batch_aborted_rate_limited';
+        | 'batch_aborted_rate_limited'
+        | 'skipped';
     error?: string;
     metadata?: Record<string, unknown>;
     property_image?: string;
@@ -135,6 +136,7 @@ interface PropertyRow {
     maintenance_fee: number | null;
     inscription_number: string | null;
     images: { url: string; storage_path?: string }[];
+    updated_at: string | null;
 }
 
 interface QueueJob {
@@ -173,11 +175,66 @@ const ML_CATEGORY_MAP: Record<string, { venta: string; alquiler: string }> = {
 // Helpers
 // ============================================================
 
+/* FIX 2026-12-09 (corte del eco): registra el instante del push a ML ANTES de
+   llamar a la API, para que la notificación 'items' que ML manda como
+   consecuencia la reconozca `ml-webhook` como ECO y no reencole un update
+   (el loop sync→ML→webhook→sync era la causa raíz del 80 % de la ingesta de
+   logs del proyecto).
+
+   ⚠️ POR QUÉ UPDATE/INSERT Y NO UPSERT: `supabase-js` manda
+   `Prefer: missing=default` en los upserts (defaultToNull) ⇒ las columnas
+   OMITIDAS se pisan con NULL. Un upsert parcial de `last_push_at` borraría
+   `status`, `permalink`, `price`, `last_sync_at` y `last_sync_status` (el
+   estado real de la publicación y la señal de convergencia) ⇒ el badge
+   volvería a mentir y el sync volvería a empujar siempre. Por eso: UPDATE si
+   la fila existe, INSERT si no. */
+async function markLastPush(
+    propertyId: string,
+    mlItemId: string | null,
+    lastPushAt: string,
+): Promise<void> {
+    try {
+        const { data: existing } = await supabase
+            .from('property_ml_meta')
+            .select('property_id')
+            .eq('property_id', propertyId)
+            .maybeSingle();
+        if (existing) {
+            const { error } = await supabase
+                .from('property_ml_meta')
+                .update({ last_push_at: lastPushAt })
+                .eq('property_id', propertyId);
+            if (error)
+                logger.warn({
+                    function: 'ml-sync',
+                    status: 'mark_last_push_failed',
+                    error: error.message,
+                });
+            return;
+        }
+        const { error } = await supabase
+            .from('property_ml_meta')
+            .insert({ property_id: propertyId, ml_item_id: mlItemId, last_push_at: lastPushAt });
+        if (error)
+            logger.warn({
+                function: 'ml-sync',
+                status: 'mark_last_push_failed',
+                error: error.message,
+            });
+    } catch (err) {
+        logger.warn({
+            function: 'ml-sync',
+            status: 'mark_last_push_failed',
+            error: (err as Error).message,
+        });
+    }
+}
+
 async function fetchProperty(id: string): Promise<PropertyRow | null> {
     const { data } = await supabase
         .from('properties')
         .select(
-            'id, title, description, status, listing_type, price, price_usd, price_currency, currency, address, area_total, area_covered, surface_total, surface_covered, bedrooms, bathrooms, garages, garage_spaces, property_type, rooms, full_bathrooms, pets_allowed, has_storage, furnished, maintenance_fee, inscription_number, images:property_images(url, storage_path)',
+            'id, title, description, status, listing_type, price, price_usd, price_currency, currency, address, area_total, area_covered, surface_total, surface_covered, bedrooms, bathrooms, garages, garage_spaces, property_type, rooms, full_bathrooms, pets_allowed, has_storage, furnished, maintenance_fee, inscription_number, updated_at, images:property_images(url, storage_path)',
         )
         .eq('id', id)
         .maybeSingle();
@@ -560,6 +617,12 @@ async function runJob(
     price?: number | null;
     error?: string;
     rateLimited?: boolean;
+    skipped?: string;
+    /* FIX 2026-12-09: la marca del último push a ML se devuelve para que el
+       upsert de éxito la PRESERVE (un upsert con defaultToNull pisa con NULL
+       las columnas omitidas ⇒ la señal del eco se perdería justo después de
+       escribirla). */
+    lastPushAt?: string | null;
 }> {
     const property = await fetchProperty(propertyId);
     if (!property) return { ok: false, error: 'Propiedad no encontrada' };
@@ -569,10 +632,14 @@ async function runJob(
         return { ok: false, error: 'Falta configurar la categoría de Mercado Libre.' };
     if (operation === 'publish' && !defaults.listing_type_id)
         return { ok: false, error: 'Falta configurar el tipo de publicación de Mercado Libre.' };
-    const mlImageUrls = await prepareImagesForML(accessToken, property.images);
+    /* FIX 2026-12-09: prepareImagesForML (descarga de Storage + upload a ML)
+       ya NO se ejecuta para todas las operaciones: en 'update' sólo se llama
+       cuando de verdad hay que empujar (subir fotos en un no-op es trabajo
+       waste y además cada upload es un request contra la API de ML). */
 
     try {
         if (operation === 'publish') {
+            const mlImageUrls = await prepareImagesForML(accessToken, property.images);
             if (property.price === null || property.price <= 0) {
                 return { ok: false, error: 'La propiedad debe tener precio para publicarse' };
             }
@@ -660,6 +727,13 @@ async function runJob(
             }
             payload.pictures = mlImageUrls.map((url) => ({ source: url }));
 
+            /* FIX 2026-12-09 (corte del eco): la marca se escribe ANTES de
+               crear el item — la notificación 'items' que ML manda por la
+               creación es el eco de nuestro push y no debe reencolar un
+               update. */
+            const lastPushAt = new Date().toISOString();
+            await markLastPush(propertyId, null, lastPushAt);
+
             const idempotencyKey = `${queueId}:${propertyId}:publish`;
 
             const result = await runWithRetry(
@@ -703,19 +777,22 @@ async function runJob(
                 permalink: item.permalink,
                 mlStatus: item.status,
                 price: Number(item.price),
+                lastPushAt,
             };
         }
 
         if (operation === 'update') {
-            let itemId = mlItemId;
-            if (!itemId) {
-                const { data: meta } = await supabase
-                    .from('property_ml_meta')
-                    .select('ml_item_id')
-                    .eq('property_id', propertyId)
-                    .maybeSingle();
-                itemId = meta?.ml_item_id ?? null;
-            }
+            /* FIX 2026-12-09 (convergencia + corte del eco): la meta se lee
+               SIEMPRE — no sólo para resolver el item_id, sino para saber si
+               algo cambió de verdad desde el último push (last_sync_at /
+               last_sync_status). Antes se leía sólo cuando el job no traía el
+               item_id, y el push era SIEMPRE a ciegas. */
+            const { data: metaRow } = await supabase
+                .from('property_ml_meta')
+                .select('ml_item_id, last_sync_at, last_sync_status, last_push_at')
+                .eq('property_id', propertyId)
+                .maybeSingle();
+            const itemId = mlItemId || metaRow?.ml_item_id || null;
             if (!itemId) return { ok: false, error: 'La propiedad no tiene item en Mercado Libre' };
 
             const patch: Record<string, unknown> = {
@@ -726,6 +803,113 @@ async function runJob(
             };
             if (property.price !== null && property.price > 0) patch.price = Number(property.price);
             if (property.currency) patch.currency_id = property.currency;
+
+            /* 1) GET real del item ANTES de decidir: el estado de ML es la
+               verdad (y es lo que detecta una derivación externa). Antes el
+               GET venía DESPUÉS del PUT, así que no había forma de saber si
+               había que empujar — y por eso se empujaba siempre. */
+            const currentResult = await runWithRetry(
+                accessToken,
+                async () => {
+                    const r = await fetchWithTimeout(`https://api.mercadolibre.com/items/${itemId}`, {
+                        headers: { Authorization: `Bearer ${accessToken}` },
+                    });
+                    if (!r.ok) {
+                        const body = await r.text();
+                        const retryAfter = r.headers.get('retry-after');
+                        throw new Error(
+                            `mlGetItem ${r.status === 429 ? 'rate limit' : 'error'} ${r.status}` +
+                                `${retryAfter ? `, retry-after: ${retryAfter}` : ''}: ${body.slice(0, 300)}`,
+                        );
+                    }
+                    return r.json();
+                },
+                'mlGetItem',
+                queueId,
+                propertyId,
+            );
+            if ('error' in currentResult)
+                return { ok: false, error: currentResult.error, rateLimited: currentResult.rateLimited };
+            const current = parseMlResponse(MlItemSchema, currentResult.data, 'mlGetItem');
+
+            /* Item cerrado en ML: el PUT responde 400 y no hay nada que
+               empujar. Se refleja el estado REAL y el job queda fallido para
+               que siga visible (mismo criterio que el caso DA-P0008). */
+            if (current.status === 'closed') {
+                const nowIso = new Date().toISOString();
+                await supabase
+                    .from('ml_listings')
+                    .update({ ml_status: current.status, last_sync: nowIso })
+                    .eq('property_id', propertyId);
+                await supabase.from('property_ml_meta').upsert({
+                    property_id: propertyId,
+                    ml_item_id: itemId,
+                    status: current.status,
+                    permalink: current.permalink,
+                    price: Number(current.price),
+                    last_sync_at: nowIso,
+                    last_sync_status: 'failed',
+                    /* Se preserva la marca del último push: un upsert con
+                       defaultToNull pisa con NULL las columnas omitidas. */
+                    last_push_at: metaRow?.last_push_at ?? null,
+                });
+                return { ok: false, error: 'La publicación está cerrada en Mercado Libre' };
+            }
+
+            /* 2) ¿Hace falta empujar? Sólo si algo cambió de nuestro lado o si
+               ML derivó del valor que tenemos. Si nada cambió NO se empuja:
+               un PUT idéntico igual dispara una notificación que vuelve a
+               encolar otro update — el loop sync→ML→webhook→sync que quemaba
+               la cuota de logs (FIX 2026-12-09). */
+            const desiredPrice =
+                property.price !== null && property.price > 0 ? Number(property.price) : null;
+            const desiredCurrency = property.currency || 'USD';
+            const lastSyncAt = metaRow?.last_sync_at ?? null;
+            const lastSyncStatus = metaRow?.last_sync_status ?? null;
+            const updatedAt = property.updated_at ?? null;
+            const nuestraBaseNoCambio =
+                lastSyncStatus === 'success' &&
+                lastSyncAt !== null &&
+                updatedAt !== null &&
+                Date.parse(updatedAt) <= Date.parse(lastSyncAt);
+            const driftPrecio =
+                desiredPrice !== null && Math.abs(Number(current.price) - desiredPrice) > 0.009;
+            const driftMoneda = !!current.currency_id && current.currency_id !== desiredCurrency;
+            const necesitaPush = !nuestraBaseNoCambio || driftPrecio || driftMoneda;
+
+            if (!necesitaPush) {
+                /* No-op: se devuelve el estado REAL para que el handler refresque
+                   ml_listings / property_ml_meta (el badge nunca queda
+                   congelado) pero sin tocar ML. */
+                logger.info({
+                    function: 'ml-sync',
+                    job_id: queueId,
+                    property_id: propertyId,
+                    operation: 'mlUpdateItem',
+                    status: 'skipped',
+                    metadata: { detail: 'no_changes' },
+                });
+                return {
+                    ok: true,
+                    itemId,
+                    permalink: current.permalink,
+                    mlStatus: current.status,
+                    price: Number(current.price),
+                    skipped: 'no_changes',
+                    /* No hubo push ⇒ se preserva la marca anterior (no se pisa). */
+                    lastPushAt: metaRow?.last_push_at ?? null,
+                };
+            }
+
+            /* 3) Push: se marca ANTES de llamar a ML para que el webhook
+               reconozca la notificación como eco de nuestro push (columna
+               property_ml_meta.last_push_at). */
+            const lastPushAt = new Date().toISOString();
+            await markLastPush(propertyId, itemId, lastPushAt);
+
+            /* Las fotos sólo se suben cuando hay push (nada que subir en un
+               no-op) y su presencia en el patch depende de que haya fotos. */
+            const mlImageUrls = await prepareImagesForML(accessToken, property.images);
             if (mlImageUrls.length > 0) {
                 patch.pictures = mlImageUrls.map((url) => ({ source: url }));
             }
@@ -794,8 +978,16 @@ async function runJob(
                                 property_id: propertyId,
                                 ml_item_id: itemId,
                                 status: itemStatus,
+                                /* Se conservan permalink y price: un upsert
+                                   parcial los pisaría con NULL (el panel perdería
+                                   el link a la publicación). */
+                                permalink: current.permalink,
+                                price: Number(current.price),
                                 last_sync_at: new Date().toISOString(),
                                 last_sync_status: 'failed',
+                                /* Se preserva la marca del push (upsert con
+                                   defaultToNull ⇒ lo omitido se pisa con NULL). */
+                                last_push_at: lastPushAt,
                             });
                             logger.info({
                                 function: 'ml-sync',
@@ -840,29 +1032,9 @@ async function runJob(
                     });
             }
 
-            const itemResult = await runWithRetry(
-                accessToken,
-                async () => {
-                    const r = await fetchWithTimeout(`https://api.mercadolibre.com/items/${itemId}`, {
-                        headers: { Authorization: `Bearer ${accessToken}` },
-                    });
-                    if (!r.ok) {
-                        const body = await r.text();
-                        const retryAfter = r.headers.get('retry-after');
-                        throw new Error(
-                            `mlGetItem ${r.status === 429 ? 'rate limit' : 'error'} ${r.status}` +
-                                `${retryAfter ? `, retry-after: ${retryAfter}` : ''}: ${body.slice(0, 300)}`,
-                        );
-                    }
-                    return r.json();
-                },
-                'mlGetItem',
-                queueId,
-                propertyId,
-            );
-            if ('error' in itemResult)
-                return { ok: false, error: itemResult.error, rateLimited: itemResult.rateLimited };
-            const item = parseMlResponse(MlItemSchema, itemResult.data, 'mlGetItem');
+            /* El PUT devuelve el item con su estado real → no hace falta un
+               segundo GET (antes eran 2 requests a ML por cada job). */
+            const item = result.data;
 
             // Auditoría: actualización en Mercado Libre
             await auditSensitiveAction(
@@ -884,6 +1056,7 @@ async function runJob(
                 permalink: item.permalink,
                 mlStatus: item.status,
                 price: Number(item.price),
+                lastPushAt,
             };
         }
 
@@ -898,6 +1071,12 @@ async function runJob(
                 itemId = meta?.ml_item_id ?? null;
             }
             if (!itemId) return { ok: false, error: 'La propiedad no tiene item en Mercado Libre' };
+
+            /* FIX 2026-12-09 (corte del eco): el cierre también dispara una
+               notificación 'items' en ML → se marca el push para que el
+               webhook no reencole un update de un item ya cerrado. */
+            const lastPushAt = new Date().toISOString();
+            await markLastPush(propertyId, itemId, lastPushAt);
 
             const idempotencyKey = `${queueId}:${propertyId}:delete`;
 
@@ -925,13 +1104,198 @@ async function runJob(
                 { source: 'ml-sync', operation: 'delete' }
             );
 
-            return { ok: true, itemId, mlStatus: 'closed' };
+            return { ok: true, itemId, mlStatus: 'closed', lastPushAt };
         }
 
         return { ok: false, error: `Operación desconocida: ${operation}` };
     } catch (err) {
         return { ok: false, error: (err as Error).message };
     }
+}
+
+/* ============================================================
+ * Barrido de estado (action: 'refresh')
+ * ============================================================ */
+
+/* FIX 2026-12-09 (estado real, no conjetura): con el eco cortado, la cola
+   `ml_sync_queue` queda vacía salvo por cambios reales — y el badge
+   "Pendiente ML"/"cerrado" se refrescaba SOLO cuando corría un job de esa
+   cola. Este barrido es lo que garantiza que el estado guardado se verifique
+   contra la fuente: sin él, el badge volvería a mentir (doctrina: "el estado
+   guardado a la altura de la creación es una conjetura; sin verificación
+   continua es una conjetura").
+
+   Coste: 1 GET a ML por publicación (no genera logs del API Gateway) + 2
+   upserts batched. Si el precio que tiene ML difiere del nuestro y el item no
+   está cerrado, se encola un update para corregirlo: la cola recupera un
+   propósito real (sincronizar lo que ML reporta de su lado). */
+async function refreshPublicaciones(
+    accessToken: string,
+): Promise<{ revisadas: number; conError: number; drift: number; encoladas: number }> {
+    const vacio = { revisadas: 0, conError: 0, drift: 0, encoladas: 0 };
+    const [listingsResp, metasResp] = await Promise.all([
+        supabase
+            .from('ml_listings')
+            .select('id, property_id, ml_item_id, created_at')
+            .not('ml_item_id', 'is', null),
+        /* FIX 2026-12-09: el barrido NO debe tocar `last_sync_at` /
+           `last_sync_status` (la señal de "último push verificado") ni
+           `last_push_at` (la señal del eco). Pero un upsert de supabase-js manda
+           `missing=default` ⇒ las columnas OMITIDAS se pisan con NULL. Por eso se
+           leen y se DEVUELVEN tal cual: el barrido refresca el estado real sin
+           alterar ninguna de las tres señales. */
+        supabase
+            .from('property_ml_meta')
+            .select(
+                'property_id, ml_item_id, created_at, last_sync_at, last_sync_status, last_push_at',
+            ),
+    ]);
+    const listings = listingsResp.data;
+    const metas = metasResp.data;
+    const { data: props } = await supabase
+        .from('properties')
+        .select('id, price_usd, price_currency');
+    const precioPorProp = new Map<string, { precio: number | null; moneda: string | null }>();
+    for (const p of props ?? []) {
+        precioPorProp.set(p.id as string, {
+            precio: p.price_usd as number | null,
+            moneda: p.price_currency as string | null,
+        });
+    }
+    const filas = (listings ?? []) as Array<{
+        id: string;
+        property_id: string | null;
+        ml_item_id: string;
+        created_at: string | null;
+    }>;
+    const metaPorProp = new Map<
+        string,
+        {
+            ml_item_id: string | null;
+            created_at: string | null;
+            last_sync_at: string | null;
+            last_sync_status: string | null;
+            last_push_at: string | null;
+        }
+    >();
+    for (const m of (metas ?? []) as Array<{
+        property_id: string;
+        ml_item_id: string | null;
+        created_at: string | null;
+        last_sync_at: string | null;
+        last_sync_status: string | null;
+        last_push_at: string | null;
+    }>) {
+        metaPorProp.set(m.property_id, {
+            ml_item_id: m.ml_item_id,
+            created_at: m.created_at,
+            last_sync_at: m.last_sync_at,
+            last_sync_status: m.last_sync_status,
+            last_push_at: m.last_push_at,
+        });
+    }
+    if (filas.length === 0) return vacio;
+
+    const ahora = new Date().toISOString();
+    const resultados: Array<{
+        id: string;
+        property_id: string | null;
+        ml_item_id: string;
+        created_at: string | null;
+        status: string;
+        permalink: string;
+        price: number;
+    }> = [];
+    let conError = 0;
+
+    for (let i = 0; i < filas.length; i += MAX_CONCURRENT_JOBS) {
+        const tanda = filas.slice(i, i + MAX_CONCURRENT_JOBS);
+        const resueltos = await Promise.allSettled(
+            tanda.map(async (l) => {
+                const res = await fetchWithTimeout(`https://api.mercadolibre.com/items/${l.ml_item_id}`, {
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                });
+                if (!res.ok) throw new Error(`mlGetItem ${res.status}`);
+                const item = parseMlResponse(MlItemSchema, await res.json(), 'mlGetItem');
+                return {
+                    id: l.id,
+                    property_id: l.property_id,
+                    ml_item_id: l.ml_item_id,
+                    created_at: l.created_at,
+                    status: item.status,
+                    permalink: item.permalink,
+                    price: Number(item.price),
+                };
+            }),
+        );
+        for (const r of resueltos) {
+            if (r.status === 'fulfilled') resultados.push(r.value);
+            else conError++;
+        }
+    }
+
+    if (resultados.length > 0) {
+        /* ml_listings: el estado REAL que lee el módulo Propiedades.
+           `created_at` se devuelve tal cual (un upsert con missing=default
+           pondría now() en cada pasada). */
+        await supabase.from('ml_listings').upsert(
+            resultados.map((r) => ({
+                id: r.id,
+                property_id: r.property_id,
+                ml_item_id: r.ml_item_id,
+                ml_status: r.status,
+                last_sync: ahora,
+                created_at: r.created_at,
+            })),
+            { onConflict: 'id' },
+        );
+        /* property_ml_meta: se refresca el estado real y se DEVUELVEN tal cual
+           las tres señales del sync (`last_sync_at`, `last_sync_status`,
+           `last_push_at`) — el barrido no las modifica, las preserva. */
+        await supabase
+            .from('property_ml_meta')
+            .upsert(
+                resultados
+                    .filter((r) => r.property_id)
+                    .map((r) => {
+                        const previo = metaPorProp.get(r.property_id as string);
+                        return {
+                            property_id: r.property_id,
+                            ml_item_id: r.ml_item_id,
+                            status: r.status,
+                            permalink: r.permalink,
+                            price: r.price,
+                            created_at: previo?.created_at ?? null,
+                            last_sync_at: previo?.last_sync_at ?? null,
+                            last_sync_status: previo?.last_sync_status ?? null,
+                            last_push_at: previo?.last_push_at ?? null,
+                        };
+                    }),
+                { onConflict: 'property_id' },
+            );
+    }
+
+    /* Drift de precio: ML tiene un valor distinto al nuestro → se encola la
+       corrección. Los items cerrados/pausados no se tocan (ML los rechaza). */
+    const conDrift = resultados.filter((r) => {
+        if (!r.property_id) return false;
+        if (r.status !== 'active' && r.status !== 'not_yet_active') return false;
+        const p = precioPorProp.get(r.property_id);
+        if (!p || p.precio === null || p.precio === undefined) return false;
+        return Math.abs(r.price - Number(p.precio)) > 0.009;
+    });
+    const encolados = await Promise.all(
+        conDrift.map((r) =>
+            supabase.rpc('ml_enqueue', {
+                p_property_id: r.property_id as string,
+                p_operation: 'update',
+                p_ml_item_id: r.ml_item_id,
+            }),
+        ),
+    );
+    const encoladas = encolados.filter((r) => !r.error).length;
+
+    return { revisadas: resultados.length, conError, drift: conDrift.length, encoladas };
 }
 
 // ============================================================
@@ -943,6 +1307,15 @@ Deno.serve(async (req) => {
         jsonResponse(status, body, req);
     if (req.method === 'OPTIONS') return optionsResponse(req);
     if (req.method !== 'POST') return respond(405, { error: 'Method not allowed' });
+
+    /* Body: {} en el cron normal; {"action":"refresh"} para el barrido de
+       estado contra ML (FIX 2026-12-09). */
+    let body: { action?: string } = {};
+    try {
+        body = (await req.json()) as { action?: string };
+    } catch {
+        body = {};
+    }
 
     // Rate Limiting
     const clientIp =
@@ -1005,6 +1378,28 @@ Deno.serve(async (req) => {
         return respond(429, { error: 'ML en cooldown por rate limit', retry_after: retryAfter });
     }
 
+    // Get access token (ANTES del claim: si no hay token no se dejan jobs
+    // bloqueados en 'processing' esperando el requeue de los 15 min).
+    let accessToken: string;
+    try {
+        accessToken = await getAccessToken(supabase, conn);
+    } catch (err) {
+        return respond(500, { error: `No se pudo obtener token: ${(err as Error).message}` });
+    }
+
+    /* Barrido de estado contra ML (FIX 2026-12-09): no toca la cola de jobs,
+       sólo verifica y refresca el estado real de cada publicación. */
+    if (body.action === 'refresh') {
+        const out = await refreshPublicaciones(accessToken);
+        logger.info({
+            function: 'ml-sync',
+            operation: 'refresh',
+            status: 'success',
+            metadata: { ...out },
+        });
+        return respond(200, { ok: true, action: 'refresh', ...out });
+    }
+
     // F0.2: Claim atómico vía RPC (FOR UPDATE SKIP LOCKED, incrementa attempts)
     const { data: claimData, error: claimError } = await supabase.rpc('ml_claim_jobs', {
         p_batch_size: BATCH_SIZE,
@@ -1019,14 +1414,6 @@ Deno.serve(async (req) => {
     }
     const jobs = (claimData ?? []) as QueueJob[];
     if (jobs.length === 0) return respond(200, { processed: 0, results: [] });
-
-    // Get access token
-    let accessToken: string;
-    try {
-        accessToken = await getAccessToken(supabase, conn);
-    } catch (err) {
-        return respond(500, { error: `No se pudo obtener token: ${(err as Error).message}` });
-    }
 
     const results: Record<string, unknown>[] = [];
 
@@ -1067,6 +1454,10 @@ Deno.serve(async (req) => {
                         price: outcome.price ?? null,
                         last_sync_at: new Date().toISOString(),
                         last_sync_status: 'success',
+                        /* Se preserva la marca del último push: el upsert manda
+                           `missing=default` ⇒ lo omitido se pisa con NULL y la
+                           señal del eco se perdería justo después de escribirla. */
+                        last_push_at: outcome.lastPushAt ?? null,
                     };
                     await supabase
                         .from('property_ml_meta')
@@ -1165,11 +1556,21 @@ Deno.serve(async (req) => {
                                 locked_at: null,
                             })
                             .eq('id', job.id);
-                        await supabase.from('property_ml_meta').upsert({
-                            property_id: job.property_id,
-                            last_sync_at: new Date().toISOString(),
-                            last_sync_status: 'failed',
-                        });
+                        /* FIX 2026-12-09: esto era un UPSERT parcial
+                           (property_id + last_sync_at + last_sync_status) ⇒ con
+                           `missing=default` pisaba con NULL `ml_item_id`,
+                           `status`, `permalink` y `price`: al fallar un job se
+                           perdía el id del item (el sync siguiente decía "no
+                           tiene item en Mercado Libre") y el panel perdía el
+                           link a la publicación. Ahora es un UPDATE: sólo se
+                           toca el estado del último intento. */
+                        await supabase
+                            .from('property_ml_meta')
+                            .update({
+                                last_sync_at: new Date().toISOString(),
+                                last_sync_status: 'failed',
+                            })
+                            .eq('property_id', job.property_id);
                         return {
                             queue_id: job.id,
                             property_id: job.property_id,

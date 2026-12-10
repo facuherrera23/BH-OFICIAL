@@ -50,6 +50,7 @@ interface LogEntry {
         | number;
     duration_ms?: number;
     error?: string;
+    metadata?: Record<string, unknown>;
     question_id?: string;
     order_id?: string;
     trigger?: string;
@@ -107,14 +108,6 @@ async function logWebhookEvent(
     status: 'received' | 'processed' | 'failed' | 'deduplicated',
     error?: string,
 ): Promise<void> {
-    const { data: existing } = await supabase
-        .from('ml_webhook_events')
-        .select('id')
-        .eq('user_id', payload.user_id)
-        .eq('resource', payload.resource)
-        .eq('topic', payload.topic)
-        .eq('sent_at', payload.sent)
-        .maybeSingle();
     const row = {
         user_id: payload.user_id,
         resource: payload.resource,
@@ -132,20 +125,41 @@ async function logWebhookEvent(
            todavía no terminó de manejarse. */
         ...(status !== 'received' ? { processed_at: new Date().toISOString() } : {}),
     };
-    if (existing?.id) {
-        await supabase
-            .from('ml_webhook_events')
-            .update({
-                status,
-                error: error ?? null,
-                payload: JSON.stringify(payload),
-                attempts: payload.attempts,
-                ...(status !== 'received' ? { processed_at: new Date().toISOString() } : {}),
-            })
-            .eq('id', existing.id);
-    } else {
-        await supabase.from('ml_webhook_events').insert(row);
+    /* FIX 2026-12-09 (ingesta de logs): el camino viejo hacía SELECT + INSERT +
+       UPDATE por evento — 3 requests al API Gateway, cada uno con sus
+       metadatos (headers, user-agent) que es justamente el peso de la ingesta.
+       El índice único uq_ml_webhook_events_dedup (user_id, resource, topic,
+       sent_at) permite resolverlo con UN upsert → 1 request por evento. */
+    const { error: upsertError } = await supabase
+        .from('ml_webhook_events')
+        .upsert(row, { onConflict: 'user_id,resource,topic,sent_at' });
+    if (upsertError) {
+        console.error('[ml-webhook] logWebhookEvent upsert:', upsertError.message);
     }
+}
+
+/* Ventana en la que una notificación 'items' se considera el ECO de nuestro
+   propio push a ML (FIX 2026-12-09 — ver handleItems). */
+const ECO_PUSH_WINDOW_MS = 180_000;
+
+/* FIX 2026-12-09 (causa raíz de la ingesta de logs): el eco
+   sync → ML → webhook → sync. Cada PUT nuestro dispara una notificación
+   'items' que reencolaba un update → otro PUT → otra notificación:
+   2.880 PUTs/día y ~60k requests/día al gateway (35 MB/día de edge_logs).
+   property_ml_meta.last_push_at se escribe ANTES de llamar a ML (en ml-sync y
+   en ml-publish), así que toda notificación posterior a nuestro push cae en la
+   ventana y se reconoce como eco. Ese eco NO se reencola: la cola queda sólo
+   para cambios reales (los que ML reporta de su lado o los que pide el panel). */
+function esEcoDeNuestroPush(
+    lastPushAt: string | null | undefined,
+    payload: MlWebhookPayload,
+): boolean {
+    if (!lastPushAt) return false;
+    const push = Date.parse(lastPushAt);
+    if (Number.isNaN(push)) return false;
+    const evento = Date.parse(payload.received ?? payload.sent ?? '');
+    if (Number.isNaN(evento)) return false;
+    return Math.abs(evento - push) <= ECO_PUSH_WINDOW_MS;
 }
 
 /* Registro de notificaciones rechazadas por parse/validación: NUNCA más un 400
@@ -1001,7 +1015,7 @@ async function handleItems(payload: MlWebhookPayload): Promise<void> {
 
     const { data: meta } = await supabase
         .from('property_ml_meta')
-        .select('property_id, ml_item_id')
+        .select('property_id, ml_item_id, last_push_at')
         .eq('ml_item_id', itemId)
         .maybeSingle();
 
@@ -1019,6 +1033,25 @@ async function handleItems(payload: MlWebhookPayload): Promise<void> {
     }
 
     if (propertyId) {
+        /* FIX 2026-12-09 (causa raíz de la ingesta de logs): si la notificación
+           es el ECO de nuestro propio push a ML, NO se reencola — reencolar el
+           eco es lo que mantenía vivo el loop sync→ML→webhook→sync (2.880
+           PUTs/día, ~60k requests/día al gateway, 14k jobs de cola en 28 días).
+           La cola queda para lo que de verdad hay que sincronizar: un cambio
+           externo reportado por ML o un pedido explícito del panel.
+           Red de seguridad: aunque un eco se escapara (ML demorara la
+           notificación más de la ventana), ml-sync es convergente y no vuelve
+           a empujar datos que no cambiaron → el loop no se perpetúa. */
+        if (esEcoDeNuestroPush(meta?.last_push_at, payload)) {
+            log({
+                function: 'ml-webhook',
+                topic: payload.topic,
+                resource: payload.resource,
+                status: 'eco_ignorado',
+                metadata: { last_push_at: meta?.last_push_at },
+            });
+            return;
+        }
         /* FIX 2026-10-24 (badge Portales "N err"): un 502 transitorio de
            PostgREST (Bad Gateway) fallaba el evento al PRIMER intento y
            mantenía el badge de Portales en error 24h aunque el item se
