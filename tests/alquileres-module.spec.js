@@ -1635,6 +1635,25 @@ test.describe('alquileres — copia exportada autocontenida (⬇ Descargar copia
     expect(v.per, 'la copia debe mostrar el período (m=9 → Octubre)').toContain('Octubre');
     await page2.close();
   });
+
+  test('behavioral: la descarga real lleva los adjuntos PROPIOS y NO los de otro usuario', async ({ page }) => {
+    await page.goto('/tests/helpers/alquileres-export-harness.html');
+    const res = await page.evaluate(() => window.__RUN());
+    expect(res.err, 'el harness no debe lanzar errores').toBeUndefined();
+
+    const [descarga] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20000 }),
+      page.evaluate(() => window.__DESCARGAR()),
+    ]);
+    expect(descarga.suggestedFilename(), 'el archivo se llama como la administración').toContain('administracion-alquileres');
+    const archivo = await descarga.path();
+    const txt = fs.readFileSync(archivo, 'utf8');
+    expect(txt, 'la copia debe llevar el estado').toContain('EX-1');
+    expect(txt, 'la copia debe llevar los adjuntos que referencia el estado').toContain('pc:prop-export-1:2026-10:abc');
+    /* `adm_files` es una base local ÚNICA del navegador: si otro usuario usó
+       la misma máquina, sus archivos NO pueden viajar en la copia. */
+    expect(txt, 'la copia NO debe llevar adjuntos de otro usuario').not.toContain('CLAVE-DE-OTRO-USUARIO');
+  });
 });
 
 // ============================================================================

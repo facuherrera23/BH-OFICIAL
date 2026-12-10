@@ -603,7 +603,13 @@ async function guardarArchivo0(){let h=null;
  if(window.showSaveFilePicker&&!SINPICK){try{h=await showSaveFilePicker({suggestedName:nomArchT(),id:'adm-alquileres',types:[{description:'Archivo de administración (HTML)',accept:{'text/html':['.html']}}]})}catch(e){if(e&&e.name=='AbortError')return false;h=null}}
  const eq=document.getElementById('est');if(eq)eq.textContent='Preparando la copia…';
  const t=Date.now();S.vista=vista;const adj=[];let adjFalla='';
- try{const ts=await Promise.race([idbAll(),new Promise((_,no)=>setTimeout(()=>no(new Error('el navegador no respondió al leer los adjuntos (10 s)')),10000))]);for(const x of ts)adj.push({k:x.k,d:await b64(x.v)})}catch(e){adjFalla=String(e&&e.message||e)}
+ /* Sólo se embeben los adjuntos que referencia ESTE estado: `adm_files` es
+    una base local ÚNICA del navegador (puede tener archivos de otro usuario
+    de la misma máquina). El controlador expone alqOwnedAdjKeys() para eso
+    (mismo criterio que usa al subir a Storage). */
+ try{const ts=await Promise.race([idbAll(),new Promise((_,no)=>setTimeout(()=>no(new Error('el navegador no respondió al leer los adjuntos (10 s)')),10000))]);
+  const propias=(typeof alqOwnedAdjKeys==='function')?alqOwnedAdjKeys():null;
+  for(const x of ts){if(propias&&!propias.has(String(x.k)))continue;adj.push({k:x.k,d:await b64(x.v)})}}catch(e){adjFalla=String(e&&e.message||e)}
  if(adjFalla&&!confirm('No pude leer los archivos adjuntos ('+adjFalla+').\n\nPuedo guardar igual los datos SIN los adjuntos (los PDF/imágenes del archivo anterior no se incluirían).\n\n¿Guardar sin adjuntos?\n(Cancelar = no guardo nada)')){est();return false}
  let html='';try{html=await docExportable(adj,t)}catch(e){alert('No pude armar la copia: '+(e&&e.message||e));est();return false}
  const blob=new Blob([html],{type:'text/html'});

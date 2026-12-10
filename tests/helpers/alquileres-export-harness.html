@@ -38,6 +38,25 @@ function guardarArchivo() {}
 window.confirm = () => true;
 window.alert = (t) => { (window.__ALERTS = window.__ALERTS || []).push(String(t)); };
 
+/* En el módulo real este hook lo define el CONTROLADOR (alquileres-app.js):
+   las claves de adjuntos que pertenecen a este usuario. Acá va el mismo
+   criterio en miniatura: la copia exportada NO puede llevar los archivos de
+   otro usuario que estén en el mismo navegador (adm_files es una base local
+   ÚNICA). */
+function alqOwnedAdjKeys() {
+  const m = new Map();
+  if (!S || !Array.isArray(S.props)) return m;
+  for (const p of S.props) {
+    if (!p) continue;
+    const id = String(p.id || '');
+    if (id) m.set(id, '');
+    for (const mes of Object.keys(p.comprobantes || {})) {
+      for (const c of (p.comprobantes[mes] || [])) if (c && c.k) m.set(String(c.k), '');
+    }
+  }
+  return m;
+}
+
 const PROP = {
   id: 'prop-export-1', cod: 'EX-1', dir: 'CALLE DE PRUEBA 123', inq: 'PERSONA DE PRUEBA',
   prop: 'PROPIETARIO DE PRUEBA', alq: 123456, hon: 10, ini: '2026-01-01', fin: '2027-01-01',
@@ -58,6 +77,15 @@ window.__RUN = async function () {
     };
     bhInitS(S);
     FID = 'usuario-de-prueba';
+
+    /* Adjuntos: uno PROPIO (referenciado por el estado) y uno de otro usuario
+       (mismo navegador, `adm_files` es una base local ÚNICA). */
+    const p0 = S.props[0];
+    p0.comprobantes = { '2026-10': [{ k: 'pc:' + p0.id + ':2026-10:abc', arch: 'recibo.pdf', tipo: 'application/pdf' }] };
+    try {
+      await idbDo('put', 'pc:' + p0.id + ':2026-10:abc', new Blob(['PROPIO']));
+      await idbDo('put', 'CLAVE-DE-OTRO-USUARIO', new Blob(['AJENO']));
+    } catch (e) { out.errIdb = String(e && e.message || e); }
 
     /* ══ 1) El transform del core encuentra sus 3 anclajes ═════════ */
     const src = await coreSrcTexto();
