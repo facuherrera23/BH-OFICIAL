@@ -1870,20 +1870,36 @@
       /* Visita completada: nota de resultado obligatoria al historial y ofrecer pasar a Negociación */
       if (visitOutcomeNote) await logVisitOutcome(newLeadId, visitOutcomeNote);
       if (newStatus === 'completada' && oldStatus !== 'completada' && newLeadId) {
+        /* 2026-12-09: un ÚNICO camino de cierre. Antes este bloque usaba un
+           `confirm()` NATIVO (identidad visual rota) y el update SIN filtro
+           (`update({stage:'negociacion'})` sobre cualquier etapa) ⇒ el lead
+           saltaba de 'visita_agendada' directo a 'negociacion' sin pasar por
+           'visita_realizada', y desde la ficha el mismo clic daba otro
+           resultado. Ahora:
+             1) la DB mueve el lead a 'visita_realizada' (trigger), y
+             2) `trasCerrarVisita` (CRM) pregunta por Negociación con el
+                diálogo del panel y ofrece la encuesta. */
         try {
-          const { data: leadData } = await window.supabaseClient
-            .from('leads')
-            .select('stage')
-            .eq('id', newLeadId)
-            .single();
-          if (leadData && leadData.stage === 'visita_agendada') {
-            const confirmMove = confirm('¿Mover el lead a "Negociación"?');
-            if (confirmMove) {
-              await window.supabaseClient
-                .from('leads')
-                .update({ stage: 'negociacion', updated_at: new Date().toISOString() })
-                .eq('id', newLeadId);
-              showToast('Lead movido a Negociación', 'success');
+          if (window.BH_CRM && typeof window.BH_CRM.trasCerrarVisita === 'function') {
+            await window.BH_CRM.trasCerrarVisita(newLeadId, editingVisitId, null);
+          } else {
+            const { data: leadData } = await window.supabaseClient
+              .from('leads')
+              .select('stage')
+              .eq('id', newLeadId)
+              .single();
+            if (leadData && leadData.stage === 'visita_realizada') {
+              const confirmMove = typeof window.showConfirmDialog === 'function'
+                ? await window.showConfirmDialog({ title: 'Visita realizada', message: '¿Pasás el lead a Negociación?', icon: 'fas fa-handshake', confirmText: 'Pasar a Negociación' })
+                : confirm('¿Pasar el lead a Negociación?');
+              if (confirmMove) {
+                await window.supabaseClient
+                  .from('leads')
+                  .update({ stage: 'negociacion', updated_at: new Date().toISOString() })
+                  .eq('id', newLeadId)
+                  .in('stage', ['visita_realizada']);
+                showToast('Lead movido a Negociación', 'success');
+              }
             }
           }
         } catch (_) { logError('Visita: falló mover lead a Negociación:', _); }
@@ -2341,8 +2357,15 @@ window.adminApp.editVisit = async function (id) {
       /* 28/11/2026: envío AUTOMÁTICO al check-out. Antes dependía de que el
          agente aceptara un confirm: en 10 encuestas en toda la historia, 0
          finalizadas. El botón "Encuesta" del panel sigue disponible para
-         reenviar, y el cron cierra el ciclo a los 7 días sin respuesta. */
-      if (v?.lead_id && v?.property_id && window.BH_CRM && typeof window.BH_CRM.sendSurvey === 'function' && window.BH_CRM.waNumber(v.client_phone)) {
+         reenviar, y el cron cierra el ciclo a los 7 días sin respuesta.
+         2026-12-09: pasa por el MISMO helper que el resto de los cierres
+         (negociación + encuesta) ⇒ un único comportamiento en todo el panel. */
+      if (v?.lead_id && window.BH_CRM && typeof window.BH_CRM.trasCerrarVisita === 'function') {
+        try {
+          await window.BH_CRM.trasCerrarVisita(v.lead_id, id, null);
+          showToast('Encuesta de visita abierta en WhatsApp.', 'info');
+        } catch (_) { logError('Post-checkout:', _); }
+      } else if (v?.lead_id && v?.property_id && window.BH_CRM && typeof window.BH_CRM.sendSurvey === 'function' && window.BH_CRM.waNumber(v.client_phone)) {
         try {
           await window.BH_CRM.sendSurvey(
             { id: v.lead_id, full_name: v.client_name, whatsapp: v.client_phone, phone: v.client_phone },

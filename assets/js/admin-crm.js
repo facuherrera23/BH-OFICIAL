@@ -2063,18 +2063,27 @@ function showSurveyPropertyPicker(lead, props, panel) {
   });
 }
 
-/* Tras completar la visita: ofrecer mandar la encuesta en el momento. */
-async function offerSurveyAfterVisit(leadId, visitId, panel, openEarly) {
-  var vr = await db().from('visits').select('property_id, properties(title)').eq('id', visitId).single();
-  if (vr.error || !vr.data || !vr.data.property_id) return;
-  var lr = await db().from('leads').select('id, full_name, whatsapp, phone').eq('id', leadId).single();
-  if (lr.error || !lr.data) return;
-  var lead = lr.data;
-  if (!waNumber(lead.whatsapp) && !waNumber(lead.phone)) return;
-  /* 28/11/2026: automático tras la visita (el panel y la Agenda usan este
-     mismo camino). El cron `survey-reminders-daily` cierra el ciclo si no
-     hay respuesta; el botón "Encuesta" del lead sigue sirviendo para reenviar. */
-  await sendSurveyForProperty(lead, vr.data.property_id, (vr.data.properties && vr.data.properties.title) || '', panel, openEarly);
+/* Tras completar la visita: ofrecer mandar la encuesta en el momento.
+   `popupPre` (opcional): pestaña ya abierta por el llamador — se usa para que
+   el popup del WhatsApp se abra ANTES del diálogo de negociación (el popup
+   blocker mata las ventanas abiertas después de un await/interacción). */
+async function offerSurveyAfterVisit(leadId, visitId, panel, openEarly, popupPre) {
+  var popup = popupPre || null;
+  try {
+    var vr = await db().from('visits').select('property_id, properties(title)').eq('id', visitId).single();
+    if (vr.error || !vr.data || !vr.data.property_id) { if (popup) { try { popup.close(); } catch (_) {} } return; }
+    var lr = await db().from('leads').select('id, full_name, whatsapp, phone').eq('id', leadId).single();
+    if (lr.error || !lr.data) { if (popup) { try { popup.close(); } catch (_) {} } return; }
+    var lead = lr.data;
+    if (!waNumber(lead.whatsapp) && !waNumber(lead.phone)) { if (popup) { try { popup.close(); } catch (_) {} } return; }
+    /* 28/11/2026: automático tras la visita (el panel y la Agenda usan este
+       mismo camino). El cron `survey-reminders-daily` cierra el ciclo si no
+       hay respuesta; el botón "Encuesta" del lead sigue sirviendo para reenviar. */
+    await sendSurveyForProperty(lead, vr.data.property_id, (vr.data.properties && vr.data.properties.title) || '', panel, openEarly, popup);
+  } catch (e) {
+    if (popup) { try { popup.close(); } catch (_) {} }
+    throw e;
+  }
 }
 
 /* ── Encuesta de visita (HOJA DE VISITA) ── */
@@ -2119,13 +2128,16 @@ async function visitaCompletada(leadId, propId) {
   } catch (_) { return null; }
 }
 
-async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly) {
+async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly, popupPre) {
   /* 28/11/2026: en el envío automático abrimos la pestaña ANTES de cualquier
      await. Chrome mantiene la "transient user activation" ~5 s desde el clic
      del agente; después de 3 queries + clipboard el popup puede ser bloqueado
-     (mismo patrón de wa-handoff). La URL se escribe sobre esa pestaña abajo. */
-  var popup = null;
-  if (openEarly) {
+     (mismo patrón de wa-handoff). La URL se escribe sobre esa pestaña abajo.
+     `popupPre` (opcional): si el llamador ya abrió la pestaña (p. ej. el
+     cierre de visita abre el popup ANTES del diálogo de negociación), se
+     reutiliza esa en vez de abrir otra. */
+  var popup = popupPre || null;
+  if (openEarly && !popup) {
     try { popup = window.open('about:blank', '_blank'); } catch (_) { popup = null; }
   }
   try {
@@ -5402,7 +5414,7 @@ async function openDuplicados() {
 /* markLeadContacted se publica porque admin-crm-tasks.js (que carga ANTES
    que este archivo) lo necesita al completar una tarea: es el punto único
    que registra contacto, cierra la tarea de SLA y recalcula el followup. */
-window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
+window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
 
 /* --- Generación de token portal desde CRM (en modo propietarios) --- */
 (function () {
@@ -5611,7 +5623,12 @@ async function updateVisitStatus(visitId, newStatus, leadId, panel, cancelReason
     if (newStatus === 'cancelada' && cancelReason) patch.cancel_reason = cancelReason;
     var r = await db().from('visits').update(patch).eq('id', visitId);
     if (r.error) throw new Error(r.error.message);
-    if (newStatus === 'completada') { try { await db().from('leads').update({ stage: 'visita_realizada' }).eq('id', leadId); } catch (e) { console.warn('[crm] stage after visita:', e.message); } }
+    /* 2026-12-09: la etapa del lead la manda la DB (trigger
+       trg_visits_lead_completed_auto: sólo 'visita_agendada' → 'visita_realizada';
+       NUNCA pisa 'negociacion' ni un cierre). El JS ya NO hace update({stage}) →
+       antes bajaba de 'negociacion' a 'visita_realizada' al marcar "Fui" en una
+       visita vieja, y además se saltaba el trigger si el lead no estaba en
+       'visita_agendada'. */
     if (newStatus === 'completada' && leadId) {
       try {
         await db().from('lead_activities').insert([{ lead_id: leadId, activity_type: 'note', title: 'Resultado de la visita', description: visitOutcome }]);
@@ -5629,7 +5646,8 @@ async function updateVisitStatus(visitId, newStatus, leadId, panel, cancelReason
     }
     toast('Visita ' + (VISIT_STATUS_LABELS[newStatus] || newStatus).toLowerCase() + '.', 'success');
     if (newStatus === 'completada' && leadId) {
-      try { await offerSurveyAfterVisit(leadId, visitId, panel, true); } catch (e) { console.warn('[crm] oferta encuesta:', e && e.message); }
+      /* 2026-12-09: un ÚNICO camino de cierre (negociación + encuesta). */
+      try { await trasCerrarVisita(leadId, visitId, panel); } catch (e) { console.warn('[crm] post-cierre de visita:', e && e.message); }
     }
     closeDetailPanel();
     openDetailPanel(leadId);
@@ -5681,9 +5699,9 @@ async function cerrarVisitaRapido(visitId, accion) {
   var up = await db().from('visits').update(patch).eq('id', visitId);
   if (up.error) throw new Error(up.error.message);
 
-  if (accion === 'fui' && v.lead_id) {
-    try { await db().from('leads').update({ stage: 'visita_realizada' }).eq('id', v.lead_id); } catch (_) {}
-  }
+  /* 2026-12-09: la etapa la pone la DB (trigger), no el JS. Antes el update
+     forzado bajaba de 'negociacion' a 'visita_realizada' al marcar "Fui" en una
+     visita vieja. */
   if (v.lead_id) {
     try {
       await db().from('lead_activities').insert([{
@@ -5696,9 +5714,74 @@ async function cerrarVisitaRapido(visitId, accion) {
   }
   toast(accion === 'fui' ? 'Visita marcada como realizada.' : 'Visita marcada como no asistió.', 'success');
   if (accion === 'fui' && v.lead_id) {
-    try { await offerSurveyAfterVisit(v.lead_id, visitId, null, true); } catch (_) {}
+    /* 2026-12-09: un ÚNICO camino de cierre (negociación + encuesta). */
+    try { await trasCerrarVisita(v.lead_id, visitId, null); } catch (_) {}
   }
   return v;
+}
+
+/* ── FIX 2026-12-09: UN ÚNICO CAMINO al cerrar una visita ────────────────────
+   El flujo se contradecía según DÓNDE se cerraba:
+     · Ficha del lead, botón "Completar…"  → lead a 'visita_realizada', sin preguntar nada.
+     · Ficha del lead / Agenda, botón "Fui" (1 clic) → idem.
+     · Agenda, modal de la visita → `confirm()` NATIVO "¿Mover a Negociación?" y
+       de ahí el lead saltaba DIRECTO a 'negociacion' (sin pasar por
+       'visita_realizada').
+     · Agenda, check-out ("Salida registrada") → ni negociaba ni preguntaba nada.
+   Dos acciones idénticas → resultados distintos. Ahora los CUATRO caminos
+   (ficha "Completar…", ficha "Fui", Agenda 1-clic, modal y check-out de la
+   Agenda) hacen EXACTAMENTE lo mismo:
+     1) la visita queda 'completada' ⇒ la DB mueve el lead a 'visita_realizada'
+        (trigger trg_visits_lead_completed_auto: sólo desde 'visita_agendada';
+        NUNCA se pisa 'negociacion' ni un cierre),
+     2) se pregunta con el DIÁLOGO DEL PANEL (no confirm() nativo) si el lead
+        pasa a 'negociacion',
+     3) se ofrece la encuesta de visita (hoja de visita).
+   La etapa del lead la manda la DB: el JS ya NO hace `update({stage})` al
+   cerrar — antes lo pisaba a la fuerza y bajaba de 'negociacion' a
+   'visita_realizada' al marcar "Fui" en una visita vieja. */
+async function trasCerrarVisita(leadId, visitId, panel) {
+  if (!leadId) return;
+  /* La pestaña del WhatsApp de la encuesta se abre ANTES de cualquier await y
+     ANTES del diálogo de negociación: el popup blocker mata las ventanas
+     abiertas después de una interacción del usuario (mismo patrón de wa-handoff
+     y de la encuesta post-visita). Si al final no se usa, se cierra. */
+  var popup = null;
+  try { popup = window.open('about:blank', '_blank'); } catch (_) { popup = null; }
+  try {
+    var lr = await db().from('leads').select('id, stage, full_name').eq('id', leadId).maybeSingle();
+    if (lr.error || !lr.data) { if (popup) { try { popup.close(); } catch (_) {} } return; }
+
+    /* 2) ¿Negociación? Sólo si la DB dejó el lead en 'visita_realizada'
+       (si ya estaba en 'negociacion' o en un cierre, no se toca nada). */
+    if (lr.data.stage === 'visita_realizada') {
+      var ok = typeof window.showConfirmDialog === 'function'
+        ? await window.showConfirmDialog({
+            title: 'Visita realizada',
+            message: '¿Pasás el lead a Negociación?',
+            icon: 'fas fa-handshake',
+            confirmText: 'Pasar a Negociación'
+          })
+        : confirm('¿Pasar el lead a Negociación?');
+      if (ok) {
+        /* El filtro de etapa evita la carrera: si otro usuario movió el lead
+           entre la lectura y el update, no se pisa. */
+        var up = await db()
+          .from('leads')
+          .update({ stage: 'negociacion', updated_at: new Date().toISOString() })
+          .eq('id', leadId)
+          .in('stage', ['visita_realizada']);
+        if (up.error) toast('No se pudo mover el lead a Negociación: ' + up.error.message, 'error');
+        else toast('Lead movido a Negociación.', 'success');
+      }
+    }
+
+    /* 3) Encuesta de visita (hoja de visita): exige visita completada. */
+    try { await offerSurveyAfterVisit(leadId, visitId, panel || null, true, popup); } catch (_) { if (popup) { try { popup.close(); } catch (_) {} } }
+  } catch (e) {
+    if (popup) { try { popup.close(); } catch (_) {} }
+    console.warn('[crm] post-cierre de visita:', e && e.message);
+  }
 }
 
 /* Reprograma la visita N días hacia adelante, a la misma hora. */
