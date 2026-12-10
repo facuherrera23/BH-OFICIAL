@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>harness alquileres — copia exportada autocontenida (10/12/2026)</title>
+</head>
+<body>
+<!-- El core en carga sólo toca document.querySelector('header') (hh).
+     El header replica los botones del shell real (alquileres.html): los que
+     tiene que conservar la copia exportada. -->
+<header style="height:40px"><span id="per"></span>
+<button class="s" onclick="mesMas(-1)">◀</button><button class="s" onclick="mesMas(1)">Cerrar mes y pasar al siguiente ▶</button>
+<button class="s" onclick="vista='res';render()">Resumen</button><button class="s" onclick="HM=ym();vista='hist';render()">Historial / Excel</button>
+<button class="s" onclick="imprimirTodo('o')">Todas las órdenes</button><button class="s" onclick="imprimirTodo('l')">Todas las liquidaciones</button>
+<button onclick="guardarArchivo()">💾 Guardar</button><button class="s" onclick="descargarCopia()">⬇ Descargar copia</button>
+<button class="s" onclick="exportar()">Respaldo (.json)</button><span id="est"></span>
+</header>
+
+<!-- La copia exportada usa estos contenedores: los mismos del shell -->
+<div id="al"></div>
+<main>
+  <select id="sel"></select>
+  <section id="v"></section>
+</main>
+<div id="print"></div>
+<script type="application/json" id="datos">null</script>
+
+<!-- Core REAL (sin el controlador: acá no hay nube, como en una copia) -->
+<script src="../../assets/js/alquileres-core.js"></script>
+
+<script>
+/* Overrides de la capa UI: la prueba es del ARCHIVO, no de la pantalla.
+   Function declarations: la última gana (mismo patrón que el app). */
+function render() {}
+function tot() {}
+function est() {}
+function guardarArchivo() {}
+window.confirm = () => true;
+window.alert = (t) => { (window.__ALERTS = window.__ALERTS || []).push(String(t)); };
+
+const PROP = {
+  id: 'prop-export-1', cod: 'EX-1', dir: 'CALLE DE PRUEBA 123', inq: 'PERSONA DE PRUEBA',
+  prop: 'PROPIETARIO DE PRUEBA', alq: 123456, hon: 10, ini: '2026-01-01', fin: '2027-01-01',
+  act: 4, svProp: true, modo: '', notas: 'nota de prueba', ult: '',
+  sv: { agua: { on: true, n: 1, monto: 1000, prop: false, pp: true, ka: 0, kc: 0, kv: 0 } },
+  ex: [], idx: {},
+};
+
+window.__RUN = async function () {
+  const out = {};
+  try {
+    /* Estado mínimo pero real */
+    S = {
+      corr: { n: 'INMOBILIARIA PRUEBA', d: 'DIRECCION PRUEBA', t: 'Tel 0351', b: '', v1: 10, v2: 20, rec: 20, dAgua: 10 },
+      m: 9, y: 2026, vista: 'res', sel: null,
+      props: [JSON.parse(JSON.stringify(PROP))],
+      hist: {}, pagos: {}, live: {}, sig: {},
+    };
+    bhInitS(S);
+    FID = 'usuario-de-prueba';
+
+    /* ══ 1) El transform del core encuentra sus 3 anclajes ═════════ */
+    const src = await coreSrcTexto();
+    out.tieneSrc = !!src;
+    out.anclasOk = !!(src && coreParaStandalone(src));
+    out.anclasFallas = src ? (coreParaStandalone(src) === null) : true;
+
+    /* ══ 2) El documento exportado ═══════════════════════════════ */
+    const html = await docExportable([], Date.now());
+    out.htmlOk = html.indexOf('<!DOCTYPE html>') === 0;
+    out.largo = html.length;
+
+    /* datos embebidos */
+    const m = html.match(/<script type="application\/json" id="datos">([\s\S]*?)<\/script>/);
+    out.tieneDatos = !!m;
+    let j = null;
+    try { j = JSON.parse(m[1]); } catch (e) { out.errParse = String(e); }
+    out.datosParsean = !!j;
+    out.datosConEstado = !!(j && j.S && j.S.props && j.S.props.length === 1);
+    out.datosConProp = !!(j && j.S && j.S.props[0] && j.S.props[0].cod === 'EX-1');
+    out.datosConId = !!(j && j.id === 'usuario-de-prueba');
+
+    /* el core va INLINE (si no, el archivo no funciona) */
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const inline = [...doc.querySelectorAll('script')].filter(s => !s.getAttribute('src') && s.type !== 'application/json');
+    out.coreInline = inline.length === 1 && inline[0].textContent.indexOf("document.getElementById('datos').textContent") >= 0;
+    out.coreInlineConRecup = inline.length === 1 && inline[0].textContent.indexOf('RECUP=false') >= 0;
+
+    /* la nube NO debe estar en la copia (se mira el DOM, no strings: el core
+       puede mencionar "alquileres-app.js" en un comentario) */
+    out.sinScriptsExternos = doc.querySelectorAll('script[src]').length === 0;
+    out.sinSupabase = doc.querySelectorAll('script[src*="supabase"]').length === 0;
+    out.sinApp = doc.querySelectorAll('script[src*="alquileres-app"]').length === 0;
+    out.sinCsp = doc.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length === 0;
+    out.sinGate = doc.querySelectorAll('#alqGate,#alqConflict,#alqSnaps,#alqOwners').length === 0;
+    out.sinOverlays = doc.querySelectorAll('#alqSnaps,#alqOwners,#alqConflict').length === 0;
+    out.sinBotonesNube = doc.querySelectorAll('[onclick^="alqSnapsOpen"],[onclick^="alqOwnersOpen"]').length === 0;
+
+    /* los botones del standalone tienen que seguir */
+    out.botonCopia = doc.querySelectorAll('[onclick="descargarCopia()"]').length === 1;
+    out.botonCerrarMes = doc.querySelectorAll('[onclick="mesMas(1)"]').length === 1;
+    out.botonOrdenes = doc.querySelectorAll('[onclick="imprimirTodo(\'o\')"]').length === 1;
+    out.botonRespaldo = doc.querySelectorAll('[onclick="exportar()"]').length === 1;
+
+    out.html = html;
+    out.ok = true;
+  } catch (e) {
+    out.err = (e && e.stack) || String(e);
+  }
+  return out;
+};
+
+/* Descarga real (la que dispara el botón "⬇ Descargar copia") */
+window.__DESCARGAR = async function () {
+  return await descargarCopia();
+};
+</script>
+</body>
+</html>

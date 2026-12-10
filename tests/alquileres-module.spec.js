@@ -34,11 +34,13 @@ test.describe('alquileres-core.js — core portado del standalone', () => {
   let core;
   test.beforeAll(() => { core = read('assets/js/alquileres-core.js'); });
 
-  test('sin estado embebido: EMB=null y cero referencias a #datos', () => {
+  test('el MÓDULO no arranca con estado embebido (EMB=null); el #datos sólo se usa al exportar', () => {
     expect(core).toContain('const EMB=null;');
-    expect(core.includes("getElementById('datos')")).toBe(false);
     // El estado ya NO nace de localStorage legacy (adm/adm2): lo carga el controlador.
     expect(core.includes("localStorage.getItem('adm")).toBe(false);
+    // ...pero la copia exportada ("⬇ Descargar copia") SÍ lee #datos: lo usa el
+    // transform del core (coreParaStandalone), NO el arranque del módulo.
+    expect(core).toContain("document.getElementById('datos').textContent");
   });
 
   test('expone bhInitS (el controlador normaliza el estado de la nube)', () => {
@@ -322,7 +324,8 @@ test.describe('alquileres.html — página standalone', () => {
   test.beforeAll(() => { html = read('alquileres.html'); });
 
   test('sin el JSON de 12MB embebido ni el script inline de 187KB', () => {
-    expect(html.includes('id="datos"')).toBe(false);
+    // El #datos existe pero VACÍO (lo usa la copia exportada; en el módulo no lleva datos).
+    expect(html).toMatch(/<script type="application\/json" id="datos">null<\/script>/);
     expect(html.length, 'la página debe quedar liviana (< 60KB)').toBeLessThan(60000);
   });
 
@@ -1195,13 +1198,20 @@ test.describe('alquileres — port alquileres2 (MOD-REC / MOD-ACT / MOD-OK)', ()
     for (const c of ['#fee2e2', '#f3f4f6', '#f8fafc', '#fffbeb', '#dcfce7', '#eef2ff']) expect(html).not.toContain(c);
   });
 
-  test('no vuelve el bootstrap/persistencia standalone de alquileres2', () => {
-    expect(core).not.toContain('guardarArchivo0');
-    expect(core).not.toContain('descargarCopia');
-    expect(core).not.toContain('const nomArchT');
+  test('el módulo NO vuelve al bootstrap standalone; la copia exportada SÍ lo arma', () => {
+    // El MÓDULO sigue arrancando desde la nube (EMB=null, FID del usuario).
+    expect(core).toContain('const EMB=null;');
     expect(core).not.toMatch(/FID\s*=\s*nid\(\)/);
     expect(core).toContain('if(S){render();tot();est();restaurarAdj()}');
     expect(core).toContain('if(window.__ALQ_SYNC)window.__ALQ_SYNC()');
+    // ...pero "⬇ Descargar copia" (paridad con el standalone del empleador,
+    // alquileres2.html del 06/12/2026) arma un HTML autocontenido: el core
+    // inline con el bootstrap EMB/RECUP + los datos en #datos.
+    expect(core).toContain('async function descargarCopia');
+    expect(core).toContain('async function guardarArchivo0');
+    expect(core).toContain('function coreParaStandalone');
+    expect(core).toContain('async function docExportable');
+    expect(core).toContain('const nomArchT');
   });
 
   test('behavioral: actCalc acumula compuesto y recNum/recTotal parsean importes', () => {
@@ -1535,5 +1545,121 @@ test.describe('alquileres — auditoría 08/12/2026 (fixes aplicados)', () => {
 
     /* mezclarHist() tolera un mes null en el historial (m-6) */
     expect(core).toContain("const d=(S.hist[k]||[]).find(x=>x.k=='o'&&x.cod==p.cod);");
+  });
+});
+
+// ============================================================================
+// COPIA EXPORTADA AUTOCONTENIDA (10/12/2026) — paridad con el standalone del
+// empleador (alquileres2.html, 06/12/2026): el standalone tenía "⬇ Descargar
+// copia" (bajaba un HTML con TODOS los datos y adjuntos, que se abre solo).
+// El módulo cloud lo había perdido al portar. Behavioral: el core REAL arma el
+// archivo en Chromium y el archivo generado SE ABRE y muestra los datos.
+// ============================================================================
+test.describe('alquileres — copia exportada autocontenida (⬇ Descargar copia)', () => {
+  let core, app, html;
+  test.beforeAll(() => {
+    core = read('assets/js/alquileres-core.js');
+    app = read('assets/js/alquileres-app.js');
+    html = read('alquileres.html');
+  });
+
+  test('el botón "⬇ Descargar copia" existe en el módulo', () => {
+    expect(html).toContain('onclick="descargarCopia()"');
+    expect(html).toContain('⬇ Descargar copia');
+  });
+
+  test('"💾 Guardar" sigue guardando en la nube (el controlador pisa al core)', () => {
+    expect(app).toMatch(/function guardarArchivo\(\) \{[\s\S]*?syncNow\(\)/);
+    // el core NO guarda en la nube: su guardarArchivo delega en la exportación
+    expect(core).toMatch(/async function guardarArchivo\(\)\{return await guardarArchivo0\(\)\}/);
+  });
+
+  test('la copia NO se lleva la nube (scripts, gate, overlays ni CSP)', () => {
+    expect(core).toContain("c.querySelectorAll('script').forEach(n=>n.remove());");
+    expect(core).toContain('meta[http-equiv="Content-Security-Policy"]');
+    expect(core).toContain("['#alqGate','#alqConflict','#alqSnaps','#alqOwners']");
+    expect(core).toContain('[onclick^="alqSnapsOpen"],[onclick^="alqOwnersOpen"]');
+  });
+
+  test('behavioral: el archivo exportado se abre SOLO y muestra los datos', async ({ page }) => {
+    const errores = [];
+    page.on('pageerror', e => errores.push(String(e && e.message || e)));
+    await page.goto('/tests/helpers/alquileres-export-harness.html');
+    const res = await page.evaluate(() => window.__RUN());
+    expect(res.err, 'el harness no debe lanzar errores: ' + JSON.stringify(res && Object.keys(res))).toBeUndefined();
+    expect(res.ok).toBe(true);
+    expect(errores, 'sin pageerror en el browser').toEqual([]);
+
+    expect(res.tieneSrc).toBe(true);
+    expect(res.anclasOk, 'el transform del core debe encontrar sus 3 anclajes').toBe(true);
+    expect(res.htmlOk).toBe(true);
+    expect(res.tieneDatos).toBe(true);
+    expect(res.datosParsean).toBe(true);
+    expect(res.datosConEstado).toBe(true);
+    expect(res.datosConProp, 'la prop debe viajar embebida').toBe(true);
+    expect(res.datosConId).toBe(true);
+    expect(res.coreInline, 'el core tiene que ir INLINE (si no el archivo no funciona)').toBe(true);
+    expect(res.coreInlineConRecup).toBe(true);
+    expect(res.sinScriptsExternos, 'la copia no puede depender de archivos externos').toBe(true);
+    expect(res.sinSupabase).toBe(true);
+    expect(res.sinApp).toBe(true);
+    expect(res.sinCsp).toBe(true);
+    expect(res.sinGate).toBe(true);
+    expect(res.sinOverlays).toBe(true);
+    expect(res.sinBotonesNube).toBe(true);
+    expect(res.botonCopia, 'la copia se puede volver a bajar').toBe(true);
+    expect(res.botonCerrarMes).toBe(true);
+    expect(res.botonOrdenes).toBe(true);
+    expect(res.botonRespaldo).toBe(true);
+
+    /* ── LA PRUEBA REAL: se abre el archivo generado y tiene que mostrar
+       los datos, sin internet y sin el panel ── */
+    const exportado = res.html;
+    const errores2 = [];
+    const page2 = await page.context().newPage();
+    page2.on('pageerror', e => errores2.push(String(e && e.message || e)));
+    await page2.setContent(exportado, { waitUntil: 'load' });
+    await page2.waitForTimeout(400);
+    const v = await page2.evaluate(() => {
+      const sel = document.querySelector('#sel');
+      const sec = document.querySelector('#v');
+      return {
+        per: (document.querySelector('#per') || {}).textContent || '',
+        opciones: sel ? sel.options.length : 0,
+        texto: (sec ? sec.textContent : '').replace(/\s+/g, ' ').slice(0, 600),
+      };
+    });
+    expect(errores2, 'la copia no debe tirar errores al abrir: ' + errores2.join(' | ')).toEqual([]);
+    expect(v.opciones, 'la copia debe cargar las propiedades en el selector').toBeGreaterThan(0);
+    expect(v.texto, 'la copia debe mostrar la prop embebida').toContain('EX-1');
+    expect(v.per, 'la copia debe mostrar el período (m=9 → Octubre)').toContain('Octubre');
+    await page2.close();
+  });
+});
+
+// ============================================================================
+// PARIDAD CON EL STANDALONE DEL EMPLEADOR (10/12/2026)
+// El módulo es el HTML que le dio Dani (alquileres2.html, untracked) portado
+// al panel. Este guard corre el comparador función-por-función y botón-por-
+// botón: si el standalone trae algo que el módulo no tiene, FALLA.
+// Si el archivo no está (CI no lo tiene: es del empleador), se saltea.
+// ============================================================================
+test.describe('alquileres — paridad con el standalone del empleador', () => {
+  test('el módulo tiene TODAS las funciones y todos los botones de alquileres2.html', () => {
+    test.skip(!fs.existsSync(path.join(ROOT, 'alquileres2.html')),
+      'el standalone del empleador no está en este repo (no se versiona)');
+    const { spawnSync } = require('child_process');
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'alquileres-paridad.mjs')],
+      { cwd: ROOT, encoding: 'utf8' });
+    expect(r.status, 'la paridad debe dar 0:\n' + (r.stdout || '') + (r.stderr || '')).toBe(0);
+    expect(r.stdout || '').toContain('Todo en paridad');
+  });
+
+  test('el manifiesto de paridad está versionado y registra el standalone portado', () => {
+    const m = JSON.parse(read('docs/alquileres/standalone-alquileres2.json'));
+    expect(m.archivo).toBe('alquileres2.html');
+    expect(m.hash, 'hash sha256 del standalone portado').toMatch(/^[a-f0-9]{64}$/);
+    expect(m.funciones_sin_portar, 'no quedó ninguna función sin portar').toEqual([]);
+    expect(m.botones_sin_portar, 'no quedó ningún botón sin portar').toEqual([]);
   });
 });

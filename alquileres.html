@@ -155,7 +155,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <small style="flex:1 1 100%;font-size:11.5px;color:var(--mut);line-height:1.45;margin:2px 0 6px">Los datos se guardan solos al escribir: no hace falta cerrar el mes para que queden guardados. «Cerrar mes» genera el Historial (documentos PDF) del mes y pasa al siguiente — después podés volver atrás y seguir trabajando sin perder nada.</small>
 <button class="s" onclick="vista='res';render()">Resumen</button><button class="s" onclick="HM=ym();vista='hist';render()">Historial / Excel</button>
 <button class="s" onclick="imprimirTodo('o')">Todas las órdenes</button><button class="s" onclick="imprimirTodo('l')">Todas las liquidaciones</button>
-<button onclick="guardarArchivo()" title="Guardar en la nube (alquileres_state)">💾 Guardar</button><span id="est" style="font-size:12px;font-weight:700"></span>
+<button onclick="guardarArchivo()" title="Guardar en la nube (alquileres_state)">💾 Guardar</button><button class="s" onclick="descargarCopia()" title="Descarga una copia de TODO el módulo en un solo archivo HTML (con los datos y los adjuntos). Se puede abrir después sin internet y sin el panel.">⬇ Descargar copia</button><span id="est" style="font-size:12px;font-weight:700"></span>
 <button class="s" onclick="exportar()">Respaldo (.json)</button><button class="s" onclick="$('#fi').click()">Cargar datos de otro archivo</button>
 <button class="s" onclick="alqSnapsOpen()" title="Respaldos automáticos guardados al cerrar cada mes">☁ Respaldos</button>
 <button class="s" onclick="alqOwnersOpen()" title="Vincular cada propietario con su ficha del CRM para publicar liquidaciones en su portal">Propietarios</button>
@@ -163,6 +163,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <div id="al"></div>
 <main><div class="card selc" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div style="flex:1;min-width:240px"><label>PROPIEDAD CON LA QUE ESTÁS TRABAJANDO</label><select id="sel" onchange="elegir(this.value)"></select></div><button onclick="nueva()">+ Propiedad</button><button class="s" onclick="elegir('__rec')">🧾 Recibo de honorarios</button><!-- MOD-REC: botón de acceso --><button class="s" onclick="elegir('__ind')">📈 Índices</button><!-- MOD-ACT: botón índices --><button class="s" onclick="vista='corr';render()">Datos de la inmobiliaria</button></div><section id="v"><div class="card" style="text-align:center;color:#8E9BAE">Conectando con la base de datos…</div></section></main>
 <div id="print" class=""></div>
+<!-- Datos embebidos: los usa la copia exportada ("⬇ Descargar copia") para
+     arrancar sola, con el estado y los adjuntos embebidos. -->
+<script type="application/json" id="datos">null</script>
 
 
 
@@ -227,7 +230,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <script defer src="assets/vendor/supabase-js.umd.js?v=1"></script>
 <script defer src="assets/js/config.js?v=321"></script>
 <script defer src="assets/js/supabase-client.js?v=325"></script>
-<script defer src="assets/js/alquileres-core.js?v=23"></script>
+<script defer src="assets/js/alquileres-core.js?v=24"></script>
 <script defer src="assets/js/alquileres-app.js?v=16"></script>
 
 </body>

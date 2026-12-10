@@ -548,19 +548,75 @@ const idbAll=async()=>{const d=await idb();return new Promise((ok,no)=>{const q=
 const b64=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(b)});
 const nomArch=()=>String(S.m+1).padStart(2,'0')+'_'+MES[S.m].toLowerCase()+'_'+S.y+'_administracion-alquileres.html';
 async function restaurarAdj(){if(!EMB||!EMB.adj)return;for(const a of EMB.adj){try{if(!(await idbDo('get',a.k))){const b=await(await fetch(a.d)).blob();await idbDo('put',a.k,b)}}catch(e){}}}
-async function guardarArchivo(){let h=null;
- if(window.showSaveFilePicker){try{h=await showSaveFilePicker({suggestedName:nomArch(),id:'adm-alquileres',types:[{description:'Archivo de administración (HTML)',accept:{'text/html':['.html']}}]})}catch(e){if(e&&e.name=='AbortError')return false;h=null}}
- const t=Date.now();S.vista=vista;const adj=[];
- try{for(const x of await idbAll())adj.push({k:x.k,d:await b64(x.v)})}catch(e){}
- const j=JSON.stringify(S),c=document.documentElement.cloneNode(true);
+/* ══ EXPORTAR A HTML AUTOCONTENIDO ═══════════════════════════════════════════
+   Paridad con el standalone del empleador (alquileres2.html, 06/12/2026):
+   el standalone tenía DOS acciones de archivo que el módulo cloud había
+   perdido al portar:
+     · "💾 Guardar archivo" → bajaba un HTML con TODOS los datos y adjuntos
+     · "⬇ Descargar copia"  → lo mismo, sin pedir carpeta (va directo a Descargas)
+   En el módulo, "💾 Guardar" guarda en la nube (alquileres-app.js RE-DECLARA
+   guardarArchivo → syncNow). Por eso la exportación vive en guardarArchivo0():
+   un nombre que el override de la nube NO pisa. Dentro de la copia exportada
+   (sin nube) guardarArchivo() vuelve a bajar el HTML, como en el standalone. */
+const nomArchT=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return nomArch().replace('.html','_'+p(d.getDate())+'-'+p(d.getMonth()+1)+'_'+p(d.getHours())+'-'+p(d.getMinutes())+'.html')};
+let SINPICK=false;
+/* El source del core, preparado para arrancar como HTML standalone: lee los
+   datos embebidos (#datos) → EMB → S. Si el source no matchea los 3 anclajes
+   se CORTA la exportación (nunca generar un archivo roto). */
+function coreParaStandalone(src){
+ const a="const EMB=null;",b="const EMB=(()=>{try{return JSON.parse(document.getElementById('datos').textContent)}catch(e){return null}})();";
+ const c="let FID='legacy',S=null,LAST=null,DIRTY=true,SAVEDAT='';",d="let FID=(EMB&&EMB.id)||'legacy',S=(EMB&&EMB.S)?EMB.S:null,RECUP=false,LAST=null,DIRTY=true,SAVEDAT='';";
+ const e="if(S){render();tot();est();restaurarAdj()}",f="if(S){try{bhInitS(S)}catch(_){}render();tot();est();restaurarAdj()}";
+ if(src.indexOf(a)<0||src.indexOf(c)<0||src.indexOf(e)<0)return null;
+ return src.replace(a,b).replace(c,d).replace(e,f)}
+/* Source del core: en el módulo se busca el <script src>; dentro de una copia
+   exportada el core ya está inline → null (se reusa el propio documento). */
+async function coreSrcTexto(){const t=document.querySelector('script[src*="alquileres-core.js"]');if(!t)return null;try{const r=await fetch(t.src,{cache:'no-store'});return await r.text()}catch(e){return null}}
+/* Arma el documento autocontenido: el core va INLINE (si no, el archivo
+   descargado no tendría JS), los datos van en #datos y se sacan la nube
+   (Supabase, config, app), el gate, los overlays y la CSP (la CSP del módulo
+   bloquearía el fetch de los adjuntos data: y los scripts inline). */
+async function docExportable(adj,t){
+ const c=document.documentElement.cloneNode(true);
+ /* Se van TODOS los scripts (los externos de la nube y los inline): la copia
+    se arma con un único script inline —el core— y los datos en #datos. */
+ c.querySelectorAll('script').forEach(n=>n.remove());
+ ['#alqGate','#alqConflict','#alqSnaps','#alqOwners'].forEach(s=>{const n=c.querySelector(s);if(n)n.remove()});
+ c.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(n=>n.remove());
+ c.querySelectorAll('.btn-back-panel,#gateBack').forEach(n=>n.remove());
+ c.querySelectorAll('[onclick^="alqSnapsOpen"],[onclick^="alqOwnersOpen"]').forEach(n=>n.remove());
  for(const q of ['#v','#al','#sel','#print','#fx','#per'])if(c.querySelector(q))c.querySelector(q).innerHTML='';
- c.querySelector('#print').className='';c.querySelector('#est').textContent='';c.querySelector('#est').setAttribute('style','font-size:12px;font-weight:700');
- c.querySelectorAll('script[src],style#pgs,.off').forEach(n=>n.remove());
- c.querySelector('#datos').textContent=JSON.stringify({id:FID,saved:t,S:JSON.parse(j),adj}).replace(/</g,'\\u003c');
- const blob=new Blob(['<!DOCTYPE html>\n'+c.outerHTML],{type:'text/html'});
+ if(c.querySelector('#print'))c.querySelector('#print').className='';
+ if(c.querySelector('#est')){c.querySelector('#est').textContent='';c.querySelector('#est').setAttribute('style','font-size:12px;font-weight:700')}
+ /* Los datos van PRIMERO y el core al FINAL del body (como el standalone):
+    el core arranca solo apenas se parsea el script, y para eso el DOM
+    (header, #sel, #v) tiene que existir ya. */
+ const body=c.querySelector('body')||c;
+ let d=c.querySelector('#datos');
+ if(!d){d=document.createElement('script');d.type='application/json';d.id='datos';body.appendChild(d)}
+ d.textContent=JSON.stringify({id:FID,saved:t,S:JSON.parse(JSON.stringify(S)),adj}).replace(/</g,'\\u003c');
+ const src=await coreSrcTexto();
+ if(src){const st=coreParaStandalone(src);if(!st)throw new Error('el módulo cambió y no puedo preparar la copia: actualizá la página y probá de nuevo');
+  const sc=document.createElement('script');sc.textContent=st;body.appendChild(sc)}
+ return '<!DOCTYPE html>\n'+c.outerHTML}
+async function guardarArchivo0(){let h=null;
+ if(window.showSaveFilePicker&&!SINPICK){try{h=await showSaveFilePicker({suggestedName:nomArchT(),id:'adm-alquileres',types:[{description:'Archivo de administración (HTML)',accept:{'text/html':['.html']}}]})}catch(e){if(e&&e.name=='AbortError')return false;h=null}}
+ const eq=document.getElementById('est');if(eq)eq.textContent='Preparando la copia…';
+ const t=Date.now();S.vista=vista;const adj=[];let adjFalla='';
+ try{const ts=await Promise.race([idbAll(),new Promise((_,no)=>setTimeout(()=>no(new Error('el navegador no respondió al leer los adjuntos (10 s)')),10000))]);for(const x of ts)adj.push({k:x.k,d:await b64(x.v)})}catch(e){adjFalla=String(e&&e.message||e)}
+ if(adjFalla&&!confirm('No pude leer los archivos adjuntos ('+adjFalla+').\n\nPuedo guardar igual los datos SIN los adjuntos (los PDF/imágenes del archivo anterior no se incluirían).\n\n¿Guardar sin adjuntos?\n(Cancelar = no guardo nada)')){est();return false}
+ let html='';try{html=await docExportable(adj,t)}catch(e){alert('No pude armar la copia: '+(e&&e.message||e));est();return false}
+ const blob=new Blob([html],{type:'text/html'});
  if(h){try{const w=await h.createWritable();await w.write(blob);await w.close()}catch(e){alert('No pude escribir el archivo: '+(e&&e.message||e));return false}}
- else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nomArch();a.click()}
- LAST=j;DIRTY=false;SAVEDAT=new Date(t).toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'});try{localStorage.setItem(dk(),JSON.stringify({saved:t,j}))}catch(e){}est();return true}
+ else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=SINPICK?nomArchT():nomArch();a.click();setTimeout(()=>{try{URL.revokeObjectURL(a.href)}catch(e){}},4000)}
+ const j=JSON.stringify(S);LAST=j;DIRTY=false;SAVEDAT=new Date(t).toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'});try{localStorage.setItem(dk(),JSON.stringify({saved:t,j}))}catch(e){}est();return true}
+/* "⬇ Descargar copia" (standalone): el mismo archivo, directo a Descargas
+   (sin diálogo de carpeta). */
+async function descargarCopia(){SINPICK=true;try{return await guardarArchivo0()}finally{SINPICK=false}}
+/* En el MÓDULO esta función la re-declara el controlador (guarda en la nube).
+   Sólo se usa dentro de la copia exportada, donde "Guardar" vuelve a bajar
+   el HTML — igual que en el standalone. */
+async function guardarArchivo(){return await guardarArchivo0()}
 function exportar(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download=`alquileres_${S.y}-${String(S.m+1).padStart(2,'0')}.json`;a.click()}
 async function importar(f){if(!f)return;
  if(/\.html?$/i.test(f.name)){const t=await f.text(),m=t.match(/<script type="application\/json" id="datos">([\s\S]*?)<\/script>/);let j=null;try{j=m&&JSON.parse(m[1])}catch(e){}
