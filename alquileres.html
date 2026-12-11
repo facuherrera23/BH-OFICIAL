@@ -132,8 +132,11 @@ input[type=checkbox]{accent-color:var(--acc)}
 .atl{display:grid;gap:8px;overflow-x:auto;padding-bottom:6px}.atl .alab{margin:6px 0 0;text-align:left}
 .at{border:2px solid var(--line);border-radius:8px;padding:6px 8px;background:rgba(255,255,255,.03);text-align:center}
 .at.cy{border-color:#f59e0b;background:rgba(245,158,11,.10)}
+.at.rd{border-color:#dc2626;background:rgba(220,38,38,.12)}
 .at.pv{opacity:.55;background:rgba(255,255,255,.02)}
 .at.fu{opacity:.55;background:rgba(255,255,255,.02)}
+/* azul: va DESPUÉS de .pv para que el fondo azul gane (la opacidad sigue atenuando) */
+.at.bl{border-color:#3b82f6;background:rgba(59,130,246,.12)}
 .at.nx{border-color:#16a34a;background:rgba(22,163,74,.10)}
 .am{font-weight:700;font-size:12px}.ai{display:flex;align-items:center;gap:4px;margin-top:4px}.ai input{text-align:right;padding:4px 6px}
 .ai input:disabled{background:rgba(245,158,11,.15)}
@@ -230,7 +233,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <script defer src="assets/vendor/supabase-js.umd.js?v=1"></script>
 <script defer src="assets/js/config.js?v=321"></script>
 <script defer src="assets/js/supabase-client.js?v=325"></script>
-<script defer src="assets/js/alquileres-core.js?v=25"></script>
+<script defer src="assets/js/alquileres-core.js?v=26"></script>
 <script defer src="assets/js/alquileres-app.js?v=16"></script>
 
 </body>

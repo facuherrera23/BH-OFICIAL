@@ -76,25 +76,25 @@ window.__RUN = function () {
 
     /* 4) FICHA con panel MOD-ACT + OK */
     const p = S.props.find(x => x.cod == '5-2');
-    p.act = 2; p.ini = '2026-01-01'; p.ultYM = ''; // ciclo controlado (bimestral)
+    p.act = 2; p.ini = '2026-08-01'; p.ultYM = ''; p.pend = false; // bimestral: el ciclo ROJO (Ago/Sep 2026) se aplica en Octubre 2026
     elegir(p.id);
     out.fichaPanel = !!document.getElementById('actp');
     out.fichaOkChk = document.getElementById('v').innerHTML.includes('okc');
     out.panelTotales = !!document.getElementById('act_c1') && !!document.getElementById('act_new');
     const pl = actPlan(p);
-    out.plan = !!pl && pl.n === 2;
-    // ciclo actual: los 2 meses previos a U (Sep/Oct 2026)
-    const c1 = actCalc(p, pl).c1.L.map(t => t.k);
-    out.c1Meses = c1.join(',');
-    c1.forEach(k => actSet(k, '10'));
-    out.actSetGuarda = c1.every(k => p.idx[k] && p.idx[k].v === '10');
-    out.sinFaltantes = actCalc(p, actPlan(p)).c1.miss === 0;
-    out.acumulado = Math.abs(actCalc(p, actPlan(p)).c1.tot - 21) < 1e-9;
+    out.plan = !!pl && pl.n === 2 && pl.due === true;
+    // el ciclo que se aplica AHORA es el ROJO = los 2 meses previos (Ago/Sep 2026)
+    const c0 = actCalc(p, pl).c0.L.map(t => t.k);
+    out.c0Meses = c0.join(',');
+    c0.forEach(k => actSet(k, '10'));
+    out.actSetGuarda = c0.every(k => p.idx[k] && p.idx[k].v === '10');
+    out.sinFaltantes = actCalc(p, actPlan(p)).c0.miss === 0;
+    out.acumulado = Math.abs(actCalc(p, actPlan(p)).c0.tot - 21) < 1e-9;
     out.nuevoPrevisto = Math.round(actNuevo(p, actCalc(p, actPlan(p))) * 100) / 100 === Math.round(p.alq * 1.21 * 100) / 100;
     // repetir mes anterior
-    actRep(c1[1], true);
-    out.repite = Math.abs(actCalc(p, actPlan(p)).c1.tot - 21) < 1e-6;
-    actRep(c1[1], false);
+    actRep(c0[1], true);
+    out.repite = Math.abs(actCalc(p, actPlan(p)).c0.tot - 21) < 1e-6;
+    actRep(c0[1], false);
 
     /* 5) Aplicar / Deshacer */
     const antes = p.alq;

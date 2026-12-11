@@ -523,6 +523,20 @@ Cada HTML tiene su meta CSP propia. Al agregar cualquier recurso externo (API, t
 - **Guard**: `tests/alquileres-module.spec.js` (109 tests) + `tests/helpers/alquileres-export-harness.html` (behavioral: arma el archivo con el core real y **lo abre** para verificar que muestra los datos solo).
 - ⚠️ **La copia exportada sólo lleva los adjuntos PROPIOS**: `adm_files` (IndexedDB) es una base local **ÚNICA del navegador** → si otro usuario usó la misma máquina, sus archivos quedan ahí. `guardarArchivo0()` filtra con `alqOwnedAdjKeys()` (el mismo criterio que usa el upload a Storage; lo define el controlador). Sin el filtro, la copia se llevaría los archivos ajenos.
 
+## Módulo ALQUILERES — el ciclo de actualización del alquiler (MOD-ACT v4, 10/12/2026)
+
+> Pedido del empleador: *"quiero que arregles el CICLO que está en Actualización cuatrimestral/trimestral del alquiler, no refleja correctamente los datos"*, con **13 audios** + la **planilla manuscrita** (foto). La regla está **confirmada** (no adivinar): el panel anterior era una **ventana rolling** heredada del standalone de Dani.
+
+- **LA REGLA**: bloques de N meses (`p.act`) **anclados al inicio del contrato** (`p.ini` = `YYYY-MM-DD` → usar `slice(0,7)`): bloque *k* = `[ini+k·N , ini+(k+1)·N−1]`. La actualización se aplica **al inicio de cada bloque** (*k*≥1) con los **índices del bloque anterior** (*k*−1), **total compuesto** (`alq × Π(1+pct/100)`), y **"repetir mes anterior"** (`p.idx[mes].r`, marca `*`) si el índice aún no se publicó.
+- **COLORES**: 🔴 **ROJO = bloque k−1** (su % compuesto es el que **dio el alquiler vigente**, ya aplicado o a aplicar ahora) · 🟡 **AMARILLO = bloque k** (los meses que se cobran ahora; su % es **la próxima actualización**) · 🔵 **AZUL = bloque k+1**.
+- **Modelo único**: `actBloques(p)` calcula todo (`k/U/prox/R/Y/B`, `aplicado`, `vigente`, `r`, `atrasado`) y lo consumen `actPlan/actCalc/actTexto/actNuevo/restoAct/actPanel/actRefresh/actAplicar/indView/avisosAuto/snapO/mesMas`. `p.ultYM` = mes del último ajuste; el bloque está resuelto si `ultYM ∈ [U, U+N)`.
+- **La ventana ROJA queda CONGELADA al aplicar** (`p.actSnap={U,meses,rep,tot,simple}`): lo aplicado es un hecho y NO se recalcula si después cambia el índice de un mes pasado (caso real 2-0: el empleador aplicó **7,52 %** con Sep repetido; la serie global de hoy daría 7,81 %). Va dentro de `p.actUndo` (Deshacer la restaura).
+- **Contrato que nunca actualizó → NO se exige aumento retroactivo**: `vigente = !!p.ultYM || k <= 1` (caso 5-2, ini 2024 y sin ajustes). El panel lo muestra como referencia y "Alquiler nuevo" = el actual.
+- **"Aplicar actualización"** aplica **sólo el ciclo ROJO** y sólo si `pl.due` (se eliminó el "aplicar antes de tiempo"). "Mantener" resuelve sin aumento (`p.ult='sin cambio en …'`). La notificación sale en la orden mientras `pl.aplicado && p.actNt!==false` y describe el **ciclo ROJO**.
+- **Sin migración**: todo en el JSONB `alquileres_state` (`S.ind`, `p.idx`, `p.ini`, `p.act`, `p.ultYM`, `p.actSnap`).
+- **Verificado contra producción (dic 2026)**: 4-0 ROJO [Sep Oct Nov*] = **6,40 %** · 5-1 ROJO [May Jun Jul Ago] = **8,04 %**, próxima **Ene 2027** · 3-0 → **Mar 2027** · 2-1 ROJO [Jul Ago Sep Oct] / AMAR [Nov Dic Ene Feb] / AZUL [Mar Abr May Jun]. **La planilla fila por fila.** (Ojo: en la planilla la primera fila es **2-1**; el 2-0 tiene su propia ventana [Jun Jul Ago Sep], aplicada en Oct con **+7,52 %** según su propia notificación histórica.)
+- **Guard**: `tests/alquileres-act-ciclo.spec.js` (8 behaviorales con el core real) + `tests/alquileres-module.spec.js` (MOD-ACT v4). Si tocás el core: `node scripts/alquileres-paridad.mjs` + `npm run bump` + suite completa.
+
 ## ⚠️ Identificadores no declarados = ReferenceError (bug real 2026-11-27, "suggestHtml is not defined")
 
 - **Síntoma**: el usuario reportó en producción `Error al cargar prospecto: suggestHtml is not defined` al abrir **CUALQUIER** lead del CRM. El panel lateral se quedaba en "Cargando..." y el toast mostraba el error.

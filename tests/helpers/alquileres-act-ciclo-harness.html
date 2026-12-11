@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>harness alquileres — ciclo de actualización MOD-ACT v4 (regla del empleador, audios 7/9/10/13)</title>
+</head>
+<body>
+<header style="height:40px"></header>
+<!-- DOM mínimo que el core espera para renderizar -->
+<span id="per"></span>
+<select id="sel"></select>
+<div id="al"></div>
+<section id="v"></section>
+<div id="tot"></div>
+<div id="print"></div>
+<span id="est"></span>
+
+<!-- Core REAL del módulo -->
+<script src="../../assets/js/alquileres-core.js"></script>
+
+<script>
+function guardarArchivo() {}
+function restaurarAdj() {}
+window.confirm = () => true;
+window.alert = () => {};
+window.prompt = () => null;
+
+/* Recibe {mes:'yyyy-mm' o {m,y}, ind:{'yyyy-mm':'pct'}, props:[...]} y devuelve
+   las filas del modelo de bloques (ROJO/AMARILLO/AZUL) de cada propiedad. */
+window.__RUN = function (arg) {
+  const out = { filas: [] };
+  try {
+    const s = { props: JSON.parse(JSON.stringify(arg.props)), ind: JSON.parse(JSON.stringify(arg.ind || {})), corr: {}, hist: {} };
+    if (typeof arg.mes === 'string') { s.y = +arg.mes.slice(0, 4); s.m = +arg.mes.slice(5, 7) - 1; } else { s.m = arg.mes.m; s.y = arg.mes.y; }
+    S = s; bhInitS(S);
+    out.mes = ym();
+    for (const p of S.props) {
+      if (!norm(p) || !(p.act > 0)) continue;
+      const pl = actPlan(p); if (!pl) { out.filas.push({ cod: p.cod, plan: null }); continue; }
+      const C = actCalc(p, pl), w = C.aplicable || { miss: 0, tot: 0 };
+      const ms = L => L.map(t => t.k + (t.eff == null ? '' : ':' + t.eff) + (t.rep ? '*' : ''));
+      out.filas.push({
+        cod: p.cod, act: p.act, ini: p.ini, ultYM: p.ultYM || '', k: pl.k, due: !!pl.due, aplicado: !!pl.aplicado,
+        vigente: !!pl.vigente, atrasado: pl.atrasado, r: pl.r, prox: actMN(pl.prox),
+        rojo: ms(C.c0.L), rojoTot: C.c0.tot, amarillo: ms(C.c1.L), amarilloTot: C.c1.tot, azul: ms(C.c2.L), azulTot: C.c2.tot,
+        miss: w.miss, aplicable: C.aplica, alq: p.alq, nuevo: actNuevo(p, C), texto: actTexto(pl, C)
+      });
+    }
+    out.ok = true;
+  } catch (e) { out.err = (e && e.stack) || String(e); }
+  return out;
+};
+</script>
+</body>
+</html>

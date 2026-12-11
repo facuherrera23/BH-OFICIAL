@@ -124,12 +124,15 @@ function pagoBloque(k,tit,okTxt,medios,def,mes){const o=pmG(k,mes),on=!!o.ok,id=
 <div><label>Comprobante (PDF o foto)</label>${o.arch?`<small>${esc(o.arch)}</small><br><button class="s" onclick="verAdj('${kk}','${o.tipo||''}')">${PVW&&PVW.k==kk?'Ocultar':'Ver'}</button> <button class="d" onclick="pagoQuitar('${k}',${m})">Quitar</button>`:`<button class="s" onclick="document.getElementById('${id}').click()">Adjuntar comprobante</button>`}<input id="${id}" type="file" accept=".pdf,image/*" hidden onchange="pagoAdj('${k}',this.files[0],${m});this.value=''"></div></div>
 <div style="margin-top:8px"><label>Nota (ej.: pago manual en efectivo, quién lo recibió)</label><input value="${esc(o.nota||'')}" onchange="pagoS('${k}','nota',this.value,${m})"></div>${visor(kk)}</div>`}
 const mi=k=>(+k.slice(0,4))*12+(+k.slice(5,7)-1);
-function ultCambio(p){/* MOD-ACT v3: el ciclo se cuenta desde el ÚLTIMO AJUSTE CONFIRMADO (p.ultYM: lo setea Aplicar/Mantener/actUlt). Si no hay, desde el INICIO de contrato (p.ini). Solo si no hay ninguno se usa el historial. */
+function ultCambio(p){/* MOD-ACT v4: el ÚLTIMO AJUSTE CONFIRMADO (p.ultYM: lo setea Aplicar/Mantener/actManual/actUlt). Si no hay, desde el INICIO de contrato (p.ini). Solo si no hay ninguno se usa el historial. */
  if(p.ultYM)return p.ultYM;if(p.ini)return null;
  const H=S.hist||{};let prev=null,last=null;for(const k of Object.keys(H).sort()){const d=H[k].find(x=>x.k=='o'&&String(x.cod)==String(p.cod)),a=d&&d.L.find(l=>/^ALQUILER/i.test(l[0])),v=a?a[3]:null;if(v>0&&prev>0&&Math.abs(v-prev)>0.5)last=k;if(v>0)prev=v}
  return last}
-function restoAct(p){if(!norm(p)||!(p.act>0))return null;if(p.alq===''||p.pend)return 0;/* MOD-ACT: pendiente = ya corresponde */const u=ultCambio(p);if(u)return p.act-(mi(ym())-mi(u));
- if(p.ini){const[iy,im]=p.ini.split('-').map(Number),n=(S.y-iy)*12+(S.m-(im-1));if(n>0)return(p.act-n%p.act)%p.act}return null}
+/* MOD-ACT v4: meses hasta la PRÓXIMA actualización. La actualización se aplica
+   al INICIO de cada bloque (ver actBloques): si el bloque actual ya está
+   actualizado → r = meses que faltan para el próximo; si todavía no → r = 0
+   (corresponde este mes) o NEGATIVO (atrasada N meses). */
+function restoAct(p){if(!norm(p)||!(p.act>0))return null;if(p.alq===''||p.pend)return 0;const b=actBloques(p);if(!b)return null;return b.r}
 function alertas(){const v=[],pr=[],e=[];for(const p of S.props){const t={id:p.id,t:`${p.cod} ${p.dir}`},r=restoAct(p);
  if(r!==null){if(r<=0)e.push({...t,t:t.t+(r<0?` (atrasado ${-r} mes${r<-1?'es':''})`:'')});else if(r==1)pr.push(t)}
  if(p.fin){const[fy,fm]=p.fin.split('-').map(Number),d=(fy-S.y)*12+(fm-1-S.m);if(d<0)v.push({...t,t:t.t+` — vencido (${String(fm).padStart(2,'0')}/${fy})`});else if(d<=2)v.push({...t,t:t.t+(d==0?' — vence este mes':` — vence en ${d} mes${d>1?'es':''}`)})}}
@@ -170,49 +173,109 @@ function actFmt(n){return n.toLocaleString('es-AR',{minimumFractionDigits:2,maxi
 function actMesTxt(k){return MES[+k.slice(5)-1].toUpperCase()+' '+k.slice(0,4)}
 /* cuándo es la actualización: U = número de mes en que se aplica el aumento */
 
-/* ==== actPlan (alq2 L403) ==== */
-function actPlan(p){if(!norm(p)||!(p.act>0))return null;const r=restoAct(p);if(r===null)return null;const cu=mi(ym()),U=cu+Math.max(r,0);return{r,U,cu,n:+p.act,due:r<=0,from:cu-2*p.act,to:cu}}   /* ventana = los 2 ciclos de meses ya publicados, hasta el mes anterior al actual */
+/* ==== actBloques (v4 — la regla del ciclo del empleador, 10/12/2026) ====
+   Los bloques de N meses se anclan al INICIO DEL CONTRATO (p.ini):
+       bloque k = [ini + k*N , ini + (k+1)*N - 1]
+   La actualización se aplica al INICIO de cada bloque (k>=1) y usa los índices
+   del bloque ANTERIOR (k-1), con total compuesto; si el índice del mes todavía
+   no se publicó, se repite el valor del mes anterior ("= mes anterior").
+   Colores del panel: ROJO = bloque k-1 (la actualización ya aplicada o la que
+   corresponde), AMARILLO = bloque k (los meses que se cobran ahora),
+   AZUL = bloque k+1 (el que sigue). */
+function actBloques(p){if(!norm(p)||!(p.act>0))return null;const N=+p.act,cu=mi(ym());
+ let ini=p.ini?mi(p.ini.slice(0,7)):null;
+ if(ini===null){const u=ultCambio(p);if(!u)return null;ini=mi(u)+N}   /* sin inicio de contrato: se ancla en el bloque siguiente al último ajuste */
+ if(cu<ini)ini=cu;                                                     /* contrato que todavía no empieza */
+ const k=Math.max(0,Math.floor((cu-ini)/N)),U=ini+k*N,prox=U+N;
+ const aplicado=!(p.pend||p.alq==='')&&!!(p.ultYM&&mi(p.ultYM)>=U&&mi(p.ultYM)<prox);
+ /* El ciclo está VIGENTE si ya se aplicó alguna actualización (p.ultYM) o si lo
+    que está por vencer es la PRIMERA (k<=1). Si el contrato lleva varios ciclos
+    sin una sola actualización registrada, el módulo NO exige un aumento
+    retroactivo (caso 5-2: el alquiler nunca se movió): lo muestra como
+    referencia y deja que el empleador lo aplique si corresponde. */
+ const vigente=!!p.ultYM||k<=1;
+ return{n:N,cu,ini,k,U,prox,aplicado,vigente,hayCiclo:k>=1,
+  r:aplicado?(prox-cu):(k>=1&&vigente?-(cu-U):prox-cu),
+  atrasado:(k>=1&&vigente&&!aplicado)?(cu-U):0,
+  R:k>=1?{from:ini+(k-1)*N,to:ini+k*N}:null,
+  Y:{from:ini+k*N,to:ini+(k+1)*N},
+  B:{from:ini+(k+1)*N,to:ini+(k+2)*N}}}
+
+/* ==== actVence: ¿esta propiedad tiene una actualización pendiente? (marca en el selector/resumen) ==== */
+const actVence=p=>{if(p.pend)return true;const pl=actPlan(p);return!!(pl&&pl.due&&pl.vigente)};
+
+/* ==== actPlan (v4) ==== */
+function actPlan(p){if(!norm(p)||!(p.act>0))return null;const b=actBloques(p);if(!b)return null;
+ return{r:b.r,U:b.prox,prox:b.prox,cu:b.cu,n:b.n,due:b.hayCiclo&&b.vigente&&!b.aplicado,aplicado:b.aplicado,
+  vigente:b.vigente,hayCiclo:b.hayCiclo,atrasado:b.atrasado,ini:b.ini,k:b.k,U0:b.U,R:b.R,Y:b.Y,B:b.B}}
 /* arma los meses y los totales */
 
-/* ==== actCalc (alq2 L405) ==== */
-function actCalc(p,pl){const T=[];let prev=null;p.idx=p.idx||{};
- for(let i=pl.from;i<pl.to;i++){const k=actMN(i),o=p.idx[k]||{},cyc=i>=pl.to-pl.n?1:0,en=true,own=o.v!=null&&o.v!=='',vv=own?o.v:((S.ind||{})[k]||'');let eff,rep=false;   /* valor propio de la propiedad, o el general cargado en Índices */
-  if(o.r&&cyc&&prev!=null){eff=prev;rep=true}else eff=en?actPct(vv):null;
-  T.push({k,i,cyc,en,v:vv,src:own?'p':(vv!==''?'g':''),r:!!o.r,eff,rep});if(eff!=null)prev=eff}
- const comp=c=>{const L=T.filter(t=>t.cyc==c),miss=L.filter(t=>t.eff==null).length;return{L,miss,tot:Math.round((L.reduce((a,t)=>a*(1+(t.eff||0)/100),1)-1)*1e4)/100,simple:L.reduce((a,t)=>a+(t.eff||0),0)}};
- return{T,c0:comp(0),c1:comp(1)}}
+/* ==== actTipo: qué tipo de ajuste fue el último (suba / sin cambio / manual) ==== */
+function actTipo(p){if(!p.ultYM)return '';const u=(p.ult||'').toLowerCase();if(/^sin cambio/.test(u))return'mantener';if(/^manual/.test(u))return'manual';return'suba'}
+
+/* ==== actCalc (v4): los 3 bloques del ciclo (ROJO / AMARILLO / AZUL) ==== */
+function actCalc(p,pl){p.idx=p.idx||{};const G=S.ind||{},L={r:[],y:[],b:[]};let prev=null;
+ /* MOD-ACT v4: si el ciclo ya se aplicó, la ventana ROJA queda CONGELADA
+    (p.actSnap): lo que se aplicó en su momento es un hecho, aunque después se
+    cargue o se corrija un índice de un mes ya pasado. */
+ const snap=(pl.aplicado&&p.actSnap&&p.actSnap.U===pl.U0)?p.actSnap:null;
+ const walk=(bloque,arr,cong)=>{if(!bloque)return;for(let i=bloque.from;i<bloque.to;i++){
+   const k=actMN(i),o=p.idx[k]||{},own=o.v!=null&&o.v!=='',vv=own?o.v:(G[k]||'');
+   let eff=null,rep=false;
+   if(cong&&snap&&snap.meses&&snap.meses[k]!=null){eff=snap.meses[k];rep=!!(snap.rep&&snap.rep[k])}
+   else if(o.r&&prev!=null){eff=prev;rep=true}else eff=actPct(vv);
+   arr.push({k,i,v:vv,src:own?'p':(vv!==''?'g':''),r:!!o.r,eff,rep,frozen:!!cong});
+   if(eff!=null)prev=eff}};
+ walk(pl.R,L.r,!!snap);walk(pl.Y,L.y,false);walk(pl.B,L.b,false);
+ const comp=a=>{const miss=a.filter(t=>t.eff==null).length;
+  return{L:a,miss,tot:Math.round((a.reduce((x,t)=>x*(1+(t.eff||0)/100),1)-1)*1e4)/100,simple:a.reduce((x,t)=>x+(t.eff||0),0)}};
+ const c0=comp(L.r),c1=comp(L.y),c2=comp(L.b);
+ /* el ciclo que se aplica: el ROJO si corresponde ahora; el AMARILLO si el
+    ciclo ya está resuelto (es la ventana de la PRÓXIMA actualización); ninguno
+    si el contrato no tiene actualizaciones registradas. */
+ const aplica=pl.due?'ahora':(pl.vigente?'prox':null);
+ return{T:[...L.r,...L.y,...L.b],r:c0,y:c1,b:c2,c0,c1,c2,due:!!pl.due,vigente:!!pl.vigente,snap,aplica,
+  aplicable:pl.due?c0:(pl.vigente?c1:null)}}
+
 /* texto de la notificación (sale en la orden de pago) */
 
-/* ==== actTexto (alq2 L412) ==== */
-function actTexto(pl,C){const L=C.c1.L,any=L.some(t=>t.rep);
- return['ACTUALIZACION '+actFrec(pl.n).toUpperCase(),L.map(t=>actMesTxt(t.k).replace(' ',(t.rep?'*':'')+' ')+' = '+(t.eff==null?'___':actFmt(t.eff))+' %').join('   '),'TOTAL ACUMULADO '+actFmt(C.c1.tot)+' %'+(any?' *':''),any?'* SE REPITE VALOR DEL MES ANTERIOR PARA CALCULAR EL AUMENTO':''].filter(Boolean).join('\n')}
+/* ==== actTexto (v4): la notificación del ciclo ROJO (el que define el alquiler vigente) ==== */
+function actTexto(pl,C){const L=C.c0.L;if(!L.length)return '';const any=L.some(t=>t.rep);
+ return['ACTUALIZACION '+actFrec(pl.n).toUpperCase(),L.map(t=>actMesTxt(t.k).replace(' ',(t.rep?'*':'')+' ')+' = '+(t.eff==null?'___':actFmt(t.eff))+' %').join('   '),'TOTAL ACUMULADO '+actFmt(C.c0.tot)+' %'+(any?' *':''),any?'* SE REPITE VALOR DEL MES ANTERIOR PARA CALCULAR EL AUMENTO':''].filter(Boolean).join('\n')}
 
-/* ==== actNuevo (alq2 L414) ==== */
-const actNuevo=(p,C)=>Math.round((+p.alq||0)*(1+C.c1.tot/100)*100)/100;
+/* ==== actNuevo (v4): el alquiler después del aumento que corresponde ==== */
+const actNuevo=(p,C)=>Math.round((+p.alq||0)*(1+(C.aplicable?C.aplicable.tot:0)/100)*100)/100;
 
 /* alquiler en blanco (archivos viejos): recupera el último valor del historial y deja la propiedad pendiente de actualizar */
 
 /* ==== actFix (alq2 L417) ==== */
 function actFix(p){if(p.modo!='cuenta'&&p.alq===''){let v=null;for(const k of Object.keys(S.hist||{}).sort().reverse()){const d=(S.hist[k]||[]).find(x=>x.k=='o'&&x.cod==p.cod),a=d&&d.L.find(l=>/^ALQUILER/i.test(l[0]));if(a&&a[3]!=null){v=a[3];break}}if(v!=null){p.alq=v;p.alqPrev=v}p.pend=true}}
 
-/* ==== actPanel (alq2 L418) ==== */
+/* ==== actRango: los meses de un bloque, en texto (para los rótulos) ==== */
+const actRango=L=>!L||!L.length?'—':L.length===1?actMesTxt(L[0].k):actMesTxt(L[0].k)+' – '+actMesTxt(L[L.length-1].k);
+
+/* ==== actPanel (v4): ROJO = ciclo aplicado (o a aplicar), AMARILLO = este ciclo, AZUL = el siguiente ==== */
 function actPanel(p){actFix(p);const pl=actPlan(p);
-/* MOD-ACT v3: datos del ciclo (inicio, cada cuántos meses, último ajuste, meses sin actualización) */
+/* MOD-ACT v4: datos del ciclo (inicio, cada cuántos meses, último ajuste, meses sin actualización) */
  const sin=actSin(p),cyc=`<div class="actb ainfo" style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end"><div><label>Inicio de contrato</label><b>${p.ini?fd(p.ini):'— cargarlo arriba —'}</b></div><div><label>Se actualiza cada</label><b>${p.act>0?p.act+' meses ('+actFrec(+p.act)+')':'— cargarlo arriba —'}</b></div><div><label>Último ajuste (mes)</label><input type="month" value="${p.ultYM||''}" onchange="actUlt(this.value)" style="width:auto"></div><div><label>Meses sin actualización</label><b style="font-size:1.2em">${sin===null?'—':sin}</b></div></div>`;
  if(!pl)return'<div id="actp">'+cyc+'<div class="actb ainfo">Para ver el panel de actualización cargá el <b>inicio de contrato</b> y cada cuántos meses se actualiza.</div></div>';
- const C=actCalc(p,pl),ap=!p.pend&&p.actYM==ym();let ban;
- if(p.pend||(pl.due&&!ap))ban=`<div class="actb ared"><b>⚠ ESTE MES CORRESPONDE ACTUALIZAR EL ALQUILER (${actMesTxt(ym())})</b><br>El alquiler que figura ahora (<b>${$$(p.alq)}</b>) es el <b>VALOR ANTERIOR</b>. Cargá los índices de abajo y tocá "Aplicar actualización".</div>`;
- else if(ap)ban=`<div class="actb agreen"><b>✔ Actualizado en ${actMesTxt(ym())}</b>: antes ${$$(p.alqPrev)} → ahora <b>${$$(p.alq)}</b> <button class="s" onclick="actDeshacer()">↩ Deshacer</button></div>`;
- else ban=`<div class="actb ainfo">Próxima actualización: <b>${actMesTxt(actMN(pl.U))}</b> (faltan ${pl.r} mes${pl.r==1?'':'es'}). Mientras tanto podés ir cargando los índices que se publiquen; si querés actualizar antes, también podés aplicar.</div>`;
- const tile=t=>{const[y,m]=t.k.split('-');return`<div class="at ${t.cyc?'cy':'pv'}"><div class="am">${MES[+m-1].slice(0,3).toUpperCase()} ${y}</div><div class="ai"><input inputmode="decimal" id="ai_${t.k}" class="${t.src=='g'?'ig':''}" value="${esc(t.rep?actFmt(t.eff):t.v)}" ${t.rep?'disabled':''} placeholder="0,00" oninput="actSet('${t.k}',this.value)"><span>%</span></div><div class="asrc">${t.rep?'repetido':t.src=='g'?'índice general':t.src=='p'?'cargado acá':'sin cargar'}</div>${t.cyc?`<label class="ar"><input type="checkbox" ${t.r?'checked':''} onchange="actRep('${t.k}',this.checked)"> = mes anterior</label>`:''}</div>`};
- const n=pl.n,U=actMN(pl.U),col=2*n+1;
+ const C=actCalc(p,pl),ap=pl.aplicado,w=C.aplicable||{miss:0,tot:0,L:[]},tipo=actTipo(p);let ban;
+ if(pl.due)ban=`<div class="actb ared"><b>⚠ CORRESPONDE ACTUALIZAR EL ALQUILER${pl.atrasado?' (atrasada '+pl.atrasado+' mes'+(pl.atrasado>1?'es':'')+')':''}</b><br>Se aplica el <b>ciclo ROJO</b> (${actRango(C.c0.L)}): <b>${actFmt(C.c0.tot)} %</b>. El alquiler que figura ahora (<b>${$$(p.alq)}</b>) es el <b>VALOR ANTERIOR</b>. Cargá los índices de abajo y tocá "Aplicar actualización".</div>`;
+ else if(p.pend)ban=`<div class="actb ared"><b>⚠ EL ALQUILER DE ESTA PROPIEDAD ESTÁ PENDIENTE</b><br>Figura el valor anterior (<b>${$$(p.alq)}</b>). Revisá el valor y aplicá la actualización que corresponda.</div>`;
+ else if(ap&&tipo=='mantener')ban=`<div class="actb agreen"><b>✔ Sin cambio en ${actMesTxt(p.ultYM)}</b> (el contrato quedó en el mismo valor).<br><small>La próxima actualización se aplica en <b>${actMesTxt(actMN(pl.prox))}</b> y usa el <b>ciclo AMARILLO</b> (${actRango(C.c1.L)}).</small></div>`;
+ else if(ap)ban=`<div class="actb agreen"><b>✔ ${tipo=='manual'?'Ajuste manual':'Actualizado'}${p.ultYM?' en '+actMesTxt(p.ultYM):''}</b>: antes ${$$(p.alqPrev)} → ahora <b>${$$(p.alq)}</b> <button class="s" onclick="actDeshacer()">↩ Deshacer</button><br><small>La próxima actualización se aplica en <b>${actMesTxt(actMN(pl.prox))}</b> y usa el <b>ciclo AMARILLO</b> (${actRango(C.c1.L)}).</small></div>`;
+ else if(!pl.vigente)ban=`<div class="actb ainfo"><b>Este contrato no tiene actualizaciones registradas</b> (arrancó el ${p.ini?fd(p.ini):'—'}).<br>El <b>ciclo ROJO</b> (${actRango(C.c0.L)}) daría <b>${actFmt(C.c0.tot)} %</b>, pero no se exige nada: si el contrato no actualiza, dejá el alquiler como está.</div>`;
+ else ban=`<div class="actb ainfo">La primera actualización se aplica en <b>${actMesTxt(actMN(pl.prox))}</b> (faltan ${pl.r} mes${pl.r==1?'':'es'}) y usa el <b>ciclo AMARILLO</b> (${actRango(C.c1.L)}). Mientras tanto podés ir cargando los índices que se publiquen.</div>`;
+ const tile=(t,cls)=>{const[y,m]=t.k.split('-'),frz=!!t.frozen;
+  return`<div class="at ${cls}"><div class="am">${MES[+m-1].slice(0,3).toUpperCase()} ${y}</div><div class="ai"><input inputmode="decimal" id="ai_${t.k}" class="${t.src=='g'?'ig':''}" value="${esc(frz||t.rep?actFmt(t.eff):t.v)}" ${frz||t.rep?'disabled':''} placeholder="0,00" oninput="actSet('${t.k}',this.value)"><span>%</span></div><div class="asrc">${frz?'aplicado':t.rep?'repetido':t.src=='g'?'índice general':t.src=='p'?'cargado acá':'sin cargar'}</div>${cls=='bl'||frz?'':`<label class="ar"><input type="checkbox" ${t.r?'checked':''} onchange="actRep('${t.k}',this.checked)"> = mes anterior</label>`}</div>`};
+ const n=pl.n,col=3*n;
  return`<div id="actp">${cyc}<div class="sub">Actualización ${actFrec(n)} del alquiler <button class="s" style="float:right;font-size:12px" onclick="elegir('__ind')">📈 Cargar índices de todos los meses</button></div>${ban}
  <div class="atl" style="grid-template-columns:repeat(${col},minmax(104px,1fr))">
-  <div class="alab" style="grid-column:span ${n}">CICLO ANTERIOR <small>(referencia)</small></div><div class="alab" style="grid-column:span ${n};color:var(--warn)">ESTE CICLO <small>(se usan para el aumento)</small></div><div class="alab" style="color:var(--ok)">APLICA EN</div>
-  ${C.c0.L.map(tile).join('')}${C.c1.L.map(tile).join('')}<div class="at nx"><div class="am">${actMesTxt(actMN(pl.due?pl.cu:pl.U))}</div><div class="aw" style="color:var(--ok)">► nuevo alquiler</div></div></div>
- <div class="atot"><div>Ciclo anterior<br><b id="act_c0">${actFmt(C.c0.tot)} %</b></div><div>Este ciclo — TOTAL ACUMULADO<br><b id="act_c1" style="font-size:22px">${actFmt(C.c1.tot)} %</b><br><small>suma simple: <span id="act_s">${actFmt(C.c1.simple)}</span> %</small></div><div>Alquiler actual<br><b>${$$(p.alq)}</b></div><div>Alquiler nuevo<br><b id="act_new" style="font-size:20px;color:var(--ok)">${$$(actNuevo(p,C))}</b></div></div>
- <div id="act_warn" style="color:var(--bad);font-weight:700;margin:6px 0">${C.c1.miss?'Faltan '+C.c1.miss+' índice(s) de este ciclo para poder aplicar.':''}</div>
- <div class="ac"><button id="act_btn" ${C.c1.miss?'disabled':''} onclick="actAplicar()">Aplicar actualización</button>${p.pend?'<button class="s" onclick="actMantener()">Mantener el mismo valor (este mes no se actualiza)</button>':''}<button class="s" onclick="actualizar()">Aplicar un % suelto</button></div>
+  <div class="alab" style="grid-column:span ${n};color:#fca5a5">${pl.aplicado?'CICLO APLICADO':'CICLO A APLICAR'} (ROJO) <small>(el que da el alquiler vigente)</small></div><div class="alab" style="grid-column:span ${n};color:var(--warn)">ESTE CICLO (AMARILLO) <small>(se cobra ahora)</small></div><div class="alab" style="grid-column:span ${n};color:#93c5fd">PRÓXIMO CICLO (AZUL)</div>
+  ${C.c0.L.map(t=>tile(t,'rd')).join('')}${C.c1.L.map(t=>tile(t,'cy')).join('')}${C.c2.L.map(t=>tile(t,'bl pv')).join('')}<div class="at nx"><div class="am">${pl.due?'AHORA':actMesTxt(actMN(pl.prox))}</div><div class="aw" style="color:var(--ok)">${pl.due?'► se actualiza ahora':'► nuevo alquiler'}</div></div></div>
+ <div class="atot"><div>${pl.aplicado?'Ciclo aplicado':'Ciclo a aplicar'} (ROJO)<br><b id="act_c0">${actFmt(C.c0.tot)} %</b><br><small>${actRango(C.c0.L)}</small></div><div>Este ciclo (AMARILLO) — TOTAL ACUMULADO<br><b id="act_c1" style="font-size:22px">${actFmt(C.c1.tot)} %</b><br><small>suma simple: <span id="act_s">${actFmt(C.c1.simple)}</span> %</small><br><small>${actRango(C.c1.L)}</small></div><div>Próximo ciclo (AZUL)<br><b id="act_b">${actFmt(C.c2.tot)} %</b><br><small>${actRango(C.c2.L)}</small></div><div>Alquiler actual<br><b>${$$(p.alq)}</b></div><div>Alquiler nuevo${C.aplica=='ahora'?' (ROJO)':C.aplica=='prox'?' (AMARILLO)':''}<br><b id="act_new" style="font-size:20px;color:var(--ok)">${$$(actNuevo(p,C))}</b></div></div>
+ <div id="act_warn" style="color:var(--bad);font-weight:700;margin:6px 0">${w.miss?'Faltan '+w.miss+' índice(s) del ciclo '+(pl.due?'ROJO':'AMARILLO')+(pl.due?' para poder aplicar.':' para la próxima actualización.'):''}</div>
+ <div class="ac"><button id="act_btn" ${w.miss||!pl.due?'disabled':''} onclick="actAplicar()">Aplicar actualización</button>${p.pend?'<button class="s" onclick="actMantener()">Mantener el mismo valor (sin aumento en este ciclo)</button>':''}<button class="s" onclick="actualizar()">Aplicar un % suelto</button></div>
  <div style="margin-top:10px"><label>NOTIFICACIÓN que sale en la orden de pago — se puede modificar a mano <span id="actNtLbl">${ap?(p.actNt!==false?'<b style="color:var(--ok)">(ya incluida en la orden de este mes)</b>':'<b style="color:var(--warn)">(NO se incluye en la orden de este mes — tildá "Incluir" si querés avisarlo)</b>'):'(se incluye en la orden al aplicar la actualización)'}</span></label>
  <textarea id="act_nt" rows="5" style="font:13px/1.5 Consolas,monospace" oninput="actNt(this.value)">${esc(p.actMan?p.actTxt:actTexto(pl,C))}</textarea>
  <div class="ac" style="margin-top:4px"><button class="s" onclick="actAuto()">↻ Texto automático (según los índices cargados)</button>${p.actMan?'<small style="color:var(--warn);align-self:center">editado a mano</small>':'<small style="color:var(--mut);align-self:center">se actualiza solo al cargar los índices</small>'}${ap?`<label style="display:flex;gap:6px;align-items:center;color:var(--ink);margin:0"><input type="checkbox" ${p.actNt!==false?'checked':''} onchange="cur().actNt=this.checked;save();actNtLabel()"> Incluir en la orden de este mes</label>`:''}</div></div></div>`}
@@ -220,9 +283,9 @@ function actPanel(p){actFix(p);const pl=actPlan(p);
 
 /* ==== actRefresh (alq2 L439) ==== */
 function actRefresh(){const p=cur(),pl=actPlan(p);if(!pl||!$('#act_c1'))return;const C=actCalc(p,pl);
- $('#act_c0').textContent=actFmt(C.c0.tot)+' %';$('#act_c1').textContent=actFmt(C.c1.tot)+' %';$('#act_s').textContent=actFmt(C.c1.simple);$('#act_new').textContent=$$(actNuevo(p,C));
- $('#act_warn').textContent=C.c1.miss?'Faltan '+C.c1.miss+' índice(s) de este ciclo para poder aplicar.':'';const b=$('#act_btn');if(b)b.disabled=!!C.c1.miss;
- if(!p.actMan){const t=actTexto(pl,C);$('#act_nt').value=t;if(p.actYM==ym())p.actTxt=t;saveSoon()}}
+ $('#act_c0').textContent=actFmt(C.c0.tot)+' %';$('#act_c1').textContent=actFmt(C.c1.tot)+' %';$('#act_s').textContent=actFmt(C.c1.simple);$('#act_b').textContent=actFmt(C.c2.tot)+' %';$('#act_new').textContent=$$(actNuevo(p,C));
+ const w=C.aplicable||{miss:0};$('#act_warn').textContent=w.miss?'Faltan '+w.miss+' índice(s) del ciclo '+(pl.due?'ROJO':'AMARILLO')+(pl.due?' para poder aplicar.':' para la próxima actualización.'):'';const b=$('#act_btn');if(b)b.disabled=!!w.miss||!pl.due;
+ if(!p.actMan){const t=actTexto(pl,C);$('#act_nt').value=t;if(pl.aplicado)p.actTxt=t;saveSoon()}}
 
 /* ==== actNt (alq2 L443) ==== */
 function actNt(v){const p=cur();p.actMan=true;p.actTxt=v;saveSoon()}
@@ -234,7 +297,7 @@ function actNt(v){const p=cur();p.actMan=true;p.actTxt=v;saveSoon()}
 function actNtLabel(){const p=cur(),el=document.getElementById('actNtLbl');if(!p||!el)return;el.innerHTML=p.actNt!==false?'<b style="color:var(--ok)">(ya incluida en la orden de este mes)</b>':'<b style="color:var(--warn)">(NO se incluye en la orden de este mes — tildá "Incluir" si querés avisarlo)</b>'}
 
 /* ==== actAuto (alq2 L444) ==== */
-function actAuto(){const p=cur(),pl=actPlan(p);p.actMan=false;if(p.actYM==ym())p.actTxt=actTexto(pl,actCalc(p,pl));save();render()}
+function actAuto(){const p=cur(),pl=actPlan(p);p.actMan=false;if(pl&&pl.aplicado)p.actTxt=actTexto(pl,actCalc(p,pl));save();render()}
 
 /* ==== actSet (alq2 L445) ==== */
 function actSet(k,v){const p=cur();p.idx=p.idx||{};const o=p.idx[k]=p.idx[k]||{},g=(S.ind||{})[k]||'';if(v===''||v===g)delete o.v;else o.v=v;saveSoon();actRefresh()}
@@ -243,17 +306,17 @@ function actSet(k,v){const p=cur();p.idx=p.idx||{};const o=p.idx[k]=p.idx[k]||{}
 function actRep(k,c){const p=cur();p.idx=p.idx||{};(p.idx[k]=p.idx[k]||{}).r=c;save();render()}
 
 /* ==== actAplicar (alq2 L447) ==== */
-function actAplicar(){const p=cur(),pl=actPlan(p),C=actCalc(p,pl);if(C.c1.miss)return;
+function actAplicar(){const p=cur(),pl=actPlan(p);if(!pl||!pl.due)return;const C=actCalc(p,pl),w=C.aplicable||{miss:0};if(w.miss)return;
  if(!(+p.alq>0)){const v=parseFloat(String(prompt('No tengo el alquiler vigente de esta propiedad. Escribí el alquiler actual (sin actualizar):')||'').replace(/\./g,'').replace(',','.'));if(!(v>0))return;p.alq=v;p.alqPrev=v}
- const n=actNuevo(p,C),aviso=p.actYM==ym()&&!p.pend?'\n\n⚠ Este mes ya se aplicó una actualización: se volvería a aplicar sobre el alquiler nuevo.':(!pl.due&&!p.pend?'\n\n⚠ Todavía no corresponde actualizar (faltan '+pl.r+' mes'+(pl.r==1?'':'es')+'). ¿Aplicar igual?':'');
- if(!confirm('Alquiler actual: '+$$(p.alq)+'\nActualización '+actFrec(pl.n)+': '+actFmt(C.c1.tot)+' %\nALQUILER NUEVO: '+$$(n)+aviso+'\n\n¿Aplicar?'))return;
- p.actUndo={alq:p.alq,ult:p.ult,ultYM:p.ultYM,pend:p.pend};p.alqPrev=p.alq;p.alq=n;p.pend=false;p.ult=actFmt(C.c1.tot)+'% en '+MES[S.m]+' '+S.y;p.ultYM=ym();if(!p.actMan)p.actTxt=actTexto(pl,C);p.actYM=ym();p.actNt=true;render()}
+ const n=Math.round((+p.alq||0)*(1+w.tot/100)*100)/100,aviso=p.pend?'\n\n⚠ Figura el valor anterior del alquiler: se está aplicando el aumento pendiente.':'';
+ if(!confirm('Alquiler actual: '+$$(p.alq)+'\nActualización '+actFrec(pl.n)+' — ciclo ROJO ('+actRango(w.L)+'): '+actFmt(w.tot)+' %\nALQUILER NUEVO: '+$$(n)+aviso+'\n\n¿Aplicar?'))return;
+ p.actUndo={alq:p.alq,ult:p.ult,ultYM:p.ultYM,pend:p.pend,actSnap:p.actSnap||null};p.alqPrev=p.alq;p.alq=n;p.pend=false;p.ult=actFmt(w.tot)+'% en '+MES[S.m]+' '+S.y;p.ultYM=ym();const meses={},rep={};w.L.forEach(t=>{meses[t.k]=t.eff;if(t.rep)rep[t.k]=1});p.actSnap={U:pl.U0,meses,rep,tot:w.tot,simple:w.simple};if(!p.actMan)p.actTxt=actTexto(pl,C);p.actYM=ym();p.actNt=true;render()}
 
 /* ==== actDeshacer (alq2 L452) ==== */
-function actDeshacer(){const p=cur();if(!p.actUndo||!confirm('¿Deshacer la actualización y volver al alquiler anterior?'))return;Object.assign(p,{alq:p.actUndo.alq,ult:p.actUndo.ult||'',ultYM:p.actUndo.ultYM||'',pend:p.actUndo.pend!==false,actYM:''});p.actUndo=null;render()}
+function actDeshacer(){const p=cur();if(!p.actUndo||!confirm('¿Deshacer la actualización y volver al alquiler anterior?'))return;Object.assign(p,{alq:p.actUndo.alq,ult:p.actUndo.ult||'',ultYM:p.actUndo.ultYM||'',pend:p.actUndo.pend!==false,actYM:'',actSnap:p.actUndo.actSnap||null});p.actUndo=null;render()}
 
 /* ==== actMantener (alq2 L453) ==== */
-function actMantener(){const p=cur();if(!confirm('Se deja el mismo alquiler este ciclo (por ejemplo, el contrato fijó el mismo valor). ¿Confirmar?'))return;p.pend=false;p.ultYM=ym();p.ult='sin cambio en '+MES[S.m]+' '+S.y;/* "mantener" = este mes NO hay aumento → si venía una actualización aplicada este mes, se limpia su notificación (si no, el PDF llevaba la notificación vieja y el panel mostraba el banner verde de otro aumento) */p.actYM='';p.actTxt='';p.actMan=false;render()}
+function actMantener(){const p=cur();if(!confirm('Se deja el mismo alquiler este ciclo (por ejemplo, el contrato fijó el mismo valor). ¿Confirmar?'))return;p.pend=false;p.ultYM=ym();const plA=actPlan(p);if(plA&&p.actSnap&&p.actSnap.U===plA.U0)p.actSnap=null;p.ult='sin cambio en '+MES[S.m]+' '+S.y;/* "mantener" = este mes NO hay aumento → si venía una actualización aplicada este mes, se limpia su notificación (si no, el PDF llevaba la notificación vieja y el panel mostraba el banner verde de otro aumento) */p.actYM='';p.actTxt='';p.actMan=false;render()}
 /* si el valor del alquiler se escribe a mano y cambia, se da por actualizado */
 
 /* ==== actUlt (alq2 L455) ==== */
@@ -272,11 +335,11 @@ function actPendConf(L){const q=L.filter(p=>p&&p.pend);return q.length?!confirm(
 /* ==== indView (alq2 L462) ==== */
 function indView(){const cu=mi(ym()),from=cu-14,ind=S.ind=S.ind||{};
  const bar=Array.from({length:14},(_,j)=>{const i=from+j,k=actMN(i),[y,m]=k.split('-');return`<div class="at ${j>=10?'cy':'pv'}"><div class="am">${MES[+m-1].slice(0,3).toUpperCase()} ${y}</div><div class="ai"><input inputmode="decimal" id="in_${k}" value="${esc(ind[k]||'')}" placeholder="0,00" oninput="indSet('${k}',this.value)"><span>%</span></div></div>`}).join('');
- const rows=S.props.filter(p=>norm(p)&&p.act>0).map(p=>{actFix(p);const pl=actPlan(p);if(!pl)return'';const C=actCalc(p,pl);const st=p.pend?'<b style="color:var(--bad)">⚠ ACTUALIZAR</b>':p.actYM==ym()?'<b style="color:var(--ok)">✔ actualizado</b>':'en '+pl.r+' mes'+(pl.r==1?'':'es');
-  return`<tr><td style="text-align:left"><a href="#" onclick="elegir('${String(p.id).replace(/[^a-zA-Z0-9_-]/g,'')}');return false">${esc(p.cod)} · ${esc(p.dir)}</a></td><td>${actFrec(pl.n)}</td><td>${C.c1.miss?'<span style="color:var(--bad)">faltan '+C.c1.miss+'</span>':'completo'}</td><td><b>${actFmt(C.c1.tot)} %</b></td><td>${$$(p.alq)}</td><td>${$$(actNuevo(p,C))}</td><td>${st}</td></tr>`}).join('');
+ const rows=S.props.filter(p=>norm(p)&&p.act>0).map(p=>{actFix(p);const pl=actPlan(p);if(!pl)return'';const C=actCalc(p,pl),w=C.aplicable||{miss:0};const st=p.pend||(pl.due&&pl.vigente)?'<b style="color:var(--bad)">⚠ ACTUALIZAR</b>':pl.aplicado?'<b style="color:var(--ok)">✔ actualizado</b>':(pl.due?'<span style="color:var(--mut)">sin actualizaciones registradas</span>':'en '+pl.r+' mes'+(pl.r==1?'':'es'));
+  return`<tr><td style="text-align:left"><a href="#" onclick="elegir('${String(p.id).replace(/[^a-zA-Z0-9_-]/g,'')}');return false">${esc(p.cod)} · ${esc(p.dir)}</a></td><td>${actFrec(pl.n)}</td><td>${w.miss?'<span style="color:var(--bad)">faltan '+w.miss+'</span>':'completo'}</td><td><b>${actFmt(C.c0.tot)} %</b><br><small>${actRango(C.c0.L)}</small></td><td><b>${actFmt(C.c1.tot)} %</b><br><small>${actRango(C.c1.L)}</small></td><td>${$$(p.alq)}</td><td>${$$(actNuevo(p,C))}</td><td>${st}</td></tr>`}).join('');
  return`<div class="card"><h3>📈 Índices mensuales (se cargan una sola vez)</h3><p style="margin:0 0 10px;color:var(--mut);font-size:13px">Cargá acá el % de cada mes cuando se publique. Aparece automáticamente en la barra de meses de todas las propiedades. La barra se va corriendo sola cada mes. Si en una propiedad necesitás otro valor, lo cambiás en su propia barra.</p>
  <div class="atl" style="grid-template-columns:repeat(14,minmax(100px,1fr))">${bar}</div></div>
- <div class="card"><h3>Estado de las actualizaciones</h3><table class="t"><tr><th style="text-align:left">Propiedad</th><th>Frecuencia</th><th>Índices del ciclo</th><th>Total acumulado</th><th>Alquiler actual</th><th>Alquiler nuevo</th><th>Estado</th></tr>${rows}</table></div>`}
+ <div class="card"><h3>Estado de las actualizaciones</h3><table class="t"><tr><th style="text-align:left">Propiedad</th><th>Frecuencia</th><th>Índices del ciclo</th><th>Ciclo ROJO (aplicado)</th><th>Ciclo AMARILLO (este)</th><th>Alquiler actual</th><th>Alquiler nuevo</th><th>Estado</th></tr>${rows}</table></div>`}
 
 /* ==== indSet (alq2 L469) ==== */
 function indSet(k,v){S.ind=S.ind||{};if(v==='')delete S.ind[k];else S.ind[k]=v;save()}
@@ -419,12 +482,12 @@ function recLimpiar(){S.rec=recNuevo();render()}
 
 function render(){S.props.forEach(actFix);/* MOD-ACT */$('#per').textContent=MES[S.m]+' '+S.y;save();
  let go=null,o='<option value="">— Elegí una propiedad —</option><option value="__rec">00 · RECIBOS / HONORARIOS (sin propiedad fija)</option>';/* MOD-REC: opción 00 del selector */
- for(const p of sorted()){if(own(p)!=go){if(go!==null)o+='</optgroup>';go=own(p);o+=`<optgroup label="Propietario ${esc(go)}: ${esc(p.prop||'sin nombre')}">`}o+=`<option value="${esc(p.id)}">${p.pend?'⚠ ACTUALIZAR · ':''}${esc(p.cod)} · ${esc(p.dir)}${p.inq?' — '+esc(p.inq):''}</option>`/* MOD-ACT: marca pendientes */}
+ for(const p of sorted()){if(own(p)!=go){if(go!==null)o+='</optgroup>';go=own(p);o+=`<optgroup label="Propietario ${esc(go)}: ${esc(p.prop||'sin nombre')}">`}o+=`<option value="${esc(p.id)}">${actVence(p)?'⚠ ACTUALIZAR · ':''}${esc(p.cod)} · ${esc(p.dir)}${p.inq?' — '+esc(p.inq):''}</option>`/* MOD-ACT: marca pendientes */}
  $('#sel').innerHTML=o+(go!==null?'</optgroup>':'');$('#sel').value=vista=='rec'?'__rec':(vista=='ind'?'__ind':(vista=='p'&&S.sel?S.sel:''));/* MOD-REC/MOD-ACT */
  {const A=alertas(),bx=(c,t,l)=>`<div class="ab ${c}"><h4>${t}</h4>${l.map(x=>`<div class="it" onclick="elegir('${String(x.id).replace(/[^a-zA-Z0-9_-]/g,'')}')">${esc(x.t)}</div>`).join('')}</div>`;$('#al').innerHTML=`<div class="alg">${bx('rojo','Próximo vencimiento de contrato',A.v)}${bx('amar','Actualizan el alquiler el mes próximo',A.p)}${bx('nar','Corresponde actualizar este mes',A.e)}</div>`}
  $('#v').innerHTML=vista=='res'?resumen():vista=='corr'?corr():vista=='hist'?hist():vista=='rec'?recView()/* MOD-REC */:vista=='ind'?indView()/* MOD-ACT */:ficha();if(FX.length&&vista=='p')verFX();if(WA&&vista=='p'&&WA.id==S.sel)verWa();if(CT&&vista=='p')verCt();tot()}
 function elegir(id){PVW=null;FX=[];CT=null;CV=null;WA=null;FM=null;if(id=='__rec'){vista='rec'}/* MOD-REC */else if(id=='__ind'){vista='ind'}/* MOD-ACT: pantalla de índices */else if(id){S.sel=id;vista='p'}else vista='res';render()}
-function resumen(){let H=0,T=0,N=0;const rows=sorted().map(p=>{const c=calc(p);H+=c.hon;if(!c.cuenta){T+=c.tot;N+=c.neto}return`<tr><td>${esc(p.cod)} ${esc(p.dir)}</td><td>${esc(p.inq)}${okTag(p)}${p.alq===''||p.pend?'<br><small style="color:var(--bad);font-weight:700">⚠ ACTUALIZAR ALQUILER'+(p.pend?' (figura el valor anterior)':'')+'</small>':''}</td>/* MOD-ACT: pendiente de actualizar */<td>${c.cuenta?'Saldo '+(c.fin<=0?'a favor: ':'a cobrar: ')+$$(Math.abs(c.fin)):$$(c.tot)}</td><td>${$$(c.hon)}</td><td>${c.cuenta?'—':$$(c.neto)}</td>${c.cuenta?'<td>—</td><td>—</td>':(()=>{const o=pagoG('inq:'+p.cod),w=pagoG('prop:'+own(p));return`<td>${cobroTxt('inq:'+p.cod,ym(),c.tot,1)}</td><td>${liqTxt('prop:'+own(p),ym(),1)}</td>`})()}</tr>`}).join('');
+function resumen(){let H=0,T=0,N=0;const rows=sorted().map(p=>{const c=calc(p);H+=c.hon;if(!c.cuenta){T+=c.tot;N+=c.neto}return`<tr><td>${esc(p.cod)} ${esc(p.dir)}</td><td>${esc(p.inq)}${okTag(p)}${(p.alq===''||actVence(p))?'<br><small style="color:var(--bad);font-weight:700">⚠ ACTUALIZAR ALQUILER'+(p.pend?' (figura el valor anterior)':'')+'</small>':''}</td>/* MOD-ACT: pendiente de actualizar */<td>${c.cuenta?'Saldo '+(c.fin<=0?'a favor: ':'a cobrar: ')+$$(Math.abs(c.fin)):$$(c.tot)}</td><td>${$$(c.hon)}</td><td>${c.cuenta?'—':$$(c.neto)}</td>${c.cuenta?'<td>—</td><td>—</td>':(()=>{const o=pagoG('inq:'+p.cod),w=pagoG('prop:'+own(p));return`<td>${cobroTxt('inq:'+p.cod,ym(),c.tot,1)}</td><td>${liqTxt('prop:'+own(p),ym(),1)}</td>`})()}</tr>`}).join('');
  return`<div class="card"><h3>Resumen de ${MES[S.m]} ${S.y}</h3><table class="t"><tr><th>Propiedad</th><th>Inquilino</th><th>Orden de pago</th><th>Honorarios</th><th>Neto propietario</th><th>Cobrado</th><th>Liquidado al dueño</th></tr>${rows}<tr class="tot"><td>Total</td><td></td><td>${$$(T)}</td><td>${$$(H)}</td><td>${$$(N)}</td><td></td><td></td></tr></table></div>`}
 const f=(k,l,t='text',x='')=>`<div><label>${l}</label><input data-p="${k}" type="${t}" value="${String(k.split('.').reduce((o,i)=>o[i],k.startsWith('corr')?S:cur())??'').replace(/"/g,'&quot;')}" ${x}></div>`;
 function ficha(){const p=cur();if(!p)return'<div class="card">Elegí una propiedad.</div>';
@@ -539,7 +602,7 @@ function mesMas(d){if(!S)return;let pk=null,hl=false,hs=false,reHi='';
  if(d<0&&hs){if(hl)S.props=JSON.parse(JSON.stringify(S.live[pk]));else restaurarMes(pk)}
  S.m+=d;if(S.m>11){S.m=0;S.y++}if(S.m<0){S.m=11;S.y--}
  if(d>0){const nk=S.y+'-'+String(S.m+1).padStart(2,'0');
-  if(S.live&&S.live[nk])S.props=JSON.parse(JSON.stringify(S.live[nk]));else for(const p of S.props){if(p.modo=='cuenta')p.saldoAnt=Math.round(calc(p).fin*100)/100;for(const k in p.sv)if(p.modo=='cuenta'||(k!='muni'&&k!='rentas'))p.sv[k].monto=0;p.sv.luz.ka=p.sv.luz.kc;p.ex=[];{const r=restoAct(p);if(r!==null&&r<=0){if(!p.pend)p.alqPrev=p.alq;p.pend=true;p.actTxt='';p.actYM=''}/* MOD-ACT: ya no se borra el alquiler, queda el valor anterior marcado en rojo */}}}
+  if(S.live&&S.live[nk])S.props=JSON.parse(JSON.stringify(S.live[nk]));else for(const p of S.props){if(p.modo=='cuenta')p.saldoAnt=Math.round(calc(p).fin*100)/100;for(const k in p.sv)if(p.modo=='cuenta'||(k!='muni'&&k!='rentas'))p.sv[k].monto=0;p.sv.luz.ka=p.sv.luz.kc;p.ex=[];{const b=actBloques(p);if(b&&b.hayCiclo&&!b.aplicado&&b.vigente){if(!p.pend)p.alqPrev=p.alq;p.pend=true;p.actTxt='';p.actYM=''}/* MOD-ACT: al entrar en un bloque nuevo sin actualizar, el alquiler queda con el valor anterior marcado en rojo */}}}
  /* al LLEGAR a un mes: si no hay firma previa, se registra la de ahora (para
     que un re-cierre sin cambios no pise el historial ya archivado) */
   S.sig=S.sig||{};const yk=ym();if(!S.sig[yk]||!firmaV2(S.sig[yk]))S.sig[yk]=firmaDocs();
@@ -650,9 +713,10 @@ function marco(lbl,mid){return`<div class="pg">${frame(lbl,mid)}</div>`}
 function frame(lbl,mid){const C=S.corr;return`<div class="dc"><div class="hd"><div><div class="nm">${esc(C.n)}</div>${esc(C.d)}<br>${esc(C.t)}</div><div class="rt"><img src="${LOGO}">${lbl?`<div class="lb">${lbl}</div>`:'<div></div>'}</div></div>${mid}<img class="ft" src="${PIE}"></div>`}
 const fm=()=>[MES[S.m].toUpperCase(),S.y],fill='<div class="r fill"><div></div><div></div><div></div><div></div></div>';
 const norm=p=>p.modo!='cuenta',ym=()=>S.y+'-'+String(S.m+1).padStart(2,'0'),imp=v=>v==null||v===''?'':$$(v);
-function avisosAuto(p){if(p.noAviso||!norm(p))return[];const r=[];if(restoAct(p)===1)r.push('MES PROXIMO CORRESPONDE ACTUALIZACION DEL ALQUILER');
+function avisosAuto(p){if(p.noAviso||!norm(p))return[];const r=[];const pl=actPlan(p);
+ if(pl&&pl.vigente){if(pl.due)r.push('ESTE MES CORRESPONDE ACTUALIZAR EL ALQUILER');else if(pl.r===1)r.push('MES PROXIMO CORRESPONDE ACTUALIZACION DEL ALQUILER')}
  if(p.fin){const[y,m,d]=p.fin.split('-').map(Number),ref=new Date(S.y,S.m,+S.corr.v1||10),dias=Math.round((new Date(y,m-1,d)-ref)/864e5);if(dias>=0&&dias<=60)r.push('EL CONTRATO DE LOCACION VENCE EL '+fd(p.fin))}return r}
-function snapO(p){const c=calc(p),C=S.corr,[mm,yy]=fm();const lk=p.sv.luz&&p.sv.luz.prop?{luz:{ka:+p.sv.luz.ka||0,kc:+p.sv.luz.kc||0,kv:+p.sv.luz.kv||0}}:null;return{k:'o',cod:p.cod,n:p.inq,p:p.dir+' ('+p.cod+')',ps:[],L:[['ALQUILER',mm,yy,+p.alq||0],...c.sv.map(x=>[x.c.toUpperCase(),mm,yy,x.m]),...c.eI.map(e=>[(e.c||'').toUpperCase(),mm,yy,+e.m||0]),...c.eR.map(e=>[(e.c||'').toUpperCase(),mm,yy,-Math.abs(+e.m||0)])],LK:lk,T:[],V:[['Vencimiento sin Recargo',C.v1,S.m+1,yy,c.tot],['Vencimiento Con Recargo',C.v2,S.m+1,yy,c.rec]],N:[p.actYM==ym()&&p.actNt!==false?p.actTxt:'',p.notas,...avisosAuto(p)].filter(Boolean).join('\n'),std:1}/* MOD-ACT: notificación de actualización */}
+function snapO(p){const c=calc(p),C=S.corr,[mm,yy]=fm(),pl=actPlan(p);const lk=p.sv.luz&&p.sv.luz.prop?{luz:{ka:+p.sv.luz.ka||0,kc:+p.sv.luz.kc||0,kv:+p.sv.luz.kv||0}}:null;return{k:'o',cod:p.cod,n:p.inq,p:p.dir+' ('+p.cod+')',ps:[],L:[['ALQUILER',mm,yy,+p.alq||0],...c.sv.map(x=>[x.c.toUpperCase(),mm,yy,x.m]),...c.eI.map(e=>[(e.c||'').toUpperCase(),mm,yy,+e.m||0]),...c.eR.map(e=>[(e.c||'').toUpperCase(),mm,yy,-Math.abs(+e.m||0)])],LK:lk,T:[],V:[['Vencimiento sin Recargo',C.v1,S.m+1,yy,c.tot],['Vencimiento Con Recargo',C.v2,S.m+1,yy,c.rec]],N:[(pl&&pl.aplicado&&p.actNt!==false?p.actTxt:''),p.notas,...avisosAuto(p)].filter(Boolean).join('\n'),std:1}/* MOD-ACT: notificación de actualización */}
 function snapL(o){const G=sorted().filter(p=>own(p)==o&&norm(p)),[mm,yy]=fm(),multi=G.length>1,I=[],D=[];let T=0,H=0;
  for(const p of G){const c=calc(p),s=multi?' '+p.dir.toUpperCase():'';T+=c.neto;I.push(['ALQUILER'+s,mm,yy,+p.alq||0]);c.sv.filter(x=>x.pp).forEach(x=>I.push([x.c.toUpperCase()+s,mm,yy,x.m]));H+=c.hon;c.eP.forEach(e=>D.push([(e.c||'').toUpperCase()+s,mm,yy,+e.m||0]));c.eR.forEach(e=>D.push([(e.c||'').toUpperCase()+s,mm,yy,Math.abs(+e.m||0)]))}
  D.unshift(['HONORARIOS',mm,yy,H]);const ti=I.reduce((a,x)=>a+x[3],0),td=D.reduce((a,x)=>a+x[3],0),nn0=[...new Set(G.map(p=>(p.notasL||'').trim()).filter(Boolean))].join('\n');

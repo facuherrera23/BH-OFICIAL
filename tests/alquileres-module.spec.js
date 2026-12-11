@@ -771,7 +771,7 @@ test.describe('alquileres: auditoría 2026-11-16 (post revert del borrado por fi
   test('hardening XSS: cod/dir/inq/prop/nombre de archivo escapados en render/resumen/verFX', () => {
     // option + optgroup del selector de propiedades (render)
     expect(core).toMatch(/<optgroup label="Propietario \$\{esc\(go\)\}: \$\{esc\(p\.prop\|\|'sin nombre'\)\}">/);
-    expect(core).toMatch(/<option value="\$\{esc\(p\.id\)\}">\$\{p\.pend\?'⚠ ACTUALIZAR · ':''\}\$\{esc\(p\.cod\)\} · \$\{esc\(p\.dir\)\}\$\{p\.inq\?' — '\+esc\(p\.inq\):''\}<\/option>/); // MOD-ACT: el prefijo ⚠ ACTUALIZAR no cambia el escape de cod/dir/inq
+    expect(core).toMatch(/<option value="\$\{esc\(p\.id\)\}">\$\{actVence\(p\)\?'⚠ ACTUALIZAR · ':''\}\$\{esc\(p\.cod\)\} · \$\{esc\(p\.dir\)\}\$\{p\.inq\?' — '\+esc\(p\.inq\):''\}<\/option>/); // MOD-ACT v4: el prefijo ⚠ ACTUALIZAR no cambia el escape de cod/dir/inq
     // filas del resumen mensual
     expect(core).toMatch(/<tr><td>\$\{esc\(p\.cod\)\} \$\{esc\(p\.dir\)\}<\/td><td>\$\{esc\(p\.inq\)\}/);
     // nombre del archivo de factura en la tabla de facturas leídas (verFX)
@@ -1146,7 +1146,7 @@ test.describe('alquileres — port alquileres2 (MOD-REC / MOD-ACT / MOD-OK)', ()
     expect(core).toContain("vista=='ind'?'__ind'");
     expect(core).toContain("vista=='rec'?recView()");
     expect(core).toContain("vista=='ind'?indView()");
-    expect(core).toContain("${p.pend?'⚠ ACTUALIZAR · ':''}");
+    expect(core).toContain("${actVence(p)?'⚠ ACTUALIZAR · ':''}");
     expect(core).toMatch(/function elegir\(id\)\{[\s\S]*?id=='__rec'[\s\S]*?id=='__ind'/);
   });
 
@@ -1162,7 +1162,7 @@ test.describe('alquileres — port alquileres2 (MOD-REC / MOD-ACT / MOD-OK)', ()
     expect(core).toMatch(/function actMantener\(\)\{[\s\S]*?p\.pend=false;p\.ultYM=ym\(\)/);
     expect(core).toMatch(/function actManual\(\)\{[\s\S]*?p\.pend=false;p\.ult='manual en '/);
     // snapO incluye la notificación de actualización cuando se aplicó este mes
-    expect(core).toContain("N:[p.actYM==ym()&&p.actNt!==false?p.actTxt:'',p.notas,...avisosAuto(p)]");
+    expect(core).toContain("N:[(pl&&pl.aplicado&&p.actNt!==false?p.actTxt:''),p.notas,...avisosAuto(p)]");
   });
 
   test('MOD-ACT: índices generales persisten en S.ind y se consumen en actCalc', () => {
@@ -1228,17 +1228,21 @@ test.describe('alquileres — port alquileres2 (MOD-REC / MOD-ACT / MOD-OK)', ()
     const base = 2026 * 12 + 6; // julio 2026
     p.idx['2026-07'] = { v: '10' };
     p.idx['2026-08'] = { v: '20' };
-    const pl = { from: base, to: base + 2, n: 2, cu: base + 2, U: base + 2 };
+    // MOD-ACT v4: la ventana ROJA (la que se aplica) = el bloque previo
+    const pl = { R: { from: base, to: base + 2 }, Y: { from: base + 2, to: base + 4 }, B: { from: base + 4, to: base + 6 }, n: 2, cu: base + 2, U: base + 2, U0: base + 2, aplicado: false, due: true, vigente: true };
     // eslint-disable-next-line no-new-func
     const C = new Function('S', 'p', 'pl', src + ';return actCalc(p,pl);')(S, p, pl);
-    expect(C.c1.miss).toBe(0);
-    expect(C.c1.tot).toBeCloseTo(32, 6);
-    expect(C.c1.simple).toBeCloseTo(30, 6);
+    expect(C.c0.miss).toBe(0);
+    expect(C.c0.tot).toBeCloseTo(32, 6);
+    expect(C.c0.simple).toBeCloseTo(30, 6);
+    // el ciclo que se aplica AHORA es el ROJO
+    expect(C.aplica).toBe('ahora');
+    expect(C.aplicable.tot).toBeCloseTo(32, 6);
     // repetir mes anterior (= mes anterior) hereda el % y no rompe el acumulado
     p.idx['2026-08'] = { r: true };
     const C2 = new Function('S', 'p', 'pl', src + ';return actCalc(p,pl);')(S, p, pl);
-    expect(C2.c1.miss).toBe(0);
-    expect(C2.c1.tot).toBeCloseTo(21, 6); // 10% + 10% compuesto
+    expect(C2.c0.miss).toBe(0);
+    expect(C2.c0.tot).toBeCloseTo(21, 6); // 10% + 10% compuesto
     const num = new Function(grab('recNum') + ';return [recNum("660.000,50"),recNum("660000"),recNum("660.000")];')();
     expect(num[0]).toBeCloseTo(660000.5, 6);
     expect(num[1]).toBe(660000);
