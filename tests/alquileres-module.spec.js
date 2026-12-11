@@ -1660,6 +1660,26 @@ test.describe('alquileres — copia exportada autocontenida (⬇ Descargar copia
   });
 });
 
+
+test.describe('alquileres — liquidación del contrato (PDF completo)', () => {
+  test('botón + función + fuentes completas + PDF', () => {
+    const core = read('assets/js/alquileres-core.js');
+    expect(core).toContain('onclick="liquidacionContrato()"');
+    expect(core).toContain('async function liquidacionContrato()');
+    expect(core).toContain('LIQUIDACIÓN DEL CONTRATO (PDF COMPLETO)');
+    expect(core).toContain('Object.keys(S.hist||{})');
+    expect(core).toContain('Object.keys((S&&S.pagos)||{})');
+    expect(core).toContain('Object.keys(p.comprobantes||{})');
+    expect(core).toContain('Object.keys(p.facturas||{})');
+    expect(core).toContain('listaInq');
+    expect(core).toContain("pmG('prop:'+propOwn,k)");
+    expect(core).toContain('Formas de pago / cobro inquilino');
+    expect(core).toContain('Pago al propietario');
+    expect(core).toContain("idbDo('get',a.k)");
+    expect(core).toContain('Comprobantes y facturas cargados');
+    expect(core).toContain("nPdf(ym(), cod || 'propiedad', 'LIQUIDACION CONTRATO COMPLETA')");
+  });
+});
 // ============================================================================
 // PARIDAD CON EL STANDALONE DEL EMPLEADOR (10/12/2026)
 // El módulo es el HTML que le dio Dani (alquileres2.html, untracked) portado

@@ -507,7 +507,7 @@ ${p.modo=='cuenta'?`<div class="card"><h3>Cuenta del cliente (impuestos con sald
 <div class="card"><h3>Notas</h3>${p.modo=='cuenta'?'':(()=>{const a=avisosAuto({...p,noAviso:false});return`<p style="margin:0 0 10px;font-size:13px"><label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" ${p.noAviso?'':'checked'} onchange="cur().noAviso=!this.checked;render()"> Agregar avisos automáticos a la nota del inquilino (contrato que vence dentro de 60 días / mes anterior a la actualización)</label>${a.length?'<b>Saldrá en la orden de este mes:</b> '+a.join(' · '):'<span style="color:var(--mut)">Este mes no hay avisos para esta propiedad.</span>'}</p>`})()}<div class="g" style="grid-template-columns:1fr 1fr"><div><label>Nota para el inquilino (sale en "Notificación" de la orden de pago)</label><textarea data-p="notas" rows="4">${esc(p.notas)}</textarea></div><div><label>Nota para el propietario (sale en la liquidación; ej. cuentas de transferencia)</label><textarea data-p="notasL" rows="4">${esc(p.notasL)}</textarea></div></div></div>
 ${p.modo=='cuenta'?'':`<div class="card"><h3>Cobro y pagos de ${MES[S.m]} ${S.y}</h3>${pagoInq('inq:'+p.cod,ym(),calc(p).tot)}${pagoBloque('prop:'+own(p),'Liquidación al propietario (carpeta '+own(p)+')','Ya liquidé al propietario',['Transferencia','Manual (efectivo)','Otro'],snapL(own(p)).T.slice(-1)[0][3],ym())}</div>`}
 <div class="card" id="tot"></div>
-<div class="ac">${p.modo=='cuenta'?`<button onclick="imprimir('c')">Rendición de cuenta (vista previa y PDF)</button>`:`<button onclick="imprimir('o')">Orden de pago (vista previa y PDF)</button><button onclick="imprimir('l')">Liquidación del propietario (vista previa y PDF)</button><button onclick="imprimir('h')">Recibo de honorarios (vista previa y PDF)</button>`}<button class="wa" onclick="enviarWa()">Enviar por WhatsApp (PDF)</button><button class="d" onclick="borrar()">Eliminar propiedad</button>${okChk(p)}/* MOD-OK: orden terminada */</div><div id="wa" style="margin-top:10px"></div>`}
+<div class="ac">${p.modo=='cuenta'?`<button onclick="imprimir('c')">Rendición de cuenta (vista previa y PDF)</button>`:`<button onclick="imprimir('o')">Orden de pago (vista previa y PDF)</button><button onclick="imprimir('l')">Liquidación del propietario (vista previa y PDF)</button><button onclick="imprimir('h')">Recibo de honorarios (vista previa y PDF)</button>`}<button onclick="liquidacionContrato()">Liquidación del contrato (PDF completo)</button><button class="wa" onclick="enviarWa()">Enviar por WhatsApp (PDF)</button><button class="d" onclick="borrar()">Eliminar propiedad</button>${okChk(p)}/* MOD-OK: orden terminada */</div><div id="wa" style="margin-top:10px"></div>`}
 function tot(){const p=cur();if(!p||!$('#tot'))return;const c=calc(p);SV.forEach(q=>{const e=$('#rs_'+q[0]);if(e){const o=p.sv[q[0]],v=q[0]=='luz'&&o.prop?((o.kc-o.ka)||0)*o.kv:(+o.monto||0)/o.n;e.textContent=o.on?$$(v):'No se cobra'}});if(c.cuenta){$('#tot').innerHTML=`<div class="g"><div>Saldo anterior<div class="tot">${$$(c.ant)}</div></div><div>Gastos del mes<div class="tot">${$$(c.base)}</div></div><div>Honorarios<div class="tot">${$$(c.hon)}</div></div><div>Depósitos<div class="tot">${$$(c.depT)}</div></div><div>${c.fin<=0?'Saldo a favor del cliente':'Saldo a cobrar al cliente'}<div class="tot">${$$(Math.abs(c.fin))}</div></div></div>`;return}$('#tot').innerHTML=`<div class="g"><div>Inquilino paga (sin recargo)<div class="tot">${$$(c.tot)}</div></div><div>Con recargo<div class="tot">${$$(c.rec)}</div></div><div>Honorarios<div class="tot">${$$(c.hon)}</div></div><div>Neto al propietario<div class="tot">${$$(c.neto)}</div></div></div>`}
 function corr(){const c=S.corr;return`<div class="card"><h3>Datos de la inmobiliaria (salen en los PDF)</h3><div class="g">${f('corr.n','Nombre')}${f('corr.d','Dirección')}${f('corr.t','Teléfono y mail')}${f('corr.b','Datos bancarios')}${f('corr.v1','Día vencimiento sin recargo','number')}${f('corr.v2','Día vencimiento con recargo','number')}${f('corr.rec','Recargo %','number')}${f('corr.dAgua','Facturas (agua, luz, municipal, rentas): tomar el vencimiento posterior al día','number')}</div></div>`}
 document.addEventListener('input',e=>{const k=e.target.dataset.p;if(!k)return;const ks=k.split('.');let o=ks[0]=='corr'||ks[0]=='sel'?S:cur();
@@ -740,6 +740,184 @@ const docsMes=()=>[...sorted().map(p=>norm(p)?snapO(p):snapC(p)),...[...new Set(
 const docsOf=k=>[...(k==ym()?docsMes():(S.hist||{})[k]||[])].sort((a,b)=>String(a.cod).localeCompare(String(b.cod),undefined,{numeric:true})||a.k.localeCompare(b.k));
 const imprimir=t=>{const p=cur();if(t=='o'&&actPendConf([p]))return;/* MOD-ACT */const d=t=='o'?snapO(p):t=='c'?snapC(p):t=='h'?snapH(p):snapL(own(p));pv(rD(d),nPdf(ym(),d.cod,t=='o'?'ORDEN':t=='c'?'RENDICION':t=='h'?'RECIBO DE HONORARIOS':'LIQUIDACION'))};
 function imprimirTodo(t){if(t=='o'&&actPendConf(S.props))return;/* MOD-ACT */pv(docsOf(ym()).filter(d=>t=='o'?d.k=='o':d.k!='o').map(rD).join(''),nPdf(ym(),'',t=='o'?'ORDENES':'LIQUIDACIONES'))}
+
+/* LIQUIDACIÓN DEL CONTRATO (PDF completo) — pedido 2026-12-10.
+   Genera un reporte imprimible con TODO el historial disponible de la propiedad
+   seleccionada: alquileres, servicios/impuestos, cobros del inquilino, pagos al
+   propietario, formas de pago y comprobantes/facturas cargados. No modifica datos. */
+async function liquidacionContrato(){
+  const p=cur(); if(!p){ alert('Elegí una propiedad.'); return; }
+  const cod=String(p.cod||''), propOwn=own(p), esCuenta=p.modo=='cuenta';
+  const meses=[...new Set([ym(),...Object.keys(S.hist||{}),...Object.keys((S&&S.pagos)||{}),...Object.keys(p.comprobantes||{}),...Object.keys(p.facturas||{})])].filter(Boolean).sort();
+  const filas=[];
+  let totAlq=0, totServ=0, totImp=0, totCobradoInq=0, totLiqProp=0, totHonor=0, totOtros=0;
+  for(const k of meses){
+    const [yy,mm]=k.split('-'); const periodo=(MES[(+mm||1)-1]||mm)+' '+(yy||'');
+    const ds=docsOf(k);
+    const dInq=ds.find(d=>d.k==(esCuenta?'c':'o') && String(d.cod)===cod) || (esCuenta?ds.find(d=>d.k==='c'&&String(d.cod)===cod):null);
+    // liquidación del propietario: grupo del owner que contiene esta propiedad
+    let dLiq=ds.find(d=>d.k==='l' && String(d.cod).split(/[^0-9a-zA-Z]+/)[0]===String(propOwn) && ((d.ps||[]).some(x=>String(x).includes('('+cod+')')) || String(d.cod)===cod));
+    if(!dLiq) dLiq=ds.find(d=>d.k==='l' && String(d.cod)===cod);
+    const doc=dInq || ds.find(d=>String(d.cod)===cod && d.k!=='l') || null;
+    const totalInq = dInq ? (dInq.k==='o' ? (((dInq.V||[])[0]||[])[4]||0) : ((dInq.T||[]).length?dInq.T[dInq.T.length-1][3]:0)) : 0;
+    const pagosInq = (dInq && dInq.k==='o') ? listaInq('inq:'+cod,k,totalInq) : [];
+    const cobradoInq = (dInq && dInq.k==='o') ? cobrado(pagosInq) : 0;
+    const liq = pmG('prop:'+propOwn,k);
+    const totalLiq = dLiq ? ((dLiq.T||[]).length?dLiq.T[dLiq.T.length-1][3]:0) : 0;
+    const lineas=(doc&&doc.L)||[];
+    let alq=0,serv=0,impSrv=0,honor=0,otros=0;
+    for(const l of lineas){
+      const n=String(l[0]||'').toUpperCase(); const v=+l[3]||0;
+      if(/^ALQUILER/.test(n)) alq+=v;
+      else if(/^HONORARIOS/.test(n)) honor+=v;
+      else if(/^(AGUA|LUZ|GAS|MUNIC|RENTAS|EXPENSA)/.test(n)) { serv+=v; if(/MUNIC|RENTAS/.test(n)) impSrv+=v; }
+      else if(/^SALDO ANTERIOR|^TOTAL/.test(n)) { /* meta */ }
+      else otros+=v;
+    }
+    if(dLiq){ for(const l of (dLiq.L||[])){ const n=String(l[0]||'').toUpperCase(); const v=+l[3]||0; if(/^HONORARIOS/.test(n) && !honor) honor=v; } }
+    const compMes=(p.comprobantes&&p.comprobantes[k])||[];
+    const facMes=(p.facturas&&p.facturas[k])||{};
+    const tieneDatos = !!(doc || dLiq || pagosInq.length || (liq&&liq.ok) || compMes.length || Object.keys(facMes).length || (S.pagos&&S.pagos[k]&&S.pagos[k]['inq:'+cod]));
+    if(!tieneDatos) continue;
+    totAlq+=alq; totServ+=serv; totImp+=impSrv; totCobradoInq+=cobradoInq; totLiqProp += (liq&&liq.ok? (+liq.monto||totalLiq||0) : 0); totHonor+=honor; totOtros+=otros;
+    filas.push({k,periodo,doc,dInq,dLiq,totalInq,pagosInq,cobradoInq,liq,totalLiq,lineas,alq,serv,impSrv,honor,otros,compMes,facMes});
+  }
+
+  // Adjuntos/comprobantes de TODO el tiempo (propiedad + pagos + contrato)
+  const adj=[]; const seen=new Set();
+  const pushAdj=(k,meta)=>{ if(!k||seen.has(k)) return; seen.add(k); adj.push({k,...meta}); };
+  if(p.contrato) pushAdj(p.id,{tipo:'Contrato',periodo:'—',nombre:p.contrato,origen:'Contrato'});
+  for(const k of meses){
+    const facMes=(p.facturas&&p.facturas[k])||{};
+    for(const t of Object.keys(facMes)) pushAdj('f:'+p.id+':'+k+':'+t,{tipo:'Factura',periodo:k,nombre:facMes[t],origen:(TF[t]||{n:t}).n});
+    const compMes=(p.comprobantes&&p.comprobantes[k])||[];
+    for(const c of compMes) pushAdj(c.k,{tipo:'Comprobante',periodo:k,nombre:c.arch,origen:'Comprobante de pago/servicio'});
+  }
+  for(const k of meses){
+    const pagosMes=(S.pagos&&S.pagos[k])||{};
+    for(const [pk,pv0] of Object.entries(pagosMes)){
+      if(pk==='inq:'+cod){
+        const lista=listaInq(pk,k,0);
+        lista.forEach((x,i)=>{ if(x.kk) pushAdj(x.kk,{tipo:'Comprobante de cobro',periodo:k,nombre:x.arch||('Cobro inquilino '+(i+1)),origen:'Pago inquilino ('+(x.medio||'—')+')'}); });
+      }
+      if(pk==='prop:'+propOwn){
+        if(pv0 && pv0.arch) pushAdj('pg:'+k+':'+pk,{tipo:'Comprobante liquidación',periodo:k,nombre:pv0.arch,origen:'Liquidación propietario ('+(pv0.medio||'—')+')'});
+      }
+    }
+  }
+
+  // Resolver adjuntos (imágenes embebidas, PDFs listados)
+  const adjRes=[];
+  for(const a of adj){
+    let dataUrl='', mime='', esImg=false, esPdf=false, falta=false;
+    try{
+      const b=await idbDo('get',a.k);
+      if(!b){ falta=true; }
+      else{
+        mime=b.type||'';
+        esImg=/^image\//i.test(mime) || /\.(jpg|jpeg|png|gif|webp|bmp|heic)$/i.test(String(a.nombre||''));
+        esPdf=/pdf/i.test(mime) || /\.pdf$/i.test(String(a.nombre||''));
+        if(esImg){ dataUrl=await b64(b); esImg=true; }
+      }
+    }catch(e){ falta=true; }
+    adjRes.push({...a,dataUrl,mime,esImg,esPdf,falta});
+  }
+
+  const estadoInq=f=>{
+    if(!f.dInq || f.dInq.k!=='o') return f.dInq?'Cuenta / rendición':'—';
+    if(!f.pagosInq.length) return '<span style="color:var(--warn)">Pendiente</span>';
+    const s=cobrado(f.pagosInq); if(s>=f.totalInq-0.5) return '<span style="color:var(--ok)">Cobrado '+esc(fd(f.pagosInq[f.pagosInq.length-1].f||''))+'</span>';
+    return '<span style="color:var(--warn)">Parcial '+esc($(s))+' / '+esc($(f.totalInq))+'</span>';
+  };
+  const estadoLiq=f=>{
+    if(!f.dLiq) return '—';
+    const o=f.liq||{}; if(o.ok) return '<span style="color:var(--ok)">Liquidado '+esc(fd(o.fecha||''))+'</span>';
+    return '<span style="color:var(--warn)">Pendiente</span>';
+  };
+  const mediosInq=f=> (f.pagosInq||[]).map(x=>{ const m=esc(x.medio||'—'); const imp0=(x.m===''||x.m==null)?'':esc($(x.m)); const fe=esc(fd(x.f||'')); const nota=x.nota?(' · '+esc(x.nota)) : ''; return '<div>'+fe+' · '+m+(imp0?' · '+imp0:'')+nota+'</div>'; }).join('') || '—';
+  const medioLiq=f=>{ const o=f.liq||{}; if(!o || (!o.ok && !o.fecha && !o.medio)) return '—'; return esc(fd(o.fecha||''))+' · '+esc(o.medio||'—')+((o.monto!==''&&o.monto!=null)?' · '+esc($(o.monto)):'')+(o.nota?' · '+esc(o.nota):''); };
+
+  const filasHtml = filas.map(f=>{
+    const lineas = (f.lineas||[]).map(l=>'<tr><td>'+esc(l[0]||'')+'</td><td>'+esc(l[1]||'')+'</td><td>'+esc(l[2]||'')+'</td><td style="text-align:right">'+(l[3]==null||l[3]===''?'':esc($(l[3])))+'</td></tr>').join('')
+      || '<tr><td colspan="4" style="color:#777">Sin detalle documental guardado para este mes.</td></tr>';
+    const comp = (f.compMes||[]).map(c=>'<li>'+esc(c.arch||'Comprobante')+(c.tipo?' <small>('+esc(c.tipo)+')</small>':'')+'</li>').join('');
+    const fac = Object.keys(f.facMes||{}).map(t=>'<li>'+esc((TF[t]||{n:t}).n)+': '+esc(f.facMes[t])+'</li>').join('');
+    const notas = (f.doc&&f.doc.N) ? '<div style="margin-top:6px"><b>Notas:</b><br>'+esc(String(f.doc.N)).replace(/\n/g,'<br>')+'</div>' : '';
+    return ''
+    + '<div style="border:1px solid #d9d9d9;border-radius:8px;padding:10px;margin:0 0 12px;page-break-inside:avoid">'
+    +   '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+    +     '<div><b style="font-size:15px">'+esc(f.periodo)+'</b> <small style="color:#666">('+esc(f.k)+')</small></div>'
+    +     '<div><b>Alquiler:</b> '+esc($(f.alq))+' &nbsp; <b>Servicios/imp.:</b> '+esc($(f.serv))+' &nbsp; <b>Honorarios:</b> '+esc($(f.honor))+'</div>'
+    +   '</div>'
+    +   '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0">'
+    +     '<div><small>Total inquilino</small><div><b>'+(f.dInq?esc($(f.totalInq)):'—')+'</b></div></div>'
+    +     '<div><small>Cobro inquilino</small><div>'+estadoInq(f)+'</div></div>'
+    +     '<div><small>Liquidación propietario</small><div><b>'+(f.dLiq?esc($(f.totalLiq)):'—')+'</b></div></div>'
+    +     '<div><small>Estado liquidación</small><div>'+estadoLiq(f)+'</div></div>'
+    +   '</div>'
+    +   '<table class="t" style="width:100%;margin:6px 0"><tr><th>Concepto</th><th>Mes</th><th>Año</th><th style="text-align:right">Importe</th></tr>'+lineas+'</table>'
+    +   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">'
+    +     '<div><b>Formas de pago / cobro inquilino</b><div style="margin-top:4px">'+mediosInq(f)+'</div></div>'
+    +     '<div><b>Pago al propietario</b><div style="margin-top:4px">'+medioLiq(f)+'</div></div>'
+    +   '</div>'
+    +   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">'
+    +     '<div><b>Facturas cargadas</b>'+(fac?('<ul style="margin:4px 0 0 18px">'+fac+'</ul>'):'<div style="color:#777;margin-top:4px">Sin facturas.</div>')+'</div>'
+    +     '<div><b>Comprobantes cargados</b>'+(comp?('<ul style="margin:4px 0 0 18px">'+comp+'</ul>'):'<div style="color:#777;margin-top:4px">Sin comprobantes.</div>')+'</div>'
+    +   '</div>'
+    +   notas
+    + '</div>';
+  }).join('');
+
+  const adjHtml = adjRes.length ? adjRes.map((a,i)=>{
+    const estado = a.falta ? '<span style="color:var(--warn)">No encontrado en este navegador</span>' : (a.esImg?'Imagen':(a.esPdf?'PDF':'Archivo'));
+    const prev = a.esImg && a.dataUrl ? '<div style="margin-top:8px"><img src="'+a.dataUrl+'" style="max-width:100%;max-height:420px;border:1px solid #ccc;border-radius:4px"></div>' : '';
+    return '<div style="border:1px solid #ddd;border-radius:8px;padding:10px;margin:0 0 10px;page-break-inside:avoid">'
+      + '<div><b>'+(i+1)+'. '+esc(a.nombre||a.k)+'</b></div>'
+      + '<div style="color:#555;margin-top:2px">'+esc(a.tipo||'Adjunto')+' · Período: '+esc((a.periodo&&/^\d{4}-\d{2}$/.test(String(a.periodo)))?((MES[(+String(a.periodo).split('-')[1]||1)-1]||String(a.periodo).split('-')[1])+' '+String(a.periodo).split('-')[0]):(a.periodo||'—'))+' · Origen: '+esc(a.origen||'—')+' · '+estado+'</div>'
+      + prev
+      + '</div>';
+  }).join('') : '<div style="color:#777">No hay comprobantes/facturas/contrato cargados para esta propiedad.</div>';
+
+  const resumen = ''
+    + '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 16px">'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Meses con datos</small><div style="font-size:20px"><b>'+filas.length+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Total alquileres</small><div><b>'+esc($(totAlq))+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Total servicios/impuestos</small><div><b>'+esc($(totServ))+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Total honorarios</small><div><b>'+esc($(totHonor))+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Total cobrado al inquilino</small><div><b>'+esc($(totCobradoInq))+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Total liquidado al propietario</small><div><b>'+esc($(totLiqProp))+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Impuestos (muni/rentas)</small><div><b>'+esc($(totImp))+'</b></div></div>'
+    +   '<div style="border:1px solid #ddd;border-radius:8px;padding:10px"><small>Comprobantes/facturas</small><div><b>'+adjRes.length+'</b></div></div>'
+    + '</div>';
+
+  const cab = ''
+    + '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:2px solid #333;padding-bottom:10px;margin-bottom:10px">'
+    +   '<div>'
+    +     '<div style="font-size:22px;font-weight:700">LIQUIDACIÓN DEL CONTRATO (PDF COMPLETO)</div>'
+    +     '<div style="color:#444;margin-top:4px">Historial completo de alquileres, servicios/impuestos, cobros, liquidaciones y comprobantes.</div>'
+    +     '<div style="margin-top:8px"><b>Propiedad:</b> '+esc(p.dir||'—')+' ('+esc(cod||'—')+')</div>'
+    +     '<div><b>Inquilino:</b> '+esc(p.inq||'—')+' &nbsp; <b>Propietario:</b> '+esc(p.prop||'—')+'</div>'
+    +     '<div><b>Contrato:</b> '+esc(fd(p.ini)||'—')+' al '+esc(fd(p.fin)||'—')+' &nbsp; <b>Alquiler actual:</b> '+esc(p.alq===''||p.alq==null?'—':$(p.alq))+'</div>'
+    +     '<div><b>Generado:</b> '+esc(new Date().toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'}))+'</div>'
+    +   '</div>'
+    +   '<div style="text-align:right"><img src="'+LOGO+'" style="max-width:180px;height:auto"><div style="margin-top:6px;font-size:12px;color:#444">'+esc(S.corr.n||'')+'<br>'+esc(S.corr.d||'')+'<br>'+esc(S.corr.t||'')+'</div></div>'
+    + '</div>';
+
+  const html = ''
+    + '<div class="pg" style="height:auto;min-height:0;overflow:visible;padding:10mm;color:#111">'
+    +   cab
+    +   resumen
+    +   '<h3 style="margin:0 0 8px">Detalle mensual (todo el período disponible)</h3>'
+    +   (filasHtml || '<div style="color:#777">No hay movimientos/documentos guardados para esta propiedad.</div>')
+    + '</div>'
+    + '<div class="pg" style="height:auto;min-height:0;overflow:visible;padding:10mm;color:#111;page-break-before:always">'
+    +   '<div style="font-size:20px;font-weight:700;margin-bottom:6px">Comprobantes y facturas cargados</div>'
+    +   '<div style="color:#555;margin-bottom:12px">Se listan todos los comprobantes/facturas/contrato encontrados para la propiedad. Las imágenes se muestran embebidas; los PDF quedan listados por nombre y período.</div>'
+    +   adjHtml
+    + '</div>';
+
+  pv(html, nPdf(ym(), cod || 'propiedad', 'LIQUIDACION CONTRATO COMPLETA'));
+}
 const monto=d=>d.k=='o'?(d.V[0]||[])[4]:(d.T.length?d.T[d.T.length-1][3]:null),KN={o:'Orden de pago',l:'Liquidación',c:'Rendición de cuenta'};
 function hist(){const ks=[...new Set([ym(),...Object.keys(S.hist||{})])].sort().reverse(),k=ks.includes(HM)?HM:ks[0],ds=docsOf(k);
  return`<div class="card"><h3>Historial de meses</h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div style="min-width:220px"><label>Mes</label><select onchange="HM=this.value;HP=null;render()">${ks.map(x=>`<option value="${x}" ${x==k?'selected':''}>${MES[+x.slice(5)-1]} ${x.slice(0,4)}${x==ym()?' (mes en curso)':''}</option>`).join('')}</select></div>
