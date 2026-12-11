@@ -2264,9 +2264,9 @@ El módulo **es** el port de `alquileres2.html` (el HTML que le dio Dani el 06/1
 - **La ventana ROJA queda CONGELADA al aplicar** (`p.actSnap = {U, meses, rep, tot, simple}`): lo que se aplicó es un hecho y **no se recalcula** si después se carga o corrige el índice de un mes pasado. `actDeshacer()` la restaura (va dentro de `p.actUndo`).
 - **Contrato que nunca actualizó → no se exige aumento retroactivo** (`vigente = !!p.ultYM || k <= 1`, caso real 5-2): el panel lo muestra como referencia y el "Alquiler nuevo" es el actual.
 - **El botón "Aplicar actualización"** aplica **sólo el ciclo ROJO** y sólo cuando corresponde (`pl.due`); se eliminó el "aplicar antes de tiempo". "Mantener el mismo valor" resuelve el ciclo sin aumento (`p.ult = 'sin cambio en …'`).
-- **La notificación** sale en la orden de pago mientras el bloque actual esté aplicado (`pl.aplicado && p.actNt !== false`) y describe **el ciclo ROJO**.
+- **La notificación** sale en la orden de pago mientras el bloque actual esté aplicado (`pl.aplicado && p.actNt !== false`) y describe **el ciclo AMARILLO** (pedido del empleador, 11/12/2026: *"en la notificación deberían salir los que están en amarillo, que son los que se tienen que tomar para la actualización"*) — los meses del bloque que se cobra ahora, cuyo % alimenta la próxima actualización (antes describía el ROJO aplicado).
 - **Sin migración**: todo vive en el JSONB de `alquileres_state` (`S.ind`, `p.idx`, `p.ini`, `p.act`, `p.ultYM`, `p.actSnap`).
-- **Guard**: `tests/alquileres-act-ciclo.spec.js` (8 tests behaviorales con el core real: 4-0/5-1/10-0/3-0 de los audios, 2-0 de producción, 5-2 sin retroactividad, atraso y "aplicar congela la ventana") + `tests/alquileres-module.spec.js` (MOD-ACT actualizado a v4).
+- **Guard**: `tests/alquileres-act-ciclo.spec.js` (9 tests behaviorales con el core real: 4-0/5-1/10-0/3-0 de los audios, 2-0 de producción, 5-2 sin retroactividad, atraso, la notificación AMARILLO del 11/12 y "aplicar congela la ventana") + `tests/alquileres-module.spec.js` (MOD-ACT actualizado a v4).
 
 ### Flujo de datos (ciclo completo)
 

@@ -145,6 +145,28 @@ test.describe('alquileres — ciclo de actualización (regla del empleador, MOD-
     expect(f.texto).toContain('ACTUALIZACION TRIMESTRAL');
   });
 
+  test('notificación (pedido del empleador, 11/12/2026): el texto de la orden muestra el ciclo AMARILLO, no el ROJO', async ({ page }) => {
+    // 5-2 de la captura: trimestral, en Junio 2026 corresponde actualizar con el
+    // ciclo ROJO (Mar/Abr/May). La notificación debe listar los meses AMARILLOS
+    // (Jun/Jul/Ago), que son los que se toman para la actualización.
+    const r = await run(page, {
+      mes: { m: 5, y: 2026 }, // Junio 2026
+      ind: { '2026-03': '3.81', '2026-04': '2.83', '2026-05': '2.47', '2026-06': '1.5', '2026-07': '1.6', '2026-08': '1.7' },
+      props: [P({ cod: '5-2', act: 3, ini: '2025-06-01', ultYM: '2026-03', ult: 'x % en Marzo 2026', alq: 320710 })],
+    });
+    const f = r.filas[0];
+    expect(f.due).toBe(true); // corresponde actualizar ahora (el ciclo ROJO da el compuesto 9,38%)
+    expect(f.rojo).toEqual(['2026-03:3.81', '2026-04:2.83', '2026-05:2.47']);
+    expect(f.rojoTot).toBeCloseTo(9.38, 2);
+    // la notificación lista los AMARILLOS (Jun/Jul/Ago) y NO los ROJOS
+    expect(f.texto).toContain('JUNIO 2026');
+    expect(f.texto).toContain('JULIO 2026');
+    expect(f.texto).toContain('AGOSTO 2026');
+    expect(f.texto).not.toContain('MARZO 2026');
+    // y su TOTAL ACUMULADO es el del ciclo AMARILLO (compuesto 1.5/1.6/1.7)
+    expect(f.texto).toContain('TOTAL ACUMULADO 4,88 %');
+  });
+
   test('aplicar actualiza el alquiler con el ciclo ROJO y congela la ventana aplicada', async ({ page }) => {
     await page.goto('/tests/helpers/alquileres-act-ciclo-harness.html');
     const res = await page.evaluate(() => {
@@ -181,7 +203,13 @@ test.describe('alquileres — ciclo de actualización (regla del empleador, MOD-
     expect(res.snapTot).toBeCloseTo(21, 6);
     // la ventana ya aplicada NO se mueve aunque el índice del mes cambie después
     expect(res.rojoTrasCambio).toEqual([10, 10]);
-    expect(res.texto).toContain('TOTAL ACUMULADO 21,00 %');
+    // Notificación (pedido del empleador, 11/12/2026): el texto que sale en la
+    // orden muestra el ciclo AMARILLO (los meses que se toman para la
+    // actualización), NO el ROJO recién aplicado. Aquí el AMARILLO = Oct/Nov 2026.
+    expect(res.texto).toContain('ACTUALIZACION BIMESTRAL');
+    expect(res.texto).toContain('OCTUBRE 2026');
+    expect(res.texto).toContain('NOVIEMBRE 2026');
+    expect(res.texto).not.toContain('AGOSTO 2026');
     expect(res.ordenN).toContain('ACTUALIZACION BIMESTRAL');
   });
 });

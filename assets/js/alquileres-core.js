@@ -239,9 +239,9 @@ function actCalc(p,pl){p.idx=p.idx||{};const G=S.ind||{},L={r:[],y:[],b:[]};let 
 
 /* texto de la notificación (sale en la orden de pago) */
 
-/* ==== actTexto (v4): la notificación del ciclo ROJO (el que define el alquiler vigente) ==== */
-function actTexto(pl,C){const L=C.c0.L;if(!L.length)return '';const any=L.some(t=>t.rep);
- return['ACTUALIZACION '+actFrec(pl.n).toUpperCase(),L.map(t=>actMesTxt(t.k).replace(' ',(t.rep?'*':'')+' ')+' = '+(t.eff==null?'___':actFmt(t.eff))+' %').join('   '),'TOTAL ACUMULADO '+actFmt(C.c0.tot)+' %'+(any?' *':''),any?'* SE REPITE VALOR DEL MES ANTERIOR PARA CALCULAR EL AUMENTO':''].filter(Boolean).join('\n')}
+/* ==== actTexto (v4): la notificación muestra el ciclo AMARILLO (el que se toma para la actualización) ==== */
+function actTexto(pl,C){const ciclo=C.c1||C.c0;const L=ciclo.L;if(!L.length)return '';const any=L.some(t=>t.rep);
+ return['ACTUALIZACION '+actFrec(pl.n).toUpperCase(),L.map(t=>actMesTxt(t.k).replace(' ',(t.rep?'*':'')+' ')+' = '+(t.eff==null?'___':actFmt(t.eff))+' %').join('   '),'TOTAL ACUMULADO '+actFmt(ciclo.tot)+' %'+(any?' *':''),any?'* SE REPITE VALOR DEL MES ANTERIOR PARA CALCULAR EL AUMENTO':''].filter(Boolean).join('\n')}
 
 /* ==== actNuevo (v4): el alquiler después del aumento que corresponde ==== */
 const actNuevo=(p,C)=>Math.round((+p.alq||0)*(1+(C.aplicable?C.aplicable.tot:0)/100)*100)/100;
