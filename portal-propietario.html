@@ -767,10 +767,6 @@
       font-size: 12px;
       color: var(--text-muted);
     }
-    .welcome-portfolio-summary { margin-top: 4px; }
-
-    /* Reutilizamos .prop-summary para la barra de cartera del inicio */
-    .welcome-portfolio-summary .prop-summary { margin-bottom: 0; }
 
     /* ── QUICK ACTIONS ── */
     .quick-actions {
@@ -2590,15 +2586,15 @@
       <div class="tab-panel active" id="panel-inicio">
         <div id="welcomeSlot"></div>
 
+        <div class="section-title"><i class="fas fa-chart-pie"></i> Resumen general</div>
+        <div class="stat-grid" id="statGrid"></div>
+
         <div id="quickActionsSlot" style="margin-bottom:24px;"></div>
 
         <div id="nextVisitSlot"></div>
         <div id="tasksSlot"></div>
         <div id="brokerSlot"></div>
         <div id="exclInicioSlot"></div>
-
-        <div class="section-title"><i class="fas fa-chart-pie"></i> Resumen general</div>
-        <div class="stat-grid" id="statGrid"></div>
 
         <div id="sourcesSlot" style="margin-bottom:24px;"></div>
 
@@ -2625,7 +2621,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=30"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=31"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

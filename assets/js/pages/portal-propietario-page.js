@@ -793,8 +793,13 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       div.id = 'visitsExtraSection';
       div.innerHTML = list.join('');
       anchor.appendChild(div);
-      /* Bind botón ICS */
+      /* Bind botón ICS — con guard: el botón de la PRÓXIMA VISITA persiste
+         entre corridas (vive en nextVisitSlot, no en esta sección) y ya
+         tiene su listener de renderInicio; sin el guard el .ics se
+         descargaba DOS veces por clic (bug real, ronda 2.1). */
       document.querySelectorAll('.v-ics-btn').forEach(function(b){
+        if (b.dataset.bound) return;
+        b.dataset.bound = '1';
         b.addEventListener('click', function() {
           var parts = b.getAttribute('data-visit-ics').split('|');
           downloadICS({ visit_date: parts[0], property_code: parts[1], property_title: parts[2], client_name: parts[3] });
@@ -1300,6 +1305,10 @@ function renderLiquidaciones() {
         });
       });
 
+      /* Si EXTRA_DATA ya resolvió (re-render por cambio de día), repoblar
+         la lista de notas — el portalExtra sólo corre una vez por carga. */
+      renderNotesList();
+
       /* ── D2: Card de exclusividad en inicio ── */
       var exclInicioHtml = '';
       if (exclStateInicio.key === 'activa' || exclStateInicio.key === 'por_vencer' || exclStateInicio.key === 'vencida') {
@@ -1474,11 +1483,14 @@ function renderLiquidaciones() {
           }
         }
       } catch(_){}
-      var welcomeEl = $('welcomeSlot');
-      if (welcomeEl && digestHtml) {
+      /* Ronda 2.1: el digest semanal vive junto a "Origen de consultas" —
+         en el welcome quedaba APILADO con el banner de 30 días (dos
+         banners parecidos arriba = ruido). Mismo dato, mejor lugar. */
+      var sourcesEl = $('sourcesSlot');
+      if (sourcesEl && digestHtml) {
         var wEl = document.createElement('div');
         wEl.innerHTML = digestHtml;
-        welcomeEl.appendChild(wEl.firstChild);
+        sourcesEl.appendChild(wEl.firstChild);
       }
 
       /* Glow si hay actividad de consulta hoy */
@@ -1980,17 +1992,9 @@ function renderLiquidaciones() {
         '</div>';
       }
 
-      function sortBinds() {
-        document.querySelectorAll('.prop-sort-pill').forEach(function(b){
-          b.addEventListener('click', function(){
-            activeSort = b.dataset.sort;
-            document.querySelectorAll('.prop-sort-pill').forEach(function(x){ x.classList.remove('active'); });
-            b.classList.add('active');
-            renderListFromFilter();
-          });
-        });
-      }
-
+      /* Una sola definición de sortBinds (ronda 2.1): había DOS —
+         la segunda (con búsqueda y vista toggle) es la válida; la primera
+         era código muerto que confunde. */
       function sortBinds() {
         document.querySelectorAll('.prop-sort-pill').forEach(function(b){
           b.addEventListener('click', function(){
@@ -2862,6 +2866,12 @@ function renderLiquidaciones() {
       activasBtn.title = 'Ocultar vendidas y alquiladas';
       var filtersRow = document.getElementById('propFilters');
       if (filtersRow && !filtersRow.querySelector('.act-copy-btn')) filtersRow.appendChild(activasBtn);
+      /* Ronda 2.1: con ≤3 propiedades la fila de filtros no se renderiza
+         (toolsOn) — el botón cae junto al resumen para no perder el filtro. */
+      if (!filtersRow) {
+        var actCopyFallback = document.querySelector('#panel-propiedades .prop-summary');
+        if (actCopyFallback && !actCopyFallback.querySelector('.act-copy-btn')) actCopyFallback.appendChild(activasBtn);
+      }
       activasBtn.addEventListener('click', function () {
         filtersRow && filtersRow.querySelectorAll('.prop-filter').forEach(function(b){ b.classList.remove('active'); });
         activasBtn.classList.add('active');

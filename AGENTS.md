@@ -358,6 +358,7 @@ Cada HTML tiene su meta CSP propia. Al agregar cualquier recurso externo (API, t
 - **`toolsOn = props.length > 3`**: filtros/orden/búsqueda/vista de Propiedades sólo con >3 propiedades; el botón `#propResetBtn` es el escape cuando un summary filtra a 0 con las tools ocultas. Los summary buttons (`data-summary`) SIEMPRE quedan.
 - **Token de 10 caracteres** (generador en `admin-propietarios.js`); los códigos de 5 viejos siguen válidos hasta vencimiento o regeneración. `<meta referrer no-referrer>` en el portal.
 - Guard: bloque "ronda 2" en `tests/propietarios.spec.js`. Migración: `20261212000001_portal_accesos_tareas.sql` (aplicada ANTES del push).
+- **Ronda 2.1 (mismo día)**: bug real — el ICS de la PRÓXIMA VISITA se descargaba DOS veces (renderInicio lo binda y `renderVisitasExtras` re-binda TODOS los `.v-ics-btn` sin guard → guard `dataset.bound`; ojo al re-bindear loops que tocan botones que persisten fuera de la sección). + digest semanal junto a "Origen de consultas" (antes apilado con el banner de 30 días) + "Solo activas" con fallback al resumen cuando `toolsOn` oculta la fila de filtros + `sortBinds` duplicado eliminado (quedaba muerto tras el segundo) + notas repobladas en re-render + "Resumen general" ahora primero tras el saludo + CSS muerto del welcome fuera. Guard: describe "ronda 2.1" en `tests/propietarios.spec.js` (6 tests).
 
 ## Centro de Supervisión (gotchas)
 

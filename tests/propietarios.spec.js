@@ -239,3 +239,40 @@ test.describe('Portal del Propietario — ronda 2 (2026-12-12): simplificar SIN 
     expect(html).toContain('name="referrer" content="no-referrer"');
   });
 });
+
+test.describe('Portal del Propietario — ronda 2.1 (2026-12-12): pulido visual + bugs', () => {
+  test('bug real: el ICS de la próxima visita se descargaba DOS veces (sin guard de bind)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('if (b.dataset.bound) return;');
+    expect(js).toContain("b.dataset.bound = '1'");
+  });
+
+  test('el digest semanal vive junto a Origen de consultas (no apilado con el banner de 30 días)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).not.toContain('welcomeEl.appendChild');
+    expect(js).toContain('sourcesEl.appendChild');
+  });
+
+  test('"Solo activas" con fallback al resumen cuando toolsOn oculta la fila de filtros', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('actCopyFallback');
+  });
+
+  test('sortBinds tiene UNA sola definición (la segunda era código muerto)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect((js.match(/function sortBinds\(\)/g) || []).length).toBe(1);
+  });
+
+  test('las notas se repoblan también en re-render (no sólo en portalExtra)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect((js.match(/renderNotesList\(\)/g) || []).length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('Resumen general primero (statGrid antes que quick actions) y CSS muerto fuera', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const inicio = html.slice(html.indexOf('id="panel-inicio"'), html.indexOf('id="panel-propiedades"'));
+    expect(inicio.indexOf('id="statGrid"')).toBeGreaterThan(-1);
+    expect(inicio.indexOf('id="statGrid"')).toBeLessThan(inicio.indexOf('id="quickActionsSlot"'));
+    expect(html).not.toContain('welcome-portfolio-summary');
+  });
+});
