@@ -544,6 +544,110 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
         document.querySelectorAll('.cmp-check').forEach(function(c){ c.classList.remove('checked'); c.innerHTML = '<i class="fas fa-columns"></i>'; });
       });
     }
+    /* ── Resumen de consultas (pedido del empleador 2026-12-11) ──
+       Una fila por persona: nombre + etapa y, si fue rechazada, el motivo.
+       Nunca muestra teléfono/email (el link del portal es compartible). */
+    function openConsultasModal() {
+      if (document.getElementById('consultasModal')) return;
+
+      var STAGE_LBL = {
+        nuevo:'Nuevo', contactado:'Contactado', calificado:'Calificado',
+        visita_agendada:'Visita agendada', visita_realizada:'Visitó',
+        negociacion:'En negociación', cerrado_ganado:'Ganó', cerrado_perdido:'Rechazado'
+      };
+      var REASON_LBL = {
+        presupuesto:'Presupuesto', ubicacion:'Ubicación', encontro_otra:'Encontró otra',
+        no_responde:'No responde', financiamiento:'Financiamiento', timing:'Timing',
+        perdio_interes:'Perdió interés', sin_propiedad:'Sin propiedad adecuada',
+        duplicado:'Duplicado', otro:'Otro', sin_motivo:'Sin motivo'
+      };
+      var SRC_LBL = {
+        ml:'Mercado Libre', rela_zonaprop:'ZonaProp', lavoz:'La Voz', whatsapp:'WhatsApp',
+        web:'Sitio web', landing_page:'Sitio web', landing:'Sitio web', tasacion:'Tasación',
+        gvamax:'GVAmax', youtube:'YouTube', facebook:'Facebook', instagram:'Instagram',
+        tiktok:'TikTok', manual:'Carga manual', walkin:'Visita en persona', referido:'Referido',
+        newsletter:'Newsletter', chat:'Chat', otro:'Otro'
+      };
+      function initials(n) {
+        var parts = String(n || '').trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) return '?';
+        var a = parts[0].charAt(0);
+        var b = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
+        return (a + b).toUpperCase();
+      }
+
+      var modal = document.createElement('div');
+      modal.className = 'compare-modal';
+      modal.id = 'consultasModal';
+      modal.innerHTML =
+        '<div class="compare-modal-inner consultas-inner">' +
+          '<div class="consultas-head">' +
+            '<div>' +
+              '<h3>Consultas</h3>' +
+              '<p class="consultas-sub">Una fila por persona. Por privacidad no mostramos datos de contacto.</p>' +
+            '</div>' +
+            '<button type="button" class="consultas-close" aria-label="Cerrar">&times;</button>' +
+          '</div>' +
+          '<div class="consultas-body"><div class="consultas-loading"><i class="fas fa-circle-notch fa-spin"></i> Cargando consultas…</div></div>' +
+        '</div>';
+      document.body.appendChild(modal);
+
+      function onKey(e) { if (e.key === 'Escape') close(); }
+      function close() {
+        modal.remove();
+        document.removeEventListener('keydown', onKey);
+      }
+      modal.querySelector('.consultas-close').addEventListener('click', close);
+      modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+      document.addEventListener('keydown', onKey);
+
+      var body = modal.querySelector('.consultas-body');
+      supabase.rpc('portal_get_consultas', { p_token: token }).then(function (res) {
+        if (!modal.isConnected) return;
+        var rows = (res && !res.error && Array.isArray(res.data)) ? res.data : null;
+        if (!rows) {
+          body.innerHTML = '<div class="consultas-empty">No se pudieron cargar las consultas. Probá de nuevo en unos minutos.</div>';
+          return;
+        }
+        if (!rows.length) {
+          body.innerHTML = '<div class="consultas-empty"><i class="fas fa-inbox"></i><p>Todavía no hay consultas registradas.</p></div>';
+          return;
+        }
+        var lostCount = rows.filter(function (r) { return r.stage === 'cerrado_perdido'; }).length;
+        body.innerHTML =
+          '<div class="consultas-stats">' +
+            fmtNum(rows.length) + (rows.length === 1 ? ' persona consultó' : ' personas consultaron') +
+            (lostCount ? ' · ' + fmtNum(lostCount) + ' rechazada' + (lostCount === 1 ? '' : 's') : '') +
+          '</div>' +
+          rows.map(function (r) {
+            var stageKey = r.stage || 'nuevo';
+            var stageLbl = STAGE_LBL[stageKey] || stageKey;
+            var lost = stageKey === 'cerrado_perdido';
+            var reason = lost ? (REASON_LBL[r.lost_reason || 'sin_motivo'] || 'Sin motivo') : '';
+            var codes = (r.property_codes || []).map(function (c) {
+              return '<span class="consulta-code">' + esc(c) + '</span>';
+            }).join('');
+            var src = SRC_LBL[r.source] || (r.source ? String(r.source) : '');
+            return '<div class="consulta-row' + (lost ? ' is-lost' : '') + '">' +
+              '<div class="consulta-avatar">' + esc(initials(r.name)) + '</div>' +
+              '<div class="consulta-main">' +
+                '<div class="consulta-top">' +
+                  '<span class="consulta-name">' + esc(r.name || 'Interesado') + '</span>' +
+                  '<span class="consulta-chip st-' + esc(stageKey) + '">' + esc(stageLbl) + '</span>' +
+                '</div>' +
+                (lost ? '<div class="consulta-reason"><i class="fas fa-ban"></i> Motivo: ' + esc(reason) + '</div>' : '') +
+                '<div class="consulta-meta">' + codes +
+                  (src ? '<span>' + esc(src) + '</span>' : '') +
+                  '<span>' + esc(fmtDate(r.created_at)) + '</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+      }).catch(function () {
+        if (modal.isConnected) body.innerHTML = '<div class="consultas-empty">No se pudieron cargar las consultas.</div>';
+      });
+    }
+
     function showCompareModal() {
       if (!CurrentDataProps || compareSelection.length !== 2) return;
       var a = CurrentDataProps.filter(function(p){ return p.id === compareSelection[0]; })[0];
@@ -591,12 +695,20 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
     function renderVisitasExtras(d, owner) {
       if (!EXTRA_DATA || !owner) return;
       var ex = EXTRA_DATA;
+      var anchor = $('nextVisitSlot');
+      if (!anchor) return;
+
+      /* Contenedor propio: se reemplaza entero en cada refresh (antes se
+         apilaba duplicado cuando extras y datos principales resolvían en
+         distinto orden). */
+      var old = document.getElementById('visitsExtraSection');
+      if (old) old.remove();
+
       var list = [];
 
-      /* Próximas (más de una) */
+      /* Próximas (más de una): colapsadas detrás de "Ver agenda" */
       if (ex.upcoming_visits && ex.upcoming_visits.length > 1) {
-        list.push('<div class="section-title" style="margin-top:20px;"><i class="fas fa-calendar-plus"></i> Agenda de visitas (' + ex.upcoming_visits.length + ')</div>');
-        list.push(ex.upcoming_visits.map(function(v) {
+        var upcomingHtml = ex.upcoming_visits.map(function(v) {
           var icsBtn = '<button type="button" class="v-ics-btn" data-visit-ics="' + esc(v.visit_date) + '|' + esc(v.property_code || '') + '|' + esc(v.property_title || '') + '|' + esc(v.client_name || '') + '" style="background:none; border:1px solid var(--border-accent); color:var(--gold); border-radius:8px; padding:4px 10px; font-size:11px; cursor:pointer; font-family:inherit;"><i class="fas fa-calendar-alt"></i> Agendar</button>';
           return '<div class="visit-card-next">' +
             '<div class="v-icon"><i class="fas fa-calendar-check"></i></div>' +
@@ -606,13 +718,16 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
               '<div class="v-status ' + esc(v.status) + '">' + esc(v.status === 'confirmada' ? 'Confirmada' : 'Pendiente') + '</div>' +
             '</div>' + icsBtn +
           '</div>';
-        }).join(''));
+        }).join('');
+        list.push('<details class="portal-more"><summary><i class="fas fa-calendar-plus"></i> Ver agenda completa <span class="pm-count">' + fmtNum(ex.upcoming_visits.length) + '</span></summary>' +
+          '<div class="portal-more-body">' + upcomingHtml + '</div></details>');
       }
 
-      /* Historial */
-      if (ex.visit_history && ex.visit_history.length) {
-        list.push('<div class="section-title" style="margin-top:20px;"><i class="fas fa-history"></i> Historial de visitas</div>');
-        list.push(ex.visit_history.map(function(v) {
+      /* Historial + evolución semanal: una sola solapa colapsada */
+      var historyHtml = '';
+      var nHistory = (ex.visit_history && ex.visit_history.length) || 0;
+      if (nHistory) {
+        historyHtml = ex.visit_history.map(function(v) {
           var icon = v.status === 'completada' ? 'fa-check-circle' : 'fa-times-circle';
           /* Pedido del dueño 2026-10-08: historial solo con fecha y estado */
           return '<div class="visit-card-past">' +
@@ -622,43 +737,42 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
               '<div class="v-status ' + esc(v.status) + '">' + esc(v.status === 'completada' ? 'Completada' : 'Cancelada') + '</div>' +
             '</div>' +
           '</div>';
-        }).join(''));
+        }).join('');
       }
 
-      /* Sparklines semanales */
+      var sparkHtml = '';
       var wl = (ex.weekly_leads || []);
-      var wv = (ex.weekly_visits || []);
-      if (wl.length || wv.length) {
+      if (wl.length) {
         var maxL = Math.max.apply(null, wl.map(function(w){ return w.count; }).concat([1]));
-        var maxV = Math.max.apply(null, wv.map(function(w){ return w.count; }).concat([1]));
         var bars = wl.map(function(w, i) {
           var h = maxL > 0 ? Math.round((w.count / maxL) * 100) : 0;
           return '<div class="w-bar' + (i === wl.length - 1 ? ' cur' : '') + '" style="height:' + h + '%" title="' + fmtNum(w.count) + ' consultas semana del ' + fmtDate(w.week) + '"></div>';
         }).join('');
-        list.push('<div class="section-title" style="margin-top:20px;"><i class="fas fa-chart-column"></i> Evolución semanal</div>' +
-          '<div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px 16px;">' +
-            '<div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">CONSULTAS POR SEMANA</div>' +
-            '<div class="spark-weekly">' + bars + '</div>' +
-            '<div style="font-size:10px; color:var(--text-muted); margin-top:6px;">Últimas ' + wl.length + ' semanas</div>' +
-          '</div>');
+        sparkHtml = '<div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:14px 16px; margin-top:10px;">' +
+          '<div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">CONSULTAS POR SEMANA</div>' +
+          '<div class="spark-weekly">' + bars + '</div>' +
+          '<div style="font-size:10px; color:var(--text-muted); margin-top:6px;">Últimas ' + wl.length + ' semanas</div>' +
+        '</div>';
       }
 
-      var html = list.join('');
-      if (html) {
-        var anchor = $('nextVisitSlot');
-        if (anchor) {
-          var div = document.createElement('div');
-          div.innerHTML = html;
-          anchor.appendChild(div);
-          /* Bind botón ICS */
-          document.querySelectorAll('.v-ics-btn').forEach(function(b){
-            b.addEventListener('click', function() {
-              var parts = b.getAttribute('data-visit-ics').split('|');
-              downloadICS({ visit_date: parts[0], property_code: parts[1], property_title: parts[2], client_name: parts[3] });
-            });
-          });
-        }
+      if (historyHtml || sparkHtml) {
+        list.push('<details class="portal-more"><summary><i class="fas fa-history"></i> Ver historial y estadísticas' +
+          (nHistory ? ' <span class="pm-count">' + fmtNum(nHistory) + '</span>' : '') +
+          '</summary><div class="portal-more-body">' + historyHtml + sparkHtml + '</div></details>');
       }
+
+      if (!list.length) return;
+      var div = document.createElement('div');
+      div.id = 'visitsExtraSection';
+      div.innerHTML = list.join('');
+      anchor.appendChild(div);
+      /* Bind botón ICS */
+      document.querySelectorAll('.v-ics-btn').forEach(function(b){
+        b.addEventListener('click', function() {
+          var parts = b.getAttribute('data-visit-ics').split('|');
+          downloadICS({ visit_date: parts[0], property_code: parts[1], property_title: parts[2], client_name: parts[3] });
+        });
+      });
     }
     document.addEventListener('bh:portalExtra', function () {
       if (CURRENT_DATA) {
@@ -730,27 +844,6 @@ function renderLiquidaciones() {
         if (!byProp[key]) { byProp[key] = s; order.push(key); }
       });
 
-      var html = '<div class="section-title" style="margin-top:20px;"><i class="fas fa-star"></i> Opiniones de visitas (' + SURVEY_DATA.length + ')</div>';
-      order.forEach(function (key) {
-        var head = byProp[key];
-        var rows = SURVEY_DATA.filter(function (s) { return (s.property_id || s.property_code || 'x') === key; });
-        html += rows.map(function (s, idx) {
-          var a = s.answers || {};
-          var card = '';
-          if (idx === 0) {
-            card += '<div style="font-size:12px; color:var(--gold); font-weight:700; margin:14px 0 6px;">' +
-              esc(head.property_code || '') + (head.property_code && head.property_title ? ' · ' : '') + esc(head.property_title || 'Propiedad') +
-            '</div>';
-          }
-          var scores = Object.keys(SV_LABELS).filter(function (k) { return a[k] != null; }).map(function (k) {
-            return '<span style="display:inline-block; background:rgba(255,255,255,0.05); border-radius:6px; padding:3px 8px; margin:2px 4px 2px 0; font-size:11px; color:var(--text-secondary);">' + esc(SV_LABELS[k]) + ' <b style="color:#fff;">' + esc(String(a[k])) + '</b></span>';
-          }).join('');
-          var general = a.general != null
-            ? '<span style="display:inline-block; background:rgba(255,184,0,0.15); border-radius:6px; padding:3px 10px; margin:2px 4px 2px 0; font-size:11.5px; color:var(--gold); font-weight:700;">Valoración general ' + esc(String(a.general)) + '/10</span>'
-            : '';
-          var comp = a.compraria
-            ? '<span style="display:inline-block; background:rgba(0,200,120,0.12); border-radius:999px; padding:3px 10px; margin:2px 4px 2px 0; font-size:11px; font-weight:700; color:' + (a.compraria === 'no' ? '#ef4444' : '#00c878') + ';">' + esc(SV_COMPRARIA[a.compraria] || a.compraria) + '</span>'
-            : '';
       function quote(label, text) {
         /* Privacidad: secuencias numéricas largas (teléfonos/DNI) no llegan al dueño */
         var safe = String(text || '').replace(/\+?\d(?:[\d\s().\-]{6,}\d)?/g, function (m) {
@@ -760,15 +853,49 @@ function renderLiquidaciones() {
         return '<div style="margin-top:8px; font-size:12px; line-height:1.5; color:var(--text-secondary); background:rgba(31,200,195,0.05); border-left:2px solid var(--gold); border-radius:0 8px 8px 0; padding:6px 10px;">' +
           '<b style="color:#fff;">' + esc(label) + ':</b> ' + esc(safe) + '</div>';
       }
-          card += '<div class="visit-card-past" style="display:block; padding:12px 14px; margin-bottom:8px;">' +
+
+      var html = '<div class="section-title" style="margin-top:20px;"><i class="fas fa-star"></i> Opiniones de visitas <span class="pm-count">' + fmtNum(SURVEY_DATA.length) + '</span></div>' +
+        '<p style="color:var(--text-muted);font-size:12px;margin:0 0 10px;">Respuestas anónimas de quienes visitaron tus propiedades.</p>';
+
+      order.forEach(function (key) {
+        var head = byProp[key];
+        var rows = SURVEY_DATA.filter(function (s) { return (s.property_id || s.property_code || 'x') === key; });
+        var latest = rows[0].answers || {};
+        var headTitle = esc(head.property_code || '') + (head.property_code && head.property_title ? ' · ' : '') + esc(head.property_title || 'Propiedad');
+        var generalChip = latest.general != null
+          ? '<span class="sv-chip gold"><i class="fas fa-star"></i> ' + esc(String(latest.general)) + '/10</span>'
+          : '';
+        var compChip = latest.compraria
+          ? '<span class="sv-chip ' + (latest.compraria === 'no' ? 'red' : 'green') + '">' + esc(SV_COMPRARIA[latest.compraria] || latest.compraria) + '</span>'
+          : '';
+        var rowsHtml = rows.map(function (s) {
+          var a = s.answers || {};
+          var scores = Object.keys(SV_LABELS).filter(function (k) { return a[k] != null; }).map(function (k) {
+            return '<span style="display:inline-block; background:rgba(255,255,255,0.05); border-radius:6px; padding:3px 8px; margin:2px 4px 2px 0; font-size:11px; color:var(--text-secondary);">' + esc(SV_LABELS[k]) + ' <b style="color:#fff;">' + esc(String(a[k])) + '</b></span>';
+          }).join('');
+          var general = a.general != null
+            ? '<span style="display:inline-block; background:rgba(255,184,0,0.15); border-radius:6px; padding:3px 10px; margin:2px 4px 2px 0; font-size:11.5px; color:var(--gold); font-weight:700;">Valoración general ' + esc(String(a.general)) + '/10</span>'
+            : '';
+          var comp = a.compraria
+            ? '<span style="display:inline-block; background:rgba(0,200,120,0.12); border-radius:999px; padding:3px 10px; margin:2px 4px 2px 0; font-size:11px; font-weight:700; color:' + (a.compraria === 'no' ? '#ef4444' : '#00c878') + ';">' + esc(SV_COMPRARIA[a.compraria] || a.compraria) + '</span>'
+            : '';
+          return '<div class="visit-card-past" style="display:block; padding:12px 14px; margin-bottom:8px;">' +
             '<div style="font-weight:600; margin-bottom:6px;">' + (s.submitted_at ? esc(fmtDate(s.submitted_at)) : 'Visita reciente') + '</div>' +
             '<div>' + general + scores + comp + '</div>' +
             (a.mas_gusto ? quote('Lo que más le gustó', a.mas_gusto) : '') +
             (a.menos_gusto ? quote('Lo que menos le gustó', a.menos_gusto) : '') +
             (a.por_que ? quote('Por qué', a.por_que) : '') +
           '</div>';
-          return card;
         }).join('');
+
+        html += '<div class="survey-prop">' +
+          '<div class="survey-prop-head">' +
+            '<span class="survey-prop-title">' + headTitle + '</span>' +
+            generalChip + compChip +
+          '</div>' +
+          '<details class="portal-more"><summary>Ver respuestas <span class="pm-count">' + fmtNum(rows.length) + '</span></summary>' +
+            '<div class="portal-more-body">' + rowsHtml + '</div></details>' +
+        '</div>';
       });
 
       var div = document.createElement('div');
@@ -1299,20 +1426,41 @@ function renderLiquidaciones() {
       updateCompareBar();
 
       /* Links de los otros portales (La Voz / ZonaProp) para las cards: se
-         consultan UNA vez por lote y se mapean property_id → url del anuncio. */
+         consultan UNA vez por lote y se mapean property_id → url del anuncio.
+         Cuando llegan, se re-renderiza la lista para que los links aparezcan
+         (antes quedaban vacíos hasta el siguiente refresh). */
       PortalLinks = { lavoz: {}, rela: {} };
       (async function () {
+        var got = false;
         try {
-          var ids = (props || []).map(function (p) { return p.id; });
-          if (!ids.length) return;
-          var res = await Promise.all([
-            supabase.from('lavoz_listings').select('property_id, ad_url').in('property_id', ids).eq('status', 'published'),
-            supabase.from('rela_listings').select('property_id, id_aviso_navplat').in('property_id', ids).eq('status', 'PUBLISHED'),
-          ]);
-          (res[0].data || []).forEach(function (r) { if (r.ad_url) PortalLinks.lavoz[r.property_id] = r.ad_url; });
-          (res[1].data || []).forEach(function (r) { if (r.id_aviso_navplat) PortalLinks.rela[r.property_id] = r.id_aviso_navplat; });
-        } catch (_) { /* los links de portales son best-effort */ }
+          if (!props || !props.length) return;
+          /* RPC por token: lavoz_listings/rela_listings tienen RLS sólo para
+             `authenticated` y el portal corre como anon (sin login), así que
+             un SELECT directo devolvería 0 filas en silencio. */
+          var res = await supabase.rpc('portal_get_portal_links', { p_token: token });
+          if (res && res.error) throw res.error;
+          var links = res && res.data;
+          if (links) {
+            PortalLinks.lavoz = links.lavoz || {};
+            PortalLinks.rela = links.rela || {};
+            got = true;
+          }
+        } catch (e) { console.warn('[portal] links de portales:', e); }
+        if (got) {
+          /* No re-renderizar si el propietario ya abrió una tarjeta (perdería
+             el detalle abierto por una carrera de red). */
+          try {
+            if (!document.querySelector('#propList .prop-card.expanded')) renderListFromFilter();
+          } catch (_) {}
+        }
       })();
+
+      /* ¿La propiedad está publicada en algún portal? (ML activo, sitio o portales) */
+      function isOnPortal(p) {
+        return !!((p.ml_item_id && p.ml_status !== 'closed') || p.is_published ||
+                  (PortalLinks.lavoz && PortalLinks.lavoz[p.id]) ||
+                  (PortalLinks.rela && PortalLinks.rela[p.id]));
+      }
 
       if (props.length === 0) {
         var waEmpty = ownerContactWa(owner);
@@ -1332,25 +1480,27 @@ function renderLiquidaciones() {
         return;
       }
 
-      /* ── Barra de resumen del portfolio ── */
+      /* ── Barra de resumen del portfolio (clickeable) ── */
       var nVenta = props.filter(function(p){ return p.status === 'venta'; }).length;
       var nAlquiler = props.filter(function(p){ return p.status === 'alquiler'; }).length;
-      var nML = props.filter(function(p){ return p.ml_item_id; }).length;
+      var nPortales = props.filter(isOnPortal).length;
       var totalLeads = props.reduce(function(a,p){ return a + (p.leads_total || 0); }, 0);
       var totalVisitas = props.reduce(function(a,p){ return a + (p.visits_total || 0); }, 0);
       var proxVisitas = props.reduce(function(a,p){ return a + (p.visits_next || 0); }, 0);
       var summaryCards = [
-        { icon:'fas fa-home', label:'Propiedades', val: props.length },
-        { icon:'fas fa-tag', label:'En venta', val: nVenta },
-        { icon:'fas fa-key', label:'En alquiler', val: nAlquiler },
-        { icon:'fab fa-envira', label:'En Mercado Libre', val: nML },
-        { icon:'fas fa-users', label:'Consultas', val: totalLeads },
-        { icon:'fas fa-calendar-check', label:'Visitas', val: totalVisitas },
-        { icon:'fas fa-arrow-right', label:'Próximas', val: proxVisitas }
+        { key:'all', icon:'fas fa-home', label:'Propiedades', val: props.length, tip:'Ver todas las propiedades' },
+        { key:'venta', icon:'fas fa-tag', label:'En venta', val: nVenta, tip:'Filtrar propiedades en venta' },
+        { key:'alquiler', icon:'fas fa-key', label:'En alquiler', val: nAlquiler, tip:'Filtrar propiedades en alquiler' },
+        { key:'portales', icon:'fas fa-link', label:'Portales donde está publicada', val: nPortales, tip:'Ver propiedades publicadas en portales' },
+        { key:'consultas', icon:'fas fa-users', label:'Consultas', val: totalLeads, tip:'Ver el resumen de consultas' },
+        { key:'visitas', icon:'fas fa-calendar-check', label:'Visitas', val: totalVisitas, tip:'Ver las visitas en Inicio' },
+        { key:'proximas', icon:'fas fa-arrow-right', label:'Próximas', val: proxVisitas, tip:'Ver las próximas visitas en Inicio' }
       ];
       var summaryHtml = '<div class="prop-summary">' +
         summaryCards.map(function(c){
-          return '<div class="prop-summary-item"><i class="' + c.icon + '"></i><div class="ps-num">' + fmtNum(c.val) + '</div><div class="ps-label">' + esc(c.label) + '</div></div>';
+          return '<button type="button" class="prop-summary-item" data-summary="' + c.key + '" title="' + esc(c.tip || '') + '">' +
+            '<i class="' + c.icon + '"></i><div class="ps-num">' + fmtNum(c.val) + '</div><div class="ps-label">' + esc(c.label) + '</div>' +
+          '</button>';
         }).join('') +
       '</div>';
 
@@ -1360,7 +1510,7 @@ function renderLiquidaciones() {
         { key:'venta', label:'En venta', icon:'fas fa-tag', tip:'Solo propiedades en venta' },
         { key:'alquiler', label:'En alquiler', icon:'fas fa-key', tip:'Solo propiedades en alquiler' },
         { key:'vendidas', label:'Vendidas', icon:'fas fa-check-circle', tip:'Solo vendidas/alquiladas' },
-        { key:'ml', label:'Mercado Libre', icon:'fas fa-check-circle', tip:'Publicadas en Mercado Libre' }
+        { key:'portales', label:'Portales', icon:'fas fa-link', tip:'Publicadas en Mercado Libre, el sitio o portales' }
       ];
       var activeFilter = 'all';
       var activeSort = 'reciente';
@@ -1371,7 +1521,7 @@ function renderLiquidaciones() {
           case 'venta': return p.status === 'venta';
           case 'alquiler': return p.status === 'alquiler';
           case 'vendidas': return (p.status === 'vendida' || p.status === 'alquilada');
-          case 'ml': return !!p.ml_item_id;
+          case 'portales': return isOnPortal(p);
           default: return true;
         }
       }
@@ -1450,7 +1600,7 @@ function renderLiquidaciones() {
         if (p.is_oportunidad) dbadges.push('<span class="prop-badge oportunidad" title="Precio agresivo para la zona"><i class="fas fa-tag"></i> Oportunidad</span>');
         if (p.is_retasada) dbadges.push('<span class="prop-badge retasada" title="Precio ajustado recientemente"><i class="fas fa-redo"></i> Retasada</span>');
         if (p.featured) dbadges.push('<span class="prop-badge destacada" title="Aparece destacada en el sitio"><i class="fas fa-star"></i> Destacada</span>');
-        if (p.ml_item_id) dbadges.push('<span class="prop-badge ml" title="Publicada también en Mercado Libre"><i class="fas fa-megaphone" style="font-style:italic;">ML</i></span>');
+        if (p.ml_item_id && p.ml_status !== 'closed') dbadges.push('<span class="prop-badge ml" title="Publicada también en Mercado Libre"><i class="fas fa-megaphone" style="font-style:italic;">ML</i></span>');
         if (isNew) dbadges.push('<span class="prop-badge nueva" title="Cargada en los últimos 7 días"><i class="fas fa-bolt"></i> Nueva</span>');
 
         var location = [p.zone, p.address].filter(Boolean).join(' · ');
@@ -1556,7 +1706,12 @@ function renderLiquidaciones() {
         var shareBtn = '';
         if (imgs.length) {
           var shareText = 'Mirá ' + (p.title || 'esta propiedad') + (p.property_code ? ' (' + p.property_code + ')' : '') + ' en BIENENHAUS';
-          var shareHref = 'https://wa.me/?text=' + encodeURIComponent(shareText + ' — ' + (location.protocol + '//' + location.host) + '/?q=' + encodeURIComponent(p.property_code || p.title || ''));
+          /* La landing NO lee ?q= (bug pre-existente): el link apuntaba a la home
+             sin filtro. La página real de la propiedad es la ficha estática. */
+          var shareUrl = p.property_code
+            ? location.protocol + '//' + location.host + '/fichas/' + encodeURIComponent(p.property_code) + '.html'
+            : location.protocol + '//' + location.host + '/';
+          var shareHref = 'https://wa.me/?text=' + encodeURIComponent(shareText + ' — ' + shareUrl);
           shareBtn = '<a class="prop-share-btn" href="' + shareHref + '" target="_blank" rel="noopener" title="Compartir por WhatsApp"><i class="fab fa-whatsapp"></i> Compartir</a>';
           galleryHtml = '<div class="prop-gallery">' +
             imgs.slice(0, 6).map(function(u, i){
@@ -1585,22 +1740,31 @@ function renderLiquidaciones() {
           qualBadge = '<div class="prop-quality-warn"><i class="fas fa-triangle-exclamation"></i> La publicación está incompleta. Mejorala con más fotos, video o descripción para recibir más consultas.</div>';
         }
 
-        /* Enlaces rápidos: Mercado Libre + sitio público + La Voz + ZonaProp
-           (pedido del dueño 03/12/2026: los dos portales que faltaban, con
-           click que abre el anuncio). */
-        var mlLink = p.ml_item_id
-          ? '<a class="prop-link-btn ml-repo" href="https://articulo.mercadolibre.com.ar/' + esc(p.ml_item_id) + '" target="_blank" rel="noopener" title="Ver publicación en Mercado Libre"><i class="fas fa-external-link-alt"></i> ML</a>'
+        /* Enlaces rápidos visibles en la tarjeta (pedido del empleador
+           11/12/2026): Mercado Libre + sitio público + La Voz + ZonaProp.
+           ZonaProp usa el formato real del aviso (verificado 11/12/2026:
+           /propiedades/<id>.html redirige a un listado; veclapin-<id>.html
+           abre el aviso). */
+        /* ML: el id real es MLA2126241311; la URL canónica usa MLA-2126241311
+           (verificado con los permalinks de property_ml_meta). */
+        var mlUrl = p.ml_item_id
+          ? 'https://articulo.mercadolibre.com.ar/' + encodeURIComponent(String(p.ml_item_id).replace(/^([A-Z]{3})(\d+)$/i, '$1-$2'))
+          : '';
+        var mlLink = (p.ml_item_id && p.ml_status !== 'closed')
+          ? '<a class="prop-link-btn ml-repo" href="' + mlUrl + '" target="_blank" rel="noopener" title="Ver publicación en Mercado Libre"><i class="fas fa-external-link-alt"></i> ML</a>'
           : '';
         var pubLink = p.property_code && p.is_published
-          ? '<a class="prop-link-btn" href="/?q=' + encodeURIComponent(p.property_code) + '" target="_blank" rel="noopener" title="Ver en sitio público"><i class="fas fa-globe"></i> Sitio</a>'
+          ? '<a class="prop-link-btn" href="/fichas/' + encodeURIComponent(p.property_code) + '.html" target="_blank" rel="noopener" title="Ver la ficha en el sitio público"><i class="fas fa-globe"></i> Sitio</a>'
           : '';
         var lvLink = (PortalLinks.lavoz && PortalLinks.lavoz[p.id])
-          ? '<a class="prop-link-btn" href="' + esc(PortalLinks.lavoz[p.id]) + '" target="_blank" rel="noopener" title="Ver anuncio en Clasificados La Voz"><i class="fas fa-newspaper"></i> La Voz</a>'
+          ? '<a class="prop-link-btn" href="' + esc(safeUrl(PortalLinks.lavoz[p.id])) + '" target="_blank" rel="noopener" title="Ver anuncio en Clasificados La Voz"><i class="fas fa-newspaper"></i> La Voz</a>'
           : '';
         var zpLink = (PortalLinks.rela && PortalLinks.rela[p.id])
-          ? '<a class="prop-link-btn" href="https://www.zonaprop.com.ar/propiedades/' + esc(PortalLinks.rela[p.id]) + '.html" target="_blank" rel="noopener" title="Ver anuncio en ZonaProp"><i class="fas fa-map-marker-alt"></i> ZonaProp</a>'
+          ? '<a class="prop-link-btn" href="https://www.zonaprop.com.ar/propiedades/clasificado/veclapin-' + encodeURIComponent(PortalLinks.rela[p.id]) + '.html" target="_blank" rel="noopener" title="Ver anuncio en ZonaProp"><i class="fas fa-map-marker-alt"></i> ZonaProp</a>'
           : '';
-        var linksHtml = (mlLink || pubLink || lvLink || zpLink) ? '<div class="prop-links-row">' + mlLink + pubLink + lvLink + zpLink + '</div>' : '';
+        var linksHtml = (mlLink || pubLink || lvLink || zpLink)
+          ? '<div class="prop-links-row"><span class="prop-links-label">Publicada en</span>' + mlLink + pubLink + lvLink + zpLink + '</div>'
+          : '';
 
         /* Alquiler anual estimado si es alquiler */
         var rentHtml = '';
@@ -1638,13 +1802,13 @@ function renderLiquidaciones() {
                 statusBadge(p) +
                 nextBadge +
               '</div>' +
+              (linksHtml || '') +
               (dbadges.length || isLong ? '<div class="prop-card-badges">' + dbadges.join('') + (isLong ? '<span class="prop-badge larga" title="Lleva más de 60 días en publicación"><i class="fas fa-circle-exclamation"></i> ' + daysOnMarket(p) + ' días en mercado</span>' : '') + '</div>' : '') +
             '</div>' +
             '<div class="prop-card-expand"><i class="fas fa-chevron-down"></i></div>' +
           '</div>' +
           '<div class="prop-card-detail">' +
             featsHtml +
-            (linksHtml || '') +
             (rentHtml || '') +
             (qualBadge || '') +
             (qualTip || '') +
@@ -1780,7 +1944,30 @@ function renderLiquidaciones() {
           '</tr></thead><tbody>' + rows + '</tbody></table></div>';
       }
 
+      function bindSummaryClicks() {
+        document.querySelectorAll('.prop-summary-item[data-summary]').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            var key = btn.getAttribute('data-summary');
+            if (key === 'consultas') { openConsultasModal(); return; }
+            if (key === 'visitas' || key === 'proximas') {
+              var tabBtn = document.querySelector('.tab-btn[data-tab="inicio"]');
+              if (tabBtn) tabBtn.click();
+              setTimeout(function(){
+                var el = $('nextVisitSlot');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 380);
+              return;
+            }
+            activeFilter = key;
+            renderListFromFilter();
+            var fl = $('propFilters');
+            if (fl) setTimeout(function(){ fl.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+          });
+        });
+      }
+
       function bindFilterButtons() {
+        bindSummaryClicks();
         document.querySelectorAll('#propFilters .prop-filter').forEach(function(btn){
           btn.addEventListener('click', function(){
             activeFilter = btn.dataset.filter;
@@ -1800,6 +1987,9 @@ function renderLiquidaciones() {
             toggleCompare(b.getAttribute('data-cmp'));
             b.classList.toggle('checked', compareSelection.indexOf(b.getAttribute('data-cmp')) !== -1);
           });
+        });
+        document.querySelectorAll('.prop-links-row').forEach(function(row){
+          row.addEventListener('click', function(e){ e.stopPropagation(); });
         });
         document.querySelectorAll('.prop-card-header').forEach(function(h) {
           h.addEventListener('click', function() {

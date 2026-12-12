@@ -1346,6 +1346,11 @@
       margin-bottom: 20px;
     }
     .prop-summary-item {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 100%;
+      font-family: inherit;
+      cursor: pointer;
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
@@ -1353,9 +1358,13 @@
       text-align: center;
       backdrop-filter: blur(12px);
       box-shadow: 0 4px 16px rgba(0,0,0,0.25);
-      transition: border-color 0.2s;
+      transition: border-color 0.2s, transform 0.2s;
     }
-    .prop-summary-item:hover { border-color: var(--border-accent); }
+    .prop-summary-item:hover { border-color: var(--border-accent); transform: translateY(-1px); }
+    .prop-summary-item:active { transform: translateY(0); }
+    .prop-summary-item:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .prop-summary-item[data-summary="consultas"] i { color: var(--gold); }
+    .prop-summary-item[data-summary="portales"] i { color: var(--gold); }
     .prop-summary-item i {
       font-size: 14px;
       color: var(--gold);
@@ -2093,7 +2102,49 @@
     .spark-weekly { display: flex; align-items: flex-end; gap: 2px; height: 36px; }
     .spark-weekly .w-bar { flex: 1; background: var(--gold-dim); border-radius: 2px 2px 0 0; min-height: 2px; transition: height 0.5s; }
     .spark-weekly .w-bar.cur { background: var(--gold); }
-    .prop-links-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .prop-links-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .prop-links-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); font-weight: 600; margin-right: 2px; }
+    /* ── COLAPSABLES "Ver más" (visitas / encuestas) ── */
+    .portal-more {
+      margin-top: 12px; background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .portal-more > summary {
+      list-style: none; cursor: pointer; user-select: none;
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 16px; font-size: 13px; font-weight: 600;
+      color: var(--text-dim); transition: color 0.2s;
+    }
+    .portal-more > summary::-webkit-details-marker { display: none; }
+    .portal-more > summary::after {
+      content: '\f078'; font-family: 'Font Awesome 6 Free'; font-weight: 900;
+      margin-left: auto; font-size: 10px; transition: transform 0.2s;
+    }
+    .portal-more[open] > summary::after { transform: rotate(180deg); }
+    .portal-more > summary:hover { color: var(--text); }
+    .portal-more[open] > summary { border-bottom: 1px solid var(--border); color: var(--text); }
+    .portal-more-body { padding: 12px 14px; }
+    .pm-count {
+      background: rgba(255,255,255,0.07); border-radius: 999px;
+      padding: 1px 8px; font-size: 11px; font-weight: 700; color: var(--gold);
+    }
+    .portal-more .portal-more { margin-top: 8px; background: rgba(255,255,255,0.02); }
+    /* ── ENCUESTAS: resumen por propiedad ── */
+    .survey-prop {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 12px 14px; margin-top: 10px;
+    }
+    .survey-prop-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .survey-prop-title { font-weight: 600; font-size: 13.5px; color: var(--text); margin-right: auto; }
+    .sv-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      border-radius: 999px; padding: 3px 10px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .sv-chip.gold { background: rgba(255,184,0,0.15); color: #FFB800; }
+    .sv-chip.green { background: rgba(0,200,120,0.12); color: #00c878; }
+    .sv-chip.red { background: rgba(239,68,68,0.12); color: #f87171; }
     .prop-link-btn {
       display: inline-flex; align-items: center; gap: 6px;
       padding: 5px 10px; border-radius: 8px; font-size: 11px; font-weight: 600;
@@ -2131,6 +2182,77 @@
     .compare-table th, .compare-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
     .compare-table th { color: var(--text-muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
     .compare-table img { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; }
+    /* ── MODAL CONSULTAS (pedido del empleador 2026-12-11) ── */
+    .consultas-inner {
+      max-width: 640px; padding: 0; overflow: hidden;
+      display: flex; flex-direction: column; max-height: 85vh;
+    }
+    .consultas-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      padding: 18px 20px; border-bottom: 1px solid var(--border);
+    }
+    .consultas-head h3 {
+      margin: 0; font-family: 'Playfair Display', serif;
+      font-size: 20px; color: var(--gold);
+    }
+    .consultas-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
+    .consultas-close {
+      flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%;
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+      color: var(--text-dim); font-size: 18px; line-height: 1; cursor: pointer;
+      font-family: inherit; transition: all 0.2s;
+    }
+    .consultas-close:hover { color: var(--red); border-color: var(--red); }
+    .consultas-body { overflow-y: auto; padding: 10px 14px 16px; -webkit-overflow-scrolling: touch; }
+    .consultas-loading, .consultas-empty {
+      padding: 40px 16px; text-align: center; color: var(--text-muted);
+      font-size: 13px; line-height: 1.6;
+    }
+    .consultas-empty i { font-size: 26px; display: block; margin-bottom: 10px; color: var(--gold); }
+    .consultas-empty p { margin: 0; }
+    .consultas-loading i { color: var(--gold); margin-right: 6px; }
+    .consultas-stats {
+      padding: 10px 6px 8px; font-size: 12px; font-weight: 600;
+      color: var(--text-dim); border-bottom: 1px solid var(--border); margin-bottom: 4px;
+    }
+    .consulta-row {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 12px 6px; border-bottom: 1px solid var(--border);
+    }
+    .consulta-row:last-child { border-bottom: none; }
+    .consulta-avatar {
+      flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--gold-dim); border: 1px solid var(--border-accent);
+      color: var(--gold); font-size: 12px; font-weight: 800; letter-spacing: 0.5px;
+    }
+    .consulta-main { flex: 1; min-width: 0; }
+    .consulta-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .consulta-name { font-size: 13.5px; font-weight: 600; color: var(--text); }
+    .consulta-chip {
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px;
+      padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+      background: rgba(255,255,255,0.06); color: var(--text-dim);
+    }
+    .consulta-chip.st-nuevo { background: rgba(59,130,246,0.15); color: #60a5fa; }
+    .consulta-chip.st-contactado { background: rgba(59,130,246,0.12); color: #93c5fd; }
+    .consulta-chip.st-calificado { background: rgba(6,182,212,0.15); color: #22d3ee; }
+    .consulta-chip.st-visita_agendada { background: rgba(167,139,250,0.15); color: #c4b5fd; }
+    .consulta-chip.st-visita_realizada { background: rgba(16,185,129,0.15); color: #34d399; }
+    .consulta-chip.st-negociacion { background: rgba(245,158,11,0.15); color: #fbbf24; }
+    .consulta-chip.st-cerrado_ganado { background: rgba(16,185,129,0.2); color: #10b981; }
+    .consulta-chip.st-cerrado_perdido { background: rgba(239,68,68,0.15); color: #f87171; }
+    .consulta-reason { margin-top: 5px; font-size: 12px; color: #f87171; }
+    .consulta-reason i { font-size: 10px; margin-right: 4px; }
+    .consulta-meta {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin-top: 5px; font-size: 11px; color: var(--text-muted);
+    }
+    .consulta-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px; background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px;
+    }
     .cmp-check { position: absolute; bottom: 10px; left: 10px; z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: rgba(5,7,10,0.6); color: var(--text-muted); font-size: 12px; cursor: pointer; transition: all 0.2s; }
     .cmp-check.checked { background: var(--gold); border-color: var(--gold); color: #06090d; }
     .excl-semaforo {
@@ -2443,7 +2565,11 @@
     body.theme-light .portal-header { background: rgba(238,240,243,0.9); }
     body.theme-light .prop-card, .theme-light .stat-card, .theme-light .module-section,
     .theme-light .visit-card-next, .theme-light .visit-card-past, .theme-light .task-card,
-    .theme-light .note-card, .theme-light .excl-banner, .theme-light .fin-card { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .theme-light .note-card, .theme-light .excl-banner, .theme-light .fin-card,
+    .theme-light .portal-more, .theme-light .survey-prop { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    body.theme-light .consultas-close { background: rgba(0,0,0,0.04); }
+    body.theme-light .pm-count, body.theme-light .consulta-code { background: rgba(0,0,0,0.05); }
+    body.theme-light .consulta-name { color: var(--text); }
     body.theme-light .portal-logo-text { color: var(--text); }
     body.theme-light .prop-card-thumb--placeholder { background: rgba(0,0,0,0.04); }
     body.theme-light .compare-modal { background: rgba(255,255,255,0.96); }
@@ -2494,7 +2620,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=28"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=29"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">
