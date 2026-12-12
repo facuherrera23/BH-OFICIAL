@@ -276,3 +276,35 @@ test.describe('Portal del Propietario — ronda 2.1 (2026-12-12): pulido visual 
     expect(html).not.toContain('welcome-portfolio-summary');
   });
 });
+
+test.describe('Portal del Propietario — ronda 2.2 (2026-12-12): bugs de datos visibles al dueño', () => {
+  test('Origen de consultas: mapa completo (ZonaProp/La Voz no salen como clave cruda)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain("rela_zonaprop:'ZonaProp'");
+    expect(js).toContain("lavoz:'La Voz'");
+    expect(js).toContain("tasacion:'Tasación'");
+  });
+
+  test('vista tabla: moneda real (price_ars no existe en el payload — ARS mostraba US$)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain("p.price_currency === 'ARS' ? 'AR$ ' : 'US$ '");
+    expect(js).not.toContain('price_ars');
+  });
+
+  test('un solo aviso de calidad por card (qualBadge duplicado fuera)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).not.toContain('qualBadge');
+  });
+
+  test('actividad: la sync de ML se lee en lenguaje del dueño', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain("a.type === 'ml_sync'");
+    expect(js).toContain("'Actualizado en Mercado Libre'");
+  });
+
+  test('"Acceso anterior": el último acceso mostrado ya no es la carga en curso', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('var prevAccess = access[1] || null;');
+    expect(js).toContain('Acceso anterior');
+  });
+});

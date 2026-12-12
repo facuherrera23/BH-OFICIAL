@@ -1377,7 +1377,18 @@ function renderLiquidaciones() {
       });
 
       /* ── E1/E2: Origen de consultas (siempre visible) ── */
-      var sourceNames = { landing_page:'Landing', ml:'Mercado Libre', whatsapp:'WhatsApp', portal:'Portal', facebook:'Facebook', instagram:'Instagram', telefono:'Teléfono', email:'Email', walk_in:'Visita directa', zernio:'Chat', gvamax:'GvaMax', otro:'Otro' };
+      /* Ronda 2.2: mapa alineado con SRC_LBL del modal de consultas —
+         faltaban ZonaProp/La Voz/tasación/manual/etc. y al dueño le
+         aparecía la clave cruda ('rela_zonaprop'). */
+      var sourceNames = {
+        landing_page:'Sitio web', landing:'Sitio web', web:'Sitio web',
+        ml:'Mercado Libre', rela_zonaprop:'ZonaProp', lavoz:'La Voz',
+        whatsapp:'WhatsApp', portal:'Portal', facebook:'Facebook', instagram:'Instagram',
+        youtube:'YouTube', tiktok:'TikTok', telefono:'Teléfono', email:'Email',
+        walk_in:'Visita en persona', walkin:'Visita en persona', zernio:'Chat', chat:'Chat',
+        gvamax:'GVAmax', tasacion:'Tasación', manual:'Carga manual', referido:'Referido',
+        newsletter:'Newsletter', otro:'Otro'
+      };
       var srcHtml = '<div class="section-title"><i class="fas fa-funnel-dollar"></i> Origen de consultas</div>';
       if (leadsSrc.length === 0) {
         srcHtml += '<div class="inicio-empty"><i class="fas fa-funnel-dollar"></i><span>Todavía no tenés consultas registradas. Cuando lleguen, vas a ver acá de qué canales provienen.</span></div>';
@@ -1433,9 +1444,13 @@ function renderLiquidaciones() {
           html = visible.map(function(a) {
             var isToday = a.at && a.at.slice(0, 10) === todayIso;
             var isUnread = wasNew.indexOf(a.type + '|' + a.at) === -1;
+            /* Ronda 2.2: jerga de interno → lenguaje del dueño. */
+            var actTxt = a.type === 'ml_sync'
+              ? String(a.text || '').replace('Sincronización con Mercado Libre', 'Actualizado en Mercado Libre')
+              : a.text;
             return '<li class="activity-item' + (isToday ? ' is-new' : '') + (isUnread ? ' is-new' : '') + '" data-act-key="' + esc(a.type + '|' + a.at) + '">' +
               '<div class="activity-dot ' + esc(a.type) + (isToday ? ' pulse' : '') + '"></div>' +
-              '<span class="activity-text">' + esc(a.text) + '</span>' +
+              '<span class="activity-text">' + esc(actTxt) + '</span>' +
               '<span class="activity-time">' + ago(a.at) + '</span>' +
             '</li>';
           }).join('');
@@ -1900,11 +1915,8 @@ function renderLiquidaciones() {
         var mapUrl = mapQuery ? 'https://www.openstreetmap.org/search?query=' + encodeURIComponent(mapQuery) + '&zoom=14' : '';
         var mapHtml = mapUrl ? '<a class="prop-map-link" href="' + esc(mapUrl) + '" target="_blank" rel="noopener" title="Ver ubicación en OpenStreetMap"><i class="fas fa-map-location-dot"></i> Ver en mapa</a>' : '';
 
-      /* Badge "Calidad" si la publicación está incompleta */
-        var qualBadge = '';
-        if (comp < 60) {
-          qualBadge = '<div class="prop-quality-warn"><i class="fas fa-triangle-exclamation"></i> La publicación está incompleta. Mejorala con más fotos, video o descripción para recibir más consultas.</div>';
-        }
+      /* Ronda 2.2: el aviso de calidad va UNA sola vez (qualTip, que es el
+         accionable) — antes la card mostraba DOS avisos parecidos. */
 
         /* Enlaces rápidos visibles en la tarjeta (pedido del empleador
            11/12/2026): Mercado Libre + sitio público + La Voz + ZonaProp.
@@ -1976,7 +1988,6 @@ function renderLiquidaciones() {
           '<div class="prop-card-detail">' +
             featsHtml +
             (rentHtml || '') +
-            (qualBadge || '') +
             (qualTip || '') +
             (statsHtml || '') +
             (descHtml || '') +
@@ -2080,9 +2091,12 @@ function renderLiquidaciones() {
         var rows = list.map(function (p) {
           var img = (p.image_urls && p.image_urls.length > 0) ? p.image_urls[0] : '';
           var loc = [p.zone, p.address].filter(Boolean).join(' · ');
+          /* Ronda 2.2: misma moneda que la card — el payload de la RPC no
+             trae montos en ARS aparte (la moneda real es price_currency):
+             una propiedad en ARS se mostraba como US$. */
           var price = (p.price_usd != null && p.price_usd > 0)
-            ? 'US$ ' + fmtNum(p.price_usd)
-            : ((p.price_ars != null && p.price_ars > 0) ? 'AR$ ' + fmtNum(p.price_ars) : 'A convenir');
+            ? (p.price_currency === 'ARS' ? 'AR$ ' : 'US$ ') + fmtNum(p.price_usd)
+            : 'A convenir';
           var typeLabel = ptypeLabel(p.property_type);
           return '<tr class="prop-table-row" data-id="' + esc(p.id) + '">' +
             '<td class="pt-name"><div class="pt-name-row">' +
@@ -2815,6 +2829,11 @@ function renderLiquidaciones() {
       if (access.length) {
         var last24h = access.filter(function(a){ return (Date.now() - new Date(a.created_at).getTime()) < 24*60*60000; }).length;
         var totalAcc = (extras.access_total != null) ? extras.access_total : access.length;
+        /* Ronda 2.2: "Último acceso" muestra el ingreso ANTERIOR — el actual
+           es este justamente (access[0] es la carga en curso). */
+        var prevAccess = access[1] || null;
+        var lastAccessLbl = prevAccess ? 'Acceso anterior' : 'Primer acceso';
+        var lastAccessVal = fmtDateTime((prevAccess || access[0]).created_at);
         var eventsHtml = access.slice(0, 5).map(function(a) {
           var evLbl = a.event === 'login' ? 'Ingreso con código' : 'Visita al portal';
           return '<div class="access-item"><i class="fas fa-' + (a.event === 'login' ? 'sign-in-alt' : 'eye') + '"></i><span>' + esc(evLbl) + '</span><strong>' + esc(fmtDateTime(a.created_at)) + '</strong></div>';
@@ -2825,7 +2844,7 @@ function renderLiquidaciones() {
           '<div class="section-title"><i class="fas fa-history"></i> Actividad del portal</div>' +
           '<div class="access-log">' +
             '<div class="access-item"><i class="fas fa-eye"></i><span>Visitas en las últimas 24h</span><strong>' + last24h + '</strong></div>' +
-            '<div class="access-item"><i class="fas fa-sign-in-alt"></i><span>Último acceso</span><strong>' + (access[0] && fmtDateTime(access[0].created_at) || '-') + '</strong></div>' +
+            '<div class="access-item"><i class="fas fa-sign-in-alt"></i><span>' + esc(lastAccessLbl) + '</span><strong>' + esc(lastAccessVal) + '</strong></div>' +
             '<div class="access-item"><i class="fas fa-history"></i><span>Total de accesos registrados</span><strong>' + fmtNum(totalAcc) + '</strong></div>' +
             eventsHtml +
           '</div>';
