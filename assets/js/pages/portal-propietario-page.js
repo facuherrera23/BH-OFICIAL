@@ -60,6 +60,29 @@
       return Math.floor(ds/30) + (ds < 60 ? ' mes' : ' meses');
     }
 
+    /* Privacidad (2026-12-12): el nombre del visitante llega al propietario
+       enmascarado ("Juan P.") — misma doctrina que el masking de teléfonos en
+       las encuestas. El nombre completo queda en el CRM. */
+    function maskName(name) {
+      var n = String(name || '').trim();
+      if (!n) return '';
+      var parts = n.split(/\s+/);
+      if (parts.length === 1) return parts[0];
+      return parts[0] + ' ' + parts[1].charAt(0).toUpperCase() + '.';
+    }
+
+    /* Fila de la card "Datos para transferencias" (el CBU/alias viajaba en
+       el token desde siempre sin mostrarse — son los datos del propio
+       propietario; auditoría H-8). */
+    function bankRowHtml(lbl, val) {
+      if (!val) return '';
+      return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;">' +
+        '<span style="color:var(--text-muted);">' + esc(lbl) + '</span>' +
+        '<b style="word-break:break-all;text-align:right;">' + esc(val) + '</b>' +
+        '<button type="button" class="bank-copy" data-bank-copy="' + esc(val) + '" title="Copiar" aria-label="Copiar ' + esc(lbl) + '" style="background:none;border:1px solid var(--border-accent);color:var(--gold);border-radius:6px;padding:3px 8px;cursor:pointer;font-size:11px;"><i class="fas fa-copy"></i></button>' +
+      '</div>';
+    }
+
     function $(id) { return document.getElementById(id); }
 
     /* Imágenes que fallan (404/timeout) se ocultan sin romper el layout.
@@ -133,6 +156,9 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
               return;
             }
             sessionSave(val);
+            /* Ingreso con código manual (2026-12-12): event=login, distinto
+               del page_view que registra portal_get_portal_data en cada carga. */
+            try { sb.rpc('portal_log_access', { p_token: val, p_event: 'login' }).then(function(){}).catch(function(){}); } catch (_) {}
             // Token válido: recargamos con él en la URL (persiste en historial/recarga)
             window.location.href = location.pathname + '?token=' + encodeURIComponent(val);
           } catch (e) {
@@ -233,6 +259,7 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       try { renderPropiedades(d, props); } catch (e) { console.error('[portal] propiedades:', e); }
       try { renderExclusividad(d, owner, props); } catch (e) { console.error('[portal] exclusividad:', e); }
       try { renderVisitasExtras(d, owner); } catch (e) { console.error('[portal] visitas extras:', e); }
+      try { renderTasks(); } catch (e) { console.error('[portal] tareas:', e); }
       try { renderEncuestas(); } catch (e) { console.error('[portal] encuestas:', e); }
       /* LIQUIDACIONES: deshabilitado por solicitud del dueño (2026-11-16) — la edge function y RPC siguen existiendo por si se reactiva */
       // try { renderLiquidaciones(); } catch (e) { console.error('[portal] liquidaciones:', e); }
@@ -709,11 +736,11 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       /* Próximas (más de una): colapsadas detrás de "Ver agenda" */
       if (ex.upcoming_visits && ex.upcoming_visits.length > 1) {
         var upcomingHtml = ex.upcoming_visits.map(function(v) {
-          var icsBtn = '<button type="button" class="v-ics-btn" data-visit-ics="' + esc(v.visit_date) + '|' + esc(v.property_code || '') + '|' + esc(v.property_title || '') + '|' + esc(v.client_name || '') + '" style="background:none; border:1px solid var(--border-accent); color:var(--gold); border-radius:8px; padding:4px 10px; font-size:11px; cursor:pointer; font-family:inherit;"><i class="fas fa-calendar-alt"></i> Agendar</button>';
+          var icsBtn = '<button type="button" class="v-ics-btn" data-visit-ics="' + esc(v.visit_date) + '|' + esc(v.property_code || '') + '|' + esc(v.property_title || '') + '|' + esc(maskName(v.client_name) || '') + '" style="background:none; border:1px solid var(--border-accent); color:var(--gold); border-radius:8px; padding:4px 10px; font-size:11px; cursor:pointer; font-family:inherit;"><i class="fas fa-calendar-alt"></i> Agendar</button>';
           return '<div class="visit-card-next">' +
             '<div class="v-icon"><i class="fas fa-calendar-check"></i></div>' +
             '<div class="v-body">' +
-              '<div style="font-weight:600;">' + esc(fmtDateShort(v.visit_date)) + ' · ' + esc(v.client_name || 'Cliente') + '</div>' +
+              '<div style="font-weight:600;">' + esc(fmtDateShort(v.visit_date)) + ' · ' + esc(maskName(v.client_name) || 'Cliente') + '</div>' +
               '<div style="font-size:12px; color:var(--text-muted);">' + esc(v.property_title || '') + ' (' + esc(v.property_code || '') + ')</div>' +
               '<div class="v-status ' + esc(v.status) + '">' + esc(v.status === 'confirmada' ? 'Confirmada' : 'Pendiente') + '</div>' +
             '</div>' + icsBtn +
@@ -774,9 +801,82 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
         });
       });
     }
+    /* ── Pedidos del estudio (owner_tasks) — 2026-12-12 ──
+       portal_get_extra_data los trae desde siempre y existía
+       portal_complete_task (anon, con validación de token) sin UI: 17/26
+       propietarios tenían pendientes invisibles (auditoría H-4). El CSS
+       (.task-card / .task-check) ya estaba diseñado — se reutiliza. */
+    function renderTasks() {
+      var slot = $('tasksSlot');
+      if (!slot) return;
+      var old = document.getElementById('tasksSection');
+      if (old) old.remove();
+      var ex = EXTRA_DATA || {};
+      var open = (ex.tasks || []).filter(function(t){ return t && t.status !== 'completada'; });
+      if (!open.length) return;
+      var items = open.map(function(t) {
+        var overdue = !!t.due_date && new Date(t.due_date) < new Date(new Date().toDateString());
+        var dueTxt = t.due_date ? (overdue ? 'Vencía el ' + fmtDate(t.due_date) : 'Para el ' + fmtDate(t.due_date)) : '';
+        return '<div class="task-card" data-task-id="' + esc(t.id) + '">' +
+          '<button type="button" class="task-check" data-task-done="' + esc(t.id) + '" title="Marcar como hecho" aria-label="Marcar como hecho"><i class="fas fa-check"></i></button>' +
+          '<div>' +
+            '<div class="task-desc">' + esc(t.description || 'Pedido del estudio') + '</div>' +
+            (dueTxt ? '<div class="task-due"' + (overdue ? ' style="color:var(--red);font-weight:600;"' : '') + '>' + esc(dueTxt) + '</div>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+      var div = document.createElement('div');
+      div.id = 'tasksSection';
+      div.innerHTML =
+        '<div class="section-title"><i class="fas fa-clipboard-list"></i> Pendientes de tu parte <span class="pm-count">' + fmtNum(open.length) + '</span></div>' +
+        '<p style="color:var(--text-muted);font-size:12px;margin:0 0 10px;">Lo que tu asesor necesita de vos. Tocá el círculo y queda marcado al instante.</p>' +
+        '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:6px 16px;">' + items + '</div>';
+      slot.appendChild(div);
+      div.querySelectorAll('[data-task-done]').forEach(function(btn){
+        btn.addEventListener('click', async function(){
+          var id = btn.getAttribute('data-task-done') || '';
+          btn.disabled = true;
+          try {
+            var r = await supabase.rpc('portal_complete_task', { p_token: token, p_task_id: id });
+            if (r && r.data && r.data.ok) {
+              btn.classList.add('done');
+              var row = div.querySelector('[data-task-id="' + id + '"]');
+              if (row) row.classList.add('done');
+              portalToast('¡Listo! Tu asesor ya lo ve marcado.');
+              setTimeout(function(){
+                row = div.querySelector('[data-task-id="' + id + '"]');
+                if (row) row.remove();
+                if (!div.querySelector('.task-card')) slot.innerHTML = '';
+              }, 1200);
+            } else {
+              btn.disabled = false;
+              portalToast('No se pudo marcar. Probá de nuevo más tarde.');
+            }
+          } catch (_) {
+            btn.disabled = false;
+            portalToast('No se pudo marcar. Probá de nuevo más tarde.');
+          }
+        });
+      });
+    }
+
+    /* Notas ya enviadas (owner_timeline_entries type=nota_propietario):
+       la lista vive dentro de la sección del asesor y se llena cuando
+       EXTRA_DATA resuelve (viaja en paralelo). */
+    function renderNotesList() {
+      var listEl = document.getElementById('notesList');
+      if (!listEl) return;
+      var notes = (((EXTRA_DATA || {}).timeline) || []).filter(function(n){ return n && n.type === 'nota_propietario'; }).slice(0, 5);
+      listEl.innerHTML = notes.map(function(n){
+        return '<div class="note-card"><i class="fas fa-comment-dots"></i><div><div class="note-text">' + esc(n.text) + '</div><div class="note-date">' + esc(fmtDateTime(n.created_at)) + '</div></div></div>';
+      }).join('');
+    }
+
     document.addEventListener('bh:portalExtra', function () {
       if (CURRENT_DATA) {
         renderVisitasExtras(CURRENT_DATA, CURRENT_DATA.owner);
+        renderTasks();
+        renderNotesList();
         renderRonda5(CURRENT_DATA, CURRENT_DATA.owner, CURRENT_DATA.properties || []);
       }
     });
@@ -1013,17 +1113,11 @@ function renderLiquidaciones() {
       var nAlquiler = props.filter(function(p){ return p.status === 'alquiler'; }).length;
       var totalCarteraLeads = props.reduce(function(a,p){ return a + (p.leads_total || 0); }, 0);
       var totalCarteraVisitas = props.reduce(function(a,p){ return a + (p.visits_total || 0); }, 0);
-      var totalCarteraProx = props.reduce(function(a,p){ return a + (p.visits_next || 0); }, 0);
       var leadsLast30 = d.lead_last30 != null ? d.lead_last30 : 0;
       var convPct = totalCarteraLeads > 0 ? Math.min(100, Math.round((totalCarteraVisitas / totalCarteraLeads) * 100)) : 0;
-      var summaryCards = [
-        { icon:'fas fa-home', label:'Propiedades', val: props.length },
-        { icon:'fas fa-tag', label:'En venta', val: nVenta },
-        { icon:'fas fa-key', label:'En alquiler', val: nAlquiler },
-        { icon:'fas fa-users', label:'Consultas', val: totalCarteraLeads, glow: leadsLast30 > 0 },
-        { icon:'fas fa-calendar-check', label:'Visitas', val: totalCarteraVisitas },
-        { icon:'fas fa-arrow-right', label:'Próximas', val: totalCarteraProx }
-      ];
+      /* Simplificación 2026-12-12: el welcome ya NO repite las 6 métricas —
+         la única tira es "Resumen general" (#statGrid, navegable). Son los
+         mismos números, una sola vez (auditoría H-1). */
       var topBanner = '';
       if (leadsLast30 > 0) {
         topBanner = '<div class="portal-top-banner">' +
@@ -1049,13 +1143,6 @@ function renderLiquidaciones() {
                 '<div class="wg-date">' + esc(fmtDateLong(new Date())) + '</div>' +
                 exclSubline +
               '</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="welcome-portfolio-summary">' +
-            '<div class="prop-summary">' +
-              summaryCards.map(function(c){
-                return '<div class="prop-summary-item"><i class="' + c.icon + '"></i><div class="ps-num">' + fmtNum(c.val) + '</div><div class="ps-label">' + esc(c.label) + '</div></div>';
-              }).join('') +
             '</div>' +
           '</div>' +
         '</div>';
@@ -1084,7 +1171,7 @@ function renderLiquidaciones() {
       /* ── B1: Próxima visita (siempre visible) ── */
       if (d.next_visit) {
         var nv = d.next_visit;
-        var nvWho = nv.client_name ? esc(nv.client_name) + ' &middot; ' : '';
+        var nvWho = nv.client_name ? esc(maskName(nv.client_name)) + ' &middot; ' : '';
         var nvProp = (nv.property_code || nv.property_title)
           ? esc(nv.property_code || '') + (nv.property_code && nv.property_title ? ' ' : '') + esc(nv.property_title || '')
           : '';
@@ -1101,7 +1188,7 @@ function renderLiquidaciones() {
               '<span class="countdown-live"></span>' +
             '</div>' +
             '<div style="display:flex; flex-direction:column; gap:6px;">' +
-              '<button type="button" class="v-ics-btn" data-visit-ics="' + esc(nv.visit_date) + '|' + esc(nv.property_code || '') + '|' + esc(nv.property_title || '') + '|' + esc(nv.client_name || '') + '" style="background:none; border:1px solid var(--border-accent); color:var(--gold); border-radius:8px; padding:6px 12px; font-size:11px; cursor:pointer; font-family:inherit; white-space:nowrap;"><i class="fas fa-calendar-alt"></i> Agendar</button>' +
+              '<button type="button" class="v-ics-btn" data-visit-ics="' + esc(nv.visit_date) + '|' + esc(nv.property_code || '') + '|' + esc(nv.property_title || '') + '|' + esc(maskName(nv.client_name) || '') + '" style="background:none; border:1px solid var(--border-accent); color:var(--gold); border-radius:8px; padding:6px 12px; font-size:11px; cursor:pointer; font-family:inherit; white-space:nowrap;"><i class="fas fa-calendar-alt"></i> Agendar</button>' +
             '</div>' +
           '</div>';
         /* Countdown en vivo cada minuto */
@@ -1149,6 +1236,69 @@ function renderLiquidaciones() {
             actionsHtml +
           '</div>';
       }
+
+      /* ── C2: Datos para transferencias + notas al asesor (2026-12-12) ──
+         El CBU/alias viajaba en el token sin mostrarse (auditoría H-8) y
+         portal_send_note existía sin UI (H-3). El CSS (.note-card,
+         .note-form) ya estaba diseñado — se reutiliza. */
+      var bankHtml = '';
+      if (owner.bank_name || owner.cbu_cvu || owner.alias_cbu) {
+        bankHtml = '<div class="module-section" style="margin-top:12px;">' +
+          '<div class="section-title" style="font-size:12px;margin-top:0;"><i class="fas fa-wallet"></i> Datos para transferencias</div>' +
+          '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 14px;">' +
+            bankRowHtml('Banco', owner.bank_name) +
+            bankRowHtml('CBU / CVU', owner.cbu_cvu) +
+            bankRowHtml('Alias', owner.alias_cbu) +
+          '</div></div>';
+        $('brokerSlot').insertAdjacentHTML('beforeend', bankHtml);
+      }
+
+      if (d.broker) {
+        var noteSection = document.createElement('div');
+        noteSection.className = 'module-section';
+        noteSection.style.cssText = 'margin-top:12px;';
+        noteSection.innerHTML =
+          '<div class="section-title" style="font-size:12px;margin-top:0;"><i class="fas fa-envelope-open-text"></i> Notas para mi asesor</div>' +
+          '<div id="notesList"></div>' +
+          '<div class="note-form">' +
+            '<textarea id="brokerNoteText" rows="3" maxlength="500" placeholder="Ej.: prefiero que me llamen a la tarde" aria-label="Nota para el asesor"></textarea>' +
+            '<button type="button" id="brokerNoteSend" style="margin-top:8px;background:none;border:1px solid var(--border-accent);color:var(--gold);border-radius:8px;padding:6px 14px;font-size:12px;cursor:pointer;font-family:inherit;"><i class="fas fa-paper-plane"></i> Enviar nota</button>' +
+          '</div>';
+        $('brokerSlot').insertAdjacentHTML('beforeend', noteSection.outerHTML);
+
+        var noteSend = document.getElementById('brokerNoteSend');
+        if (noteSend) noteSend.addEventListener('click', async function(){
+          var ta = document.getElementById('brokerNoteText');
+          var txt = ((ta && ta.value) || '').trim();
+          if (txt.length < 3) { portalToast('Escribí la nota antes de enviar'); return; }
+          noteSend.disabled = true;
+          try {
+            var nr = await supabase.rpc('portal_send_note', { p_token: token, p_text: txt, p_type: 'nota' });
+            if (nr && nr.data && nr.data.ok) {
+              portalToast('Nota enviada a tu asesor');
+              if (ta) ta.value = '';
+              var listEl = document.getElementById('notesList');
+              if (listEl) listEl.insertAdjacentHTML('afterbegin',
+                '<div class="note-card"><i class="fas fa-comment-dots"></i><div><div class="note-text">' + esc(txt) + '</div><div class="note-date">' + esc(fmtDateTime(new Date().toISOString())) + '</div></div></div>');
+            } else {
+              portalToast('No se pudo enviar la nota. Probá por WhatsApp.');
+            }
+          } catch (_) {
+            portalToast('No se pudo enviar la nota. Probá por WhatsApp.');
+          }
+          noteSend.disabled = false;
+        });
+      }
+
+      /* Copiar datos bancarios */
+      document.querySelectorAll('[data-bank-copy]').forEach(function(bc){
+        bc.addEventListener('click', function(){
+          var v = bc.getAttribute('data-bank-copy') || '';
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(v).then(function(){ portalToast('Copiado al portapapeles'); }, function(){ portalToast(v); });
+          } else portalToast(v);
+        });
+      });
 
       /* ── D2: Card de exclusividad en inicio ── */
       var exclInicioHtml = '';
@@ -1516,6 +1666,10 @@ function renderLiquidaciones() {
       var activeSort = 'reciente';
       var activeQuery = '';
       var listView = (prefsGet().view === 'table') ? 'table' : 'grid';
+      /* Simplificación 2026-12-12: con 3 propiedades o menos la lista completa
+         ya está en pantalla — filtros/orden/búsqueda/vista son ruido (los
+         summary buttons siguen filtrando). Con más de 3, todo vuelve. */
+      var toolsOn = props.length > 3;
       function matchFilter(p, f) {
         switch (f) {
           case 'venta': return p.status === 'venta';
@@ -1586,7 +1740,7 @@ function renderLiquidaciones() {
       }
 
       function renderList(list) {
-        $('propList').innerHTML = summaryHtml + filtersHtml + list.map(propCardHtml).join('');
+        $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml : '') + list.map(propCardHtml).join('');
         bindPropEvents(list);
       }
 
@@ -1649,7 +1803,7 @@ function renderLiquidaciones() {
         if (p.created_at) timeline.push({ date: p.created_at, text: p.is_published ? 'Publicada' : 'Cargada', icon:'fa-home' });
         if (p.last_lead_at) timeline.push({ date: p.last_lead_at, text: 'Última consulta', icon:'fa-users', time: true });
         if (p.last_visit_at) timeline.push({ date: p.last_visit_at, text: 'Última visita completada', icon:'fa-check-circle', time: true });
-        if (p.ml_last_sync) timeline.push({ date: p.ml_last_sync, text: 'Última sync ML', icon:'fa-sync', time: true });
+        if (p.ml_last_sync) timeline.push({ date: p.ml_last_sync, text: 'Actualizado en Mercado Libre', icon:'fa-sync', time: true });
         timeline.sort(function(a, b){ return new Date(b.date).getTime() - new Date(a.date).getTime(); });
         var timelineHtml = '';
         if (timeline.length > 0) {
@@ -1878,13 +2032,16 @@ function renderLiquidaciones() {
           ? '<div class="prop-count-hint">Mostrando ' + fmtNum(filtered.length) + ' de ' + fmtNum(props.length) + '</div>'
           : '';
         if (!filtered.length) {
-          $('propList').innerHTML = summaryHtml + filtersHtml + sortHtml + searchHtml() + countBar +
-            '<div class="empty-msg" style="margin-top:16px;"><i class="fas fa-filter"></i><h3>Sin resultados</h3><p>No hay propiedades que coincidan con tu búsqueda.</p></div>';
+          $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
+            '<div class="empty-msg" style="margin-top:16px;"><i class="fas fa-filter"></i><h3>Sin resultados</h3><p>No hay propiedades que coincidan con tu búsqueda.</p></div>' +
+            (!toolsOn ? '<div style="text-align:center;margin-top:12px;"><button type="button" class="prop-filter" id="propResetBtn"><i class="fas fa-rotate-left"></i> Ver todas las propiedades</button></div>' : '');
           bindFilterButtons(); sortBinds();
+          var resetBtn = $('propResetBtn');
+          if (resetBtn) resetBtn.addEventListener('click', function(){ activeFilter = 'all'; activeQuery = ''; renderListFromFilter(); });
           return;
         }
         if (listView === 'table') {
-          $('propList').innerHTML = summaryHtml + filtersHtml + sortHtml + searchHtml() + countBar +
+          $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
             propTableHtml(filtered);
           bindFilterButtons(); sortBinds();
           document.querySelectorAll('.prop-table-row').forEach(function (row) {
@@ -1902,7 +2059,7 @@ function renderLiquidaciones() {
           return;
         }
         var cardsHtml = filtered.map(propCardHtml).join('');
-        $('propList').innerHTML = summaryHtml + filtersHtml + sortHtml + searchHtml() + countBar +
+        $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
           '<div class="prop-list">' + cardsHtml + '</div>';
         bindPropEvents(filtered); sortBinds();
         if (keepFocus) {
@@ -2513,13 +2670,15 @@ function renderLiquidaciones() {
 
     /* ── RONDA 5: módulos nuevos ── */
     function renderRonda5(d, owner, props) {
-      var slot = $('welcomeSlot');
-      if (!slot) return;
+      /* 2026-12-12: los módulos de Ronda 5 (tasaciones, finanzas, documentos,
+         accesos) van al PIE de Inicio (#extrasSlot, antes de novedades) —
+         antes se apilaban dentro del welcome y empujaban todo hacia abajo. */
+      var outer = $('extrasSlot') || $('welcomeSlot');
+      if (!outer) return;
       var r5 = document.getElementById('ronda5Root');
       if (r5) r5.remove();
-      slot = document.createElement('div');
+      var slot = document.createElement('div');
       slot.id = 'ronda5Root';
-      var outer = $('welcomeSlot');
       outer.appendChild(slot);
 
       var extras = EXTRA_DATA || {};
@@ -2527,6 +2686,7 @@ function renderLiquidaciones() {
       var zoneAvg = extras.zone_avg || {};
 
       /* ── 1. Valorización de la cartera ── */
+      var TAS_STATUS = { borrador:'En preparación', finalizada:'Finalizada', aprobada:'Aprobada', entregada:'Entregada' };
       if (tasaciones.length) {
         var valHtml = tasaciones.map(function(t) {
           var isAlquiler = t.type === 'alquiler';
@@ -2536,7 +2696,7 @@ function renderLiquidaciones() {
             '<span class="val-code">' + esc(t.property_code || '') + '</span>' +
             '<span class="val-title">' + esc(t.title || 'Tasación') + '</span>' +
             '<span class="val-usd">' + valStr + '</span>' +
-            '<span class="val-status ' + esc(t.status || 'borrador') + '">' + esc(t.status || 'borrador') + '</span>' +
+            '<span class="val-status ' + esc(t.status || 'borrador') + '">' + esc(TAS_STATUS[t.status] || t.status || 'En preparación') + '</span>' +
             '<span class="val-date">' + fmtDate(t.created_at) + '</span>' +
           '</div>';
         }).join('');
@@ -2596,11 +2756,15 @@ function renderLiquidaciones() {
         }).join('');
       }
 
-      /* ── 4. Documentos: visible solo con exclusividad vigente (decisión del dueño) ── */
-      var docExcl = exclState(owner.exclusive_start ? new Date(owner.exclusive_start) : null, owner.exclusive_end ? new Date(owner.exclusive_end) : null);
-      var exclVigente = docExcl.key === 'activa' || docExcl.key === 'por_vencer';
+      /* ── 4. Documentos ──
+         2026-12-12: el gate "sólo con exclusividad vigente" ocultaba la
+         sección para TODOS (0 exclusividades vigentes en producción) —
+         auditoría H-2. Se muestra siempre que haya documentos o requisitos.
+         Sin pérdida de información: lo que estaba oculto ahora se ve. */
       var docSections = [];
-      if (exclVigente) {
+      var hasDocs = (extras.documents || []).some(function(pd){ return pd.documents && pd.documents.length; }) ||
+                    (extras.requirements || []).length > 0;
+      if (hasDocs) {
         (extras.documents || []).forEach(function(pd) {
           if (!pd.documents || !pd.documents.length) return;
           var docsHtml = pd.documents.map(function(doc) {
@@ -2637,35 +2801,31 @@ function renderLiquidaciones() {
         slot.appendChild(ddiv);
       }
 
-      /* ── 7. Accesos al portal ── */
+      /* ── 7. Actividad del portal (UNA sección, datos reales) ──
+         2026-12-12: portal_get_portal_data registra 1 fila por carga y
+         portal_log_access el ingreso manual (event=login). Antes eran DOS
+         secciones leyendo un access_log que la RPC ya no devolvía →
+         jamás se renderizaban (auditoría H-2/H-3). Misma información,
+         una sola vez. */
       var access = extras.access_log || [];
       if (access.length) {
-        var alc = document.createElement('div');
-        alc.className = 'module-section';
         var last24h = access.filter(function(a){ return (Date.now() - new Date(a.created_at).getTime()) < 24*60*60000; }).length;
+        var totalAcc = (extras.access_total != null) ? extras.access_total : access.length;
+        var eventsHtml = access.slice(0, 5).map(function(a) {
+          var evLbl = a.event === 'login' ? 'Ingreso con código' : 'Visita al portal';
+          return '<div class="access-item"><i class="fas fa-' + (a.event === 'login' ? 'sign-in-alt' : 'eye') + '"></i><span>' + esc(evLbl) + '</span><strong>' + esc(fmtDateTime(a.created_at)) + '</strong></div>';
+        }).join('');
+        var alc = document.createElement('div');
+        alc.className = 'module-section access-log-module';
         alc.innerHTML =
-          '<div class="section-title"><i class="fas fa-shield-alt"></i> Accesos recientes</div>' +
+          '<div class="section-title"><i class="fas fa-history"></i> Actividad del portal</div>' +
           '<div class="access-log">' +
-            '<div class="access-item"><i class="fas fa-eye"></i><span>Visitas al portal en las últimas 24h</span><strong>' + last24h + '</strong></div>' +
+            '<div class="access-item"><i class="fas fa-eye"></i><span>Visitas en las últimas 24h</span><strong>' + last24h + '</strong></div>' +
             '<div class="access-item"><i class="fas fa-sign-in-alt"></i><span>Último acceso</span><strong>' + (access[0] && fmtDateTime(access[0].created_at) || '-') + '</strong></div>' +
-            '<div class="access-item"><i class="fas fa-history"></i><span>Total de accesos registrados</span><strong>' + access.length + '</strong></div>' +
+            '<div class="access-item"><i class="fas fa-history"></i><span>Total de accesos registrados</span><strong>' + fmtNum(totalAcc) + '</strong></div>' +
+            eventsHtml +
           '</div>';
         slot.appendChild(alc);
-      }
-
-      /* ── 9. Log de accesos ── */
-      if (access.length) {
-        var last = access[0];
-        var alDiv = document.createElement('div');
-        alDiv.className = 'module-section access-log-module';
-        alDiv.innerHTML =
-          '<div class="section-title"><i class="fas fa-history"></i> Actividad del portal</div>' +
-          '<div class="access-log" style="margin-top:0;">' +
-            access.slice(0, 5).map(function(a) {
-              return '<div class="access-item"><i class="fas fa-' + (a.event === 'login' ? 'sign-in-alt' : 'eye') + '"></i><span>' + esc(a.event || 'visita') + '</span><strong>' + esc(fmtDateTime(a.created_at)) + '</strong></div>';
-            }).join('') +
-          '</div>';
-        slot.appendChild(alDiv);
       }
 
       /* ── 10. Checklist preparar casa (por visita) ── */

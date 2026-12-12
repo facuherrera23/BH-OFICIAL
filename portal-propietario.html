@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Portal exclusivo para propietarios de BIENENHAUS. Seguimiento de tus propiedades, consultas, visitas y exclusividad.">
   <meta name="theme-color" content="#05070A">
+  <!-- El token es la credencial: nunca viaja en el Referer a otros sitios (2026-12-12) -->
+  <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Portal del Propietario | BIENENHAUS">
@@ -2591,6 +2593,7 @@
         <div id="quickActionsSlot" style="margin-bottom:24px;"></div>
 
         <div id="nextVisitSlot"></div>
+        <div id="tasksSlot"></div>
         <div id="brokerSlot"></div>
         <div id="exclInicioSlot"></div>
 
@@ -2598,6 +2601,8 @@
         <div class="stat-grid" id="statGrid"></div>
 
         <div id="sourcesSlot" style="margin-bottom:24px;"></div>
+
+        <div id="extrasSlot"></div>
 
         <div class="section-title"><i class="fas fa-clock"></i> Novedades recientes</div>
         <div class="activity-card" style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:16px;">
@@ -2620,7 +2625,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=29"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=30"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

@@ -147,3 +147,95 @@ test.describe('Portal del Propietario — simplificación 2026-12-11 (pedido del
     }
   });
 });
+
+test.describe('Portal del Propietario — ronda 2 (2026-12-12): simplificar SIN perder información', () => {
+  // Auditoría del 11/12: métricas duplicadas, 2 secciones muertas, 3 RPCs anon
+  // sin UI (una rota), cero medición de accesos, PII de visitas, token de 5 chars.
+  // Regla del dueño: nada se quita — lo duplicado se muestra una vez, lo oculto
+  // se muestra, lo muerto se revive.
+
+  test('métricas sin duplicar: la única tira es #statGrid (el welcome no repite las 6 cifras)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).not.toContain('welcome-portfolio-summary');
+    // La tira canónica sigue navegable:
+    expect(js).toContain('stat-card--link');
+    expect(js).toContain('data-go-tab=');
+  });
+
+  test('Ronda 5 al pie de Inicio (el welcome deja de ser una pared)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('id="extrasSlot"');
+    expect(js).toContain("$('extrasSlot') || $('welcomeSlot')");
+  });
+
+  test('tareas del propietario: visibles y completables (portal_complete_task deja de estar muerto)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('id="tasksSlot"');
+    expect(js).toContain('Pendientes de tu parte');
+    expect(js).toContain("supabase.rpc('portal_complete_task'");
+    expect(js).toContain("status !== 'completada'");
+  });
+
+  test('nota al asesor: portal_send_note wired (el CSS .note-card/.note-form por fin se usa)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain("supabase.rpc('portal_send_note'");
+    expect(js).toContain("type === 'nota_propietario'");
+  });
+
+  test('accesos reales: portal_access_log + RPC reparada + UNA sola sección (antes dos muertas)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const sql = await (await request.get('/supabase/migrations/20261212000001_portal_accesos_tareas.sql')).text();
+    // Las dos secciones muertas se unifican (misma info, una sola vez):
+    expect(js).not.toContain('Accesos recientes');
+    expect(js).toContain('Actividad del portal');
+    // Ingreso manual registrado:
+    expect(js).toContain("sb.rpc('portal_log_access'");
+    // La migración crea el log y REPARA portal_log_access (rate_limit_logs ya no
+    // tiene event_type/metadata — la función vieja estaba rota):
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.portal_access_log');
+    expect(sql).toContain('ENABLE ROW LEVEL SECURITY');
+    expect(sql).not.toMatch(/INSERT INTO public\.rate_limit_logs/);
+    expect(sql).toMatch(/portal_get_portal_data[\s\S]*portal_access_log/);
+    expect(sql).toMatch(/access_total/);
+  });
+
+  test('migración ronda 2: SECURITY DEFINER + search_path fijo + grants explícitos', async ({ request }) => {
+    const sql = await (await request.get('/supabase/migrations/20261212000001_portal_accesos_tareas.sql')).text();
+    for (const fn of ['portal_log_access(text, text, jsonb)', 'portal_get_portal_data(text)', 'portal_get_extra_data(text)']) {
+      expect(sql).toContain('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC');
+      expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.' + fn + ' TO anon, authenticated, service_role');
+    }
+    expect((sql.match(/SET search_path TO ''/g) || []).length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('privacidad: el nombre del visitante llega enmascarado (misma doctrina que teléfonos)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('function maskName');
+    // Agenda + próxima visita (display e ICS) — 4 usos mínimo:
+    expect((js.match(/maskName\(/g) || []).length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('documentación: el gate de exclusividad ya no la oculta para todos', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).not.toContain('exclVigente');
+    expect(js).toContain('var hasDocs');
+  });
+
+  test('toolbar de propiedades: controles avanzados sólo con más de 3 propiedades', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('var toolsOn = props.length > 3;');
+    expect(js).toContain("toolsOn ? filtersHtml + sortHtml + searchHtml() : ''");
+    // Escape hatch cuando un filtro por summary no trae nada con las tools ocultas:
+    expect(js).toContain('propResetBtn');
+  });
+
+  test('seguridad: token de 10 caracteres + el token nunca viaja en el Referer', async ({ request }) => {
+    const adminJs = await (await request.get('/assets/js/admin-propietarios.js')).text();
+    expect(adminJs).toContain('new Uint8Array(10)');
+    expect(adminJs).toContain('i < 10');
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('name="referrer" content="no-referrer"');
+  });
+});

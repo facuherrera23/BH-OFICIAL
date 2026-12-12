@@ -541,9 +541,13 @@ closeModal('ownerModal');
   async function doGeneratePortalToken(days) {
     /* Código corto legible: sin 0/O ni 1/I/L para no confundir leyendo por teléfono */
     const CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-    const rnd = crypto.getRandomValues(new Uint8Array(5));
+    /* 2026-12-12: 10 caracteres (≈8×10^14 combinaciones). El token es LA
+       credencial del portal y las RPCs anon no tienen rate limit — con 5
+       caracteres (~28,6M) quedaban cortos tras la auditoría (H-9). Los
+       códigos viejos siguen válidos hasta su vencimiento o regeneración. */
+    const rnd = crypto.getRandomValues(new Uint8Array(10));
     let token = '';
-    for (let i = 0; i < 5; i++) token += CHARS[rnd[i] % CHARS.length];
+    for (let i = 0; i < 10; i++) token += CHARS[rnd[i] % CHARS.length];
 
     const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
     const { error } = await window.supabaseClient
