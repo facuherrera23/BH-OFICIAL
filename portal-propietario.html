@@ -2476,7 +2476,7 @@
       --shadow: 0 8px 24px rgba(0,0,0,0.08);
     }
     body.theme-light { background: #eef0f3 !important; }
-    body.theme-light .portal-header { background: rgba(238,240,243,0.9); }
+    body.theme-light .portal-header { background: #eef0f3; }
     body.theme-light .prop-card, .theme-light .stat-card, .theme-light .module-section,
     .theme-light .visit-card-next, .theme-light .visit-card-past, .theme-light .task-card,
     .theme-light .note-card, .theme-light .excl-banner, .theme-light .fin-card,
@@ -2642,15 +2642,14 @@
            estaban a top:76px, y la barra de tabs tenía fondo SEMI-
            TRANSPARENTE (el gradiente terminaba al 55% de opacidad) → el
            texto de la mini-KPI y el de las cards se mezclaba detrás.
-           Ahora: barra OPACA + mini-KPI debajo de la barra (76px header
+           Ahora: barra OPACA (la ronda 4.3 le da la misma textura del
+            header, sin volverla transparente) + mini-KPI debajo de la barra (76px header
            + ~65px de píldoras = 141 → 152px) y oculta en mobile.
        (b) "Pendientes de tu parte" y "Tu asesor asignado" quedaban
            PEGADAS: #tasksSection (el div que arma renderTasks) no tiene
            NINGÚN margen y la broker-card sólo margin-bottom → entre
            ellas no había nada. (El margin-bottom de .module-section se
            agregó en su definición base, no como regla duplicada.) */
-    .tabs-bar { background: var(--bg-dark); }
-    body.theme-light .tabs-bar { background: #eef0f3; }
     .mini-kpi { top: 152px; background: rgba(14,19,26,0.98); }
     #tasksSection { margin-bottom: 24px; }
     @media (max-width: 640px) {
@@ -2677,6 +2676,43 @@
     .prop-activity > summary { padding: 10px 12px; font-size: 12.5px; }
     .prop-activity .prop-timeline { margin-top: 0; }
     .prop-activity .portal-more-body { padding: 8px 12px 12px; }
+
+    /* ═══ Ronda 4.3 (13/12/2026) — header/tabs/chip ═══
+       Medido con Playwright (token real):
+       (a) Al scrollear el header pasa a .compact y CRECE (93px) en vez de
+           achicarse: la regla compact AGREGABA padding al inner (10px 24px)
+           en vez de quitarlo, y el padding externo (20px) seguía. Como las
+           píldoras son sticky a top:76px, el header TAPABA su tope
+           (pill top 88 < header bottom 93). Se neutraliza el crecimiento:
+           el header queda siempre en 77px y las píldoras en 77px.
+       (b) La banda negra plana (#05070A) cortaba con la textura del header:
+           ahora comparte la MISMA imagen+gradiente del header → una sola
+           superficie (y sigue OPACA, no vuelve el texto mezclado de 4.1).
+       (c) El chip "Sesión" quedaba a top:68px absoluto cruzando la línea
+           divisoria header/tabs (77px) → se veía cortado. Ahora es fixed
+           dentro de la barra de tabs (centrado vertical, z-index sobre la
+           barra) y se oculta a ≤900px. */
+    .portal-header.compact .portal-header-inner { padding: 0; }
+    .portal-header.compact .portal-logo-icon { width: 36px; height: 36px; }
+    .tabs-bar {
+      top: 77px;
+      background: linear-gradient(135deg, rgba(5,7,10,0.93), rgba(14,19,26,0.95)), url('assets/images/hero-bg.webp');
+      background-size: cover;
+      background-position: center;
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    /* en tema claro la barra comparte el color del header → una sola superficie */
+    body.theme-light .tabs-bar { background: #eef0f3; box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
+    .session-chip {
+      position: fixed;
+      top: 96px;
+      right: calc(100vw - var(--visible-w, 100vw) + 16px);
+      z-index: 95;
+      background: rgba(14,19,26,0.9);
+    }
+    body.theme-light .session-chip { background: rgba(255,255,255,0.92); }
+    @media (max-width: 900px) { .session-chip { display: none !important; } }
 
     /* ── Print ── */
     @media print {
@@ -2709,8 +2745,16 @@
     }
 
     /* ── Tema claro: piezas nuevas del rediseño ── */
-    body.theme-light .tabs-bar { background: rgba(238,240,243,0.92); }
     body.theme-light .prop-card-expand { background: rgba(0,0,0,0.45); border-color: rgba(0,0,0,0.15); }
+    /* la mini-KPI en claro: si conserva el fondo oscuro, los rótulos
+       (--text-dim gris medio) quedan con contraste pobre */
+    body.theme-light .mini-kpi {
+      background: rgba(255,255,255,0.95);
+      color: var(--text-muted);
+      border-color: rgba(31,200,195,0.35);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+    }
+    body.theme-light .mini-kpi .mk-val { color: #0f9e97; }
     body.theme-light .cmp-check { background: rgba(255,255,255,0.85); }
   </style>
 

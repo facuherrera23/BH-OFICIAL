@@ -438,9 +438,10 @@ test.describe('Portal del Propietario — rediseño total (ronda 4, 2026-12-12):
 test.describe('Portal del Propietario — ronda 4.1 (2026-12-13): reparaciones de INICIO', () => {
   test('al scrollear no se superponen: barra OPACA + mini-KPI debajo de las píldoras', async ({ request }) => {
     const html = await (await request.get('/portal-propietario.html')).text();
-    // antes: gradiente semitransparente → el texto de atrás se mezclaba
-    expect(html).toContain('.tabs-bar { background: var(--bg-dark); }');
-    expect(html).toContain('body.theme-light .tabs-bar { background: #eef0f3; }');
+    // antes: gradiente semitransparente → el texto de atrás se mezclaba.
+    // la barra ahora es opaca Y comparte la textura del header (ronda 4.3).
+    expect(html).toContain("background: linear-gradient(135deg, rgba(5,7,10,0.93), rgba(14,19,26,0.95)), url('assets/images/hero-bg.webp');");
+    expect(html).toContain('body.theme-light .tabs-bar { background: #eef0f3;');
     // la mini-KPI estaba a top:76px = el MISMO lugar que las píldoras sticky
     expect(html).toContain('.mini-kpi { top: 152px; background: rgba(14,19,26,0.98); }');
   });
@@ -482,5 +483,43 @@ test.describe('Portal del Propietario — ronda 4.2 (2026-12-13): la card expand
     expect(js).toContain('Ver actividad reciente');
     const html = await (await request.get('/portal-propietario.html')).text();
     expect(html).toContain('.prop-activity > summary { padding: 10px 12px; font-size: 12.5px; }');
+  });
+});
+
+test.describe('Portal del Propietario — ronda 4.3 (2026-12-13): header, píldoras y chip de sesión', () => {
+  test('el header NO crece al compactarse (si no, tapa el tope de las píldoras)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    // la regla vieja compact AGREGABA padding (10px 24px) y el header pasaba
+    // de 77px a 93px → las píldoras sticky a top:76px quedaban tapadas.
+    expect(html).toContain('.portal-header.compact .portal-header-inner { padding: 0; }');
+    expect(html).toContain('.portal-header.compact .portal-logo-icon { width: 36px; height: 36px; }');
+    // la barra arranca exactamente donde termina el header
+    expect(html).toContain('top: 77px;');
+  });
+
+  test('la barra de píldoras comparte la textura del header (fin de la banda negra)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const bar = html.slice(html.indexOf('.tabs-bar {', html.indexOf('Ronda 4.3')), html.indexOf('.tabs-bar {', html.indexOf('Ronda 4.3')) + 400);
+    expect(bar).toContain("url('assets/images/hero-bg.webp')");
+    expect(bar).toContain('background-size: cover;');
+    expect(bar).toContain('box-shadow: 0 10px 30px rgba(0,0,0,0.35);');
+  });
+
+  test('el chip "Sesión" vive dentro de la barra (no se corta) y se oculta en pantallas angostas', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    // antes: position:absolute; top:68px → cruzaba la línea divisoria (77px)
+    // y el header (z-index 100) le tapaba la mitad.
+    expect(html).toContain('.session-chip {');
+    expect(html).toContain('position: fixed;');
+    expect(html).toContain('top: 96px;');
+    expect(html).toContain('right: calc(100vw - var(--visible-w, 100vw) + 16px);');
+    expect(html).toContain('@media (max-width: 900px) { .session-chip { display: none !important; } }');
+  });
+
+  test('en tema claro header y barra forman una sola superficie', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('body.theme-light .portal-header { background: #eef0f3; }');
+    expect(html).toContain('body.theme-light .tabs-bar { background: #eef0f3;');
+    expect(html).toContain('body.theme-light .session-chip { background: rgba(255,255,255,0.92); }');
   });
 });
