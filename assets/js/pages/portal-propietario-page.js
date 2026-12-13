@@ -1846,14 +1846,19 @@ function renderLiquidaciones() {
         timeline.sort(function(a, b){ return new Date(b.date).getTime() - new Date(a.date).getTime(); });
         var timelineHtml = '';
         if (timeline.length > 0) {
-          timelineHtml = '<div class="prop-timeline">' +
+          /* Ronda 4.2 (13/12/2026): la actividad queda COLAPSADA por defecto.
+             Al expandir la card había demasiado texto de una vez (pedido del
+             dueño) — los datos siguen ahí, detrás de "Ver actividad". */
+          timelineHtml = '<details class="portal-more prop-activity">' +
+            '<summary><i class="fas fa-clock-rotate-left"></i> Ver actividad reciente <span class="pm-count">' + timeline.length + '</span></summary>' +
+            '<div class="portal-more-body"><div class="prop-timeline">' +
             timeline.map(function(t) {
               return '<div class="prop-timeline-item">' +
                 '<i class="fas ' + t.icon + '"></i>' +
                 '<div class="prop-timeline-body"><span class="tl-text">' + esc(t.text) + '</span><span class="tl-date">' + (t.time ? fmtDateTimeShort(t.date) : fmtDate(t.date)) + '</span></div>' +
               '</div>';
             }).join('') +
-          '</div>';
+            '</div></div></details>';
         }
 
         /* Características completas */
@@ -1880,10 +1885,18 @@ function renderLiquidaciones() {
           return '<div class="prop-detail-item' + (f.cls ? ' item-' + f.cls : '') + '" title="' + esc(f.tip || '') + '"><div class="label">' + esc(f.label) + '</div><div class="val">' + esc(f.val) + '</div></div>';
         }).join('') + '</div>';
 
-        /* Descripción */
+        /* Descripción — ronda 4.2: si es larga, 3 líneas + "Leer más".
+           Antes se imprimía ENTERA (miles de caracteres) y la card
+           expandida era un muro de texto incómodo de recorrer. */
         var descHtml = '';
         if (p.description && String(p.description).trim()) {
-          descHtml = '<div class="prop-desc"><i class="fas fa-align-left"></i> <span>' + esc(p.description) + '</span></div>';
+          var descText = String(p.description).trim();
+          var longDesc = descText.length > 180;
+          descHtml = '<div class="prop-desc' + (longDesc ? ' prop-desc--clamp' : '') + '" data-desc="' + esc(p.id) + '">' +
+            '<i class="fas fa-align-left"></i> <span>' + esc(descText) + '</span></div>' +
+            (longDesc
+              ? '<button type="button" class="prop-desc-toggle" data-desc-toggle="' + esc(p.id) + '" aria-expanded="false"><i class="fas fa-chevron-down"></i> Leer descripción completa</button>'
+              : '');
         }
 
         /* Video */
@@ -2191,6 +2204,20 @@ function renderLiquidaciones() {
           h.addEventListener('touchstart', function () { pressT = setTimeout(function(){ h.closest('.prop-card').classList.add('expanded'); }, 550); }, { passive: true });
           h.addEventListener('touchend', function () { clearTimeout(pressT); }, { passive: true });
           h.addEventListener('touchmove', function () { clearTimeout(pressT); }, { passive: true });
+        });
+        /* Ronda 4.2: "Leer descripción completa" — clamp de 3 líneas con
+           toggle (no re-renderiza la card ni dispara el expand del header). */
+        document.querySelectorAll('.prop-desc-toggle').forEach(function(b){
+          if (b.dataset.bound) return;
+          b.dataset.bound = '1';
+          b.addEventListener('click', function(e){
+            e.stopPropagation();
+            var box = document.querySelector('.prop-desc[data-desc="' + b.getAttribute('data-desc-toggle') + '"]');
+            if (!box) return;
+            var open = box.classList.toggle('prop-desc--full');
+            b.setAttribute('aria-expanded', open ? 'true' : 'false');
+            b.innerHTML = '<i class="fas fa-chevron-' + (open ? 'up' : 'down') + '"></i> ' + (open ? 'Leer menos' : 'Leer descripción completa');
+          });
         });
         bindFilterButtons();
         bindGalleryLightbox(list);

@@ -2658,6 +2658,26 @@
       .mini-kpi { display: none !important; }
     }
 
+    /* ═══ Ronda 4.2 (13/12/2026) — la card expandida deja de ser un muro
+       de texto (pedido del dueño): descripción a 3 líneas con "Leer más"
+       y la actividad reciente detrás de un colapsable. ═══ */
+    .prop-desc--clamp span {
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .prop-desc.prop-desc--full span { -webkit-line-clamp: unset; overflow: visible; display: block; }
+    .prop-desc-toggle {
+      background: none; border: none; cursor: pointer;
+      color: var(--gold); font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 12px; font-weight: 600; padding: 6px 0 0 22px;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .prop-desc-toggle:hover { text-decoration: underline; }
+    .prop-activity { margin-top: 12px; background: rgba(255,255,255,0.02); }
+    .prop-activity > summary { padding: 10px 12px; font-size: 12.5px; }
+    .prop-activity .prop-timeline { margin-top: 0; }
+    .prop-activity .portal-more-body { padding: 8px 12px 12px; }
+
     /* ── Print ── */
     @media print {
       /* El botón "Imprimir exclusividad" (body.print-excl-only) nunca tuvo
@@ -2742,7 +2762,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=34"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=35"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

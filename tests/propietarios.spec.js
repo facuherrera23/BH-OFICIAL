@@ -459,3 +459,28 @@ test.describe('Portal del Propietario — ronda 4.1 (2026-12-13): reparaciones d
     expect(base).toContain('margin-bottom: 24px;');
   });
 });
+
+test.describe('Portal del Propietario — ronda 4.2 (2026-12-13): la card expandida ya no es un muro de texto', () => {
+  test('descripción larga: clamp de 3 líneas + toggle "Leer descripción completa"', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain("var longDesc = descText.length > 180;");
+    expect(js).toContain('prop-desc--clamp');
+    expect(js).toContain('data-desc-toggle');
+    expect(js).toContain('Leer descripción completa');
+    // el toggle es reversible y marca aria-expanded
+    expect(js).toContain("box.classList.toggle('prop-desc--full')");
+    expect(js).toContain("b.setAttribute('aria-expanded'");
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('.prop-desc--clamp span {');
+    expect(html).toContain('-webkit-line-clamp: 3;');
+    expect(html).toContain('.prop-desc.prop-desc--full span { -webkit-line-clamp: unset;');
+  });
+
+  test('actividad reciente COLAPSADA por defecto (los datos siguen ahí)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('<details class="portal-more prop-activity">');
+    expect(js).toContain('Ver actividad reciente');
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('.prop-activity > summary { padding: 10px 12px; font-size: 12.5px; }');
+  });
+});
