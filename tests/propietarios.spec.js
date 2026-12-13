@@ -434,3 +434,28 @@ test.describe('Portal del Propietario — rediseño total (ronda 4, 2026-12-12):
     expect(count(':root')).toBe(2);
   });
 });
+
+test.describe('Portal del Propietario — ronda 4.1 (2026-12-13): reparaciones de INICIO', () => {
+  test('al scrollear no se superponen: barra OPACA + mini-KPI debajo de las píldoras', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    // antes: gradiente semitransparente → el texto de atrás se mezclaba
+    expect(html).toContain('.tabs-bar { background: var(--bg-dark); }');
+    expect(html).toContain('body.theme-light .tabs-bar { background: #eef0f3; }');
+    // la mini-KPI estaba a top:76px = el MISMO lugar que las píldoras sticky
+    expect(html).toContain('.mini-kpi { top: 152px; background: rgba(14,19,26,0.98); }');
+  });
+
+  test('en mobile la mini-KPI va oculta (redundante y tapa contenido)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('.mini-kpi { display: none !important; }');
+  });
+
+  test('"Pendientes" y "Tu asesor" dejan de quedar pegadas (margin-bottom real)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    // #tasksSection es el div que arma renderTasks: no tenía NINGÚN margen
+    expect(html).toContain('#tasksSection { margin-bottom: 24px; }');
+    // el margin-bottom de .module-section va en su definición BASE (no duplicada)
+    const base = html.slice(html.indexOf('.module-section {'), html.indexOf('.module-section {') + 400);
+    expect(base).toContain('margin-bottom: 24px;');
+  });
+});

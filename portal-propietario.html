@@ -1871,6 +1871,8 @@
     .module-section {
       background: var(--bg-card); border: 1px solid var(--border);
       border-radius: var(--radius); padding: 20px; margin-top: 20px;
+      /* ronda 4.1: las secciones del Inicio quedaban pegadas entre sí */
+      margin-bottom: 24px;
     }
     .val-row {
       display: grid; grid-template-columns: 80px 1fr 90px 70px 80px;
@@ -2634,6 +2636,27 @@
        Quedan apilados: volver arriba arriba, WhatsApp abajo. ── */
     .portal-wa-float { left: auto; right: calc(100vw - var(--visible-w, 100vw) + 16px); }
     .scroll-top-btn { bottom: 88px; }
+
+    /* ═══ Ronda 4.1 (13/12/2026) — reparaciones de INICIO ═══
+       (a) Al scrollear, la mini-KPI se superponía con las píldoras: ambas
+           estaban a top:76px, y la barra de tabs tenía fondo SEMI-
+           TRANSPARENTE (el gradiente terminaba al 55% de opacidad) → el
+           texto de la mini-KPI y el de las cards se mezclaba detrás.
+           Ahora: barra OPACA + mini-KPI debajo de la barra (76px header
+           + ~65px de píldoras = 141 → 152px) y oculta en mobile.
+       (b) "Pendientes de tu parte" y "Tu asesor asignado" quedaban
+           PEGADAS: #tasksSection (el div que arma renderTasks) no tiene
+           NINGÚN margen y la broker-card sólo margin-bottom → entre
+           ellas no había nada. (El margin-bottom de .module-section se
+           agregó en su definición base, no como regla duplicada.) */
+    .tabs-bar { background: var(--bg-dark); }
+    body.theme-light .tabs-bar { background: #eef0f3; }
+    .mini-kpi { top: 152px; background: rgba(14,19,26,0.98); }
+    #tasksSection { margin-bottom: 24px; }
+    @media (max-width: 640px) {
+      /* en mobile la mini-KPI es redundante con las cards y tapa contenido */
+      .mini-kpi { display: none !important; }
+    }
 
     /* ── Print ── */
     @media print {
