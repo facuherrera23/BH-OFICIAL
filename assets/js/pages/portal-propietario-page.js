@@ -1,18 +1,24 @@
   (function() {
     'use strict';
 
-    /* Bug real 2026-10-08: si el viewport excede la pantalla visible (ventana más ancha que el
-       monitor), la columna centrada queda fuera de pantalla. Con zoom <100% (dpr<1) TODO el
-       viewport es visible (más chico), así que ahí se centra normal contra innerWidth;
-       con dpr>=1 se centra contra la pantalla si el viewport la excede. */
+    /* Ancho de referencia para centrar y anclar los elementos fixed: SIEMPRE el
+       viewport real (clientWidth = ancho visible, sin barra de scroll). El navegador
+       escala el viewport completo de forma uniforme con el zoom, así que centrar
+       contra clientWidth queda bien en cualquier zoom y en cualquier monitor.
+       Bug real 2026-12-12: antes, con dpr>=1 se usaba screen.availWidth cuando era
+       menor que innerWidth. Si la ventana era más ancha que la pantalla reportada
+       (escalado de Windows, ventana que cruza monitores, zoom 100%) la columna de
+       1280px quedaba pegada a la izquierda con una franja vacía a la derecha.
+       (El fix del 2026-10-08 —viewport más ancho que la pantalla— sigue cubierto:
+       clientWidth es el área realmente visible del documento.) */
     function syncVisibleWidth() {
-      var dpr = window.devicePixelRatio || 1;
-      var avail = (window.screen && window.screen.availWidth) || window.innerWidth;
-      var vis = (dpr < 1) ? window.innerWidth : Math.min(window.innerWidth, avail);
-      if (vis > 0) document.documentElement.style.setProperty('--visible-w', vis + 'px');
+      var docW = document.documentElement.clientWidth || window.innerWidth || 0;
+      if (docW > 0) document.documentElement.style.setProperty('--visible-w', docW + 'px');
     }
     syncVisibleWidth();
     window.addEventListener('resize', syncVisibleWidth);
+    window.addEventListener('orientationchange', syncVisibleWidth);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', syncVisibleWidth);
 
     /* ── Helpers ── */
     var esc = (window.BHUtils && BHUtils.esc) || function(s){ return s == null ? '' : String(s); };
@@ -547,6 +553,12 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
     }
     function updateCompareBar() {
       var bar = document.getElementById('compareBar');
+      /* Sin selección la barra NO existe en el DOM: antes se creaba siempre y
+         quedaba un "0/2 seleccionadas" fantasma (reporte del dueño 12/12). */
+      if (!compareSelection.length) {
+        if (bar) bar.remove();
+        return;
+      }
       if (!bar) {
         bar = document.createElement('div');
         bar.id = 'compareBar';

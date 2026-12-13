@@ -215,36 +215,9 @@
       body::before { display: none; }
     }
 
-    :root {
-      --bg-dark: #05070A;
-      --bg-card: rgba(14,19,26,0.85);
-      --bg-card-hover: rgba(20,27,38,0.95);
-      --border: rgba(255,255,255,0.08);
-      --border-accent: rgba(31,200,195,0.35);
-      --gold: #1FC8C3;
-      --gold-dim: rgba(31,200,195,0.16);
-      --green: #10B981;
-      --green-dim: rgba(16,185,129,0.12);
-      --red: #FF4757;
-      --red-dim: rgba(255,71,87,0.12);
-      --blue: #3B82F6;
-      --blue-dim: rgba(59,130,246,0.12);
-      --orange: #F59E0B;
-      --orange-dim: rgba(245,158,11,0.12);
-      --purple: #a78bfa;
-      --purple-dim: rgba(167,139,250,0.14);
-      --text: #F8FAFC;
-      --text-dim: #CBD5E1;
-      --text-muted: #8E9BAE;
-      --radius: 18px;
-      --radius-sm: 10px;
-      --shadow: 0 16px 40px rgba(0,0,0,0.4);
-      --hot: #F87171;
-      --warm: #FBBF24;
-      --cold: #60A5FA;
-    }
-
-    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+    /* Rediseño ronda 4 (consolidación): el `:root` y el `html` duplicados
+       que estaban acá se removieron — la única definición vive al inicio
+       del bloque (los duplicados eran idénticos byte a byte). */
 
     /* Accesibilidad: foco visible */
     .tab-btn:focus-visible,
@@ -301,7 +274,9 @@
     }
     .portal-header-inner {
       max-width: min(1280px, var(--visible-w, 100vw));
-      margin: 0; margin-left: max(0px, calc((var(--visible-w, 100vw) - 1280px) / 2));
+      /* margin auto centra dentro del PADDING del header (antes el cálculo
+         manual ignoraba los 24px de padding → 24px de corrimiento). */
+      margin: 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -402,7 +377,7 @@
     /* ── TABS ── */
     .tabs-bar {
       max-width: min(1280px, var(--visible-w, 100vw));
-      margin: 0; margin-left: max(0px, calc((var(--visible-w, 100vw) - 1280px) / 2));
+      margin: 0 auto;
       padding: 16px 24px 0;
       display: flex;
       gap: 0;
@@ -460,7 +435,7 @@
     /* ── MAIN ── */
     .portal-main {
       max-width: min(1280px, var(--visible-w, 100vw));
-      margin: 0; margin-left: max(0px, calc((var(--visible-w, 100vw) - 1280px) / 2));
+      margin: 0 auto;
       padding: 24px;
     }
     .tab-panel { display: none; }
@@ -1611,6 +1586,7 @@
       text-decoration: none; transition: all 0.2s;
     }
     .prop-map-link:hover { border-color: var(--border-accent); color: var(--gold); }
+    .prop-map-link i { color: var(--gold); font-size: 12px; }
 
     /* Buscador de propiedades y vista */
     .prop-search {
@@ -1668,42 +1644,10 @@
       .mini-kpi { top: 68px; padding: 6px 14px; font-size: 11px; }
     }
 
-    /* Acciones de detalle de propiedad */
-    .prop-card-detail-actions {
-      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;
-      align-items: center;
-    }
-    .prop-card-detail-actions .prop-share-btn { margin-top: 0; }
-    .prop-map-link {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 7px 12px;
-      font-size: 12px; font-weight: 600;
-      color: var(--text-dim); background: var(--bg-card-hover);
-      border: 1px solid var(--border); border-radius: 8px;
-      text-decoration: none; transition: all 0.2s;
-    }
-    .prop-map-link:hover { border-color: var(--border-accent); color: var(--gold); }
-    .prop-map-link i { color: var(--gold); font-size: 12px; }
-
-    /* Urgencia exclusividad */
-    .excl-urgency {
-      margin-left: 8px; font-weight: 600; padding: 2px 8px; border-radius: 10px;
-      font-size: 11px;
-    }
-    .excl-urgency.urgent { background: var(--red-dim); color: var(--red); }
-    .excl-urgency.soon { background: var(--orange-dim); color: var(--orange); }
-
-    /* Flotante WA */
-    .portal-wa-float {
-      position: fixed; bottom: 24px; left: 24px;
-      width: 52px; height: 52px; border-radius: 50%;
-      background: #25d366; color: #fff;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 22px; text-decoration: none; z-index: 90;
-      box-shadow: 0 8px 24px rgba(37,211,102,0.4);
-      transition: transform 0.2s;
-    }
-    .portal-wa-float:hover { transform: scale(1.08); }
+    /* Rediseño ronda 4 (consolidación): el bloque duplicado que estaba acá
+       (prop-card-detail-actions / prop-map-link / excl-urgency /
+       portal-wa-float) se removió — las definiciones únicas viven más
+       arriba (el `.prop-map-link i` se preservó en la primera copia). */
 
     /* ── LIGHTBOX ── */
     .lightbox-overlay {
@@ -1786,7 +1730,7 @@
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
       gap: 12px; width: 100%; max-width: min(1280px, var(--visible-w, 100vw)); padding: 0 24px;
-      margin-top: 24px; margin-left: max(0px, calc((var(--visible-w, 100vw) - 1280px) / 2)); margin-right: 0;
+      margin: 24px auto 0;
     }
     .portal-skeleton .sk-card {
       height: 88px; border-radius: var(--radius-sm);
@@ -2157,9 +2101,13 @@
       background: var(--bg-card); border-top: 1px solid var(--border-accent);
       padding: 12px 20px; z-index: 95;
       display: flex; align-items: center; justify-content: center; gap: 12px;
-      transform: translateY(100%); transition: transform 0.3s;
+      transform: translateY(100%); transition: transform 0.3s, visibility 0.3s;
+      visibility: hidden; pointer-events: none;
     }
-    .compare-bar.show { transform: translateY(0); }
+    .compare-bar.show {
+      transform: translateY(0); visibility: visible; pointer-events: auto;
+      animation: bar-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
     .compare-bar button {
       padding: 8px 16px; border-radius: 10px; font-weight: 600; font-size: 13px;
       border: none; cursor: pointer; font-family: inherit;
@@ -2417,102 +2365,12 @@
       .compare-modal-inner { max-height: 92vh; padding: 14px; }
       .spark-weekly { height: 28px; }
     }
-    .module-section {
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 20px; margin-top: 20px;
-    }
-    .val-row {
-      display: grid; grid-template-columns: 80px 1fr 90px 70px 80px;
-      gap: 8px; align-items: center; padding: 10px 0;
-      border-bottom: 1px solid var(--border); font-size: 13px;
-    }
-    .val-row:last-child { border-bottom: none; }
-    .val-header {
-      display: grid; grid-template-columns: 80px 1fr 90px 70px 80px;
-      gap: 8px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px;
-      color: var(--text-muted); padding-bottom: 8px; border-bottom: 1px solid var(--border-accent);
-    }
-    .val-code { color: var(--gold); font-weight: 700; font-family: ui-monospace, monospace; font-size: 12px; }
-    .val-title { color: var(--text-dim); }
-.val-usd { color: var(--green); font-weight: 700; text-align: right; }
-    .val-status { font-size: 10px; padding: 2px 8px; border-radius: 10px; text-align: center; }
-    .val-status.borrador { background: var(--blue-dim); color: var(--blue); }
-    .val-status.entregada { background: var(--green-dim); color: var(--green); }
-    .val-status.vencida { background: var(--red-dim); color: var(--red); }
-    .val-date { color: var(--text-muted); font-size: 11px; text-align: right; }
-    .mkt-tip { padding: 10px 14px; border-radius: 10px; margin-bottom: 8px; background: var(--bg-card); border: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
-    .mkt-tip i { flex-shrink: 0; margin-top: 2px; }
-    .mkt-tip.cheap { border-color: rgba(16,185,129,0.3); background: rgba(16,185,129,0.06); }
-    .mkt-tip.cheap i { color: var(--green); }
-    .mkt-tip.exp { border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.06); }
-    .mkt-tip.exp i { color: var(--red); }
-    .mkt-tip.warn { border-color: rgba(245,158,11,0.3); background: rgba(245,158,11,0.06); }
-    .mkt-tip.warn i { color: var(--orange); }
-    .fin-summary { display: flex; gap: 12px; margin-bottom: 16px; }
-    .fin-card { flex: 1; padding: 14px 16px; border-radius: 12px; text-align: center; border: 1px solid var(--border); background: var(--bg-card); }
-    .fin-card.green { border-color: rgba(16,185,129,0.3); }
-    .fin-card.gold { border-color: rgba(251,191,36,0.3); }
-    .fin-num { display: block; font-size: 20px; font-weight: 700; margin-bottom: 4px; }
-    .fin-card.green .fin-num { color: var(--green); }
-    .fin-card.gold .fin-num { color: var(--warm); }
-    .fin-lbl { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
-    .fin-liq-card { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; font-size: 13px; }
-    .fin-liq-card:last-child { border-bottom: none; }
-    .fin-liq-period { color: var(--text-muted); flex: 1; }
-    .fin-liq-net { font-weight: 700; color: var(--text); }
-    .fin-liq-status { font-size: 10px; padding: 2px 8px; border-radius: 10px; }
-    .fin-liq-status.pendiente { background: var(--orange-dim); color: var(--orange); }
-    .fin-liq-status.pagada { background: var(--green-dim); color: var(--green); }
-    .fin-pay-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-    .fin-pay-row:last-child { border-bottom: none; }
-    .fin-pay-date { color: var(--text-muted); font-size: 12px; }
-    .fin-pay-method { flex: 1; color: var(--text-dim); }
-    .fin-pay-amt { font-weight: 700; color: var(--green); }
-    .fin-pay-ref { font-size: 11px; color: var(--text-muted); }
-    .doc-prop { margin-bottom: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
-    .doc-prop:first-child { border-top: none; padding-top: 0; }
-    .doc-prop-code { font-family: ui-monospace, monospace; font-size: 11px; color: var(--gold); margin-bottom: 8px; }
-    .doc-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-    .doc-row:last-child { border-bottom: none; }
-    .doc-row i { color: var(--gold); width: 18px; text-align: center; }
-    .doc-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .doc-type { font-size: 11px; color: var(--text-muted); }
-    .doc-date { font-size: 11px; color: var(--text-muted); }
-    .req-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-    .req-item { padding: 5px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text-dim); display: flex; align-items: center; gap: 5px; }
-    .req-item.mandatory { border-color: rgba(239,68,68,0.3); color: var(--red); }
-    .note-card { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-    .note-card:last-child { border-bottom: none; }
-    .note-card i { color: var(--gold); margin-top: 2px; }
-    .note-text { color: var(--text); }
-    .note-date { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
-    .task-card { display: flex; gap: 10px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--border); }
-    .task-card:last-child { border-bottom: none; }
-    .task-card.done { opacity: 0.5; }
-    .task-check { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: none; color: var(--text-muted); font-size: 14px; cursor: pointer; transition: all 0.2s; flex-shrink: 0; }
-    .task-check.done { background: var(--green); border-color: var(--green); color: #06090d; }
-    .task-desc { font-size: 13px; color: var(--text); }
-    .task-due { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
-    .task-result { font-size: 11px; color: var(--green); margin-top: 4px; font-style: italic; }
-    .note-form textarea { width: 100%; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--border-accent); background: var(--bg-card); color: var(--text); font-size: 15px; font-family: inherit; resize: vertical; }
-    .note-form textarea:focus { outline: none; border-color: var(--gold); }
-    .util-card { display: flex; gap: 12px; padding: 14px 16px; background: rgba(255,255,255,0.03); border-radius: 10px; margin-bottom: 10px; }
-    .util-card i { color: var(--gold); font-size: 18px; margin-top: 2px; }
-    .util-body strong { display: block; font-size: 13px; margin-bottom: 4px; }
-    .util-body span { font-size: 12px; color: var(--text-dim); }
-    .act-copy-btn { background: var(--gold-dim); border: 1px solid rgba(31,200,195,0.3); color: var(--gold); border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; margin: 0 3px; font-family: inherit; transition: all 0.2s; }
-    .act-copy-btn:hover { background: var(--gold); color: #06090d; }
-    .access-log { display: flex; flex-direction: column; gap: 10px; }
-    .access-item { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-    .access-item:last-child { border-bottom: none; }
-    .access-item i { color: var(--gold); width: 18px; text-align: center; }
-    .access-item span { flex: 1; color: var(--text-dim); }
-    .access-item strong { color: var(--text); }
-    @media (max-width: 640px) {
-      .val-row, .val-header { grid-template-columns: 80px 1fr 90px; font-size: 12px; }
-      .val-status, .val-date { display: none; }
-      .fin-summary { flex-direction: column; }
-    }
+
+    /* Rediseño ronda 4 (consolidación): TODO el bloque de ronda 5 que estaba
+       acá (.module-section, .val-*, .mkt-tip, .fin-*, .doc-*, .req-*,
+       .note-card, .task-*, .util-card, .act-copy-btn, .access-* y su media
+       640) estaba DUPLICADO con el de más arriba — se removió. La única
+       definición de cada una vive en el primer bloque de ronda 5. */
     @media print { .access-log-module { display: none !important; } }
 
     /* ── Ronda 5: componentes faltantes ── */
@@ -2546,6 +2404,62 @@
     .prop-card[draggable="true"] .prop-card-header { cursor: grab; }
     .prop-card[draggable="true"] .prop-card-header:active { cursor: grabbing; }
 
+    /* ══ Ronda 3 (12/12/2026): micro-interacciones y overlays con entrada ══ */
+    /* La tarjeta se eleva, la foto hace un zoom suave y aparece un brillo
+       ambiental MUY tenue arriba (todo respeta prefers-reduced-motion). */
+    .prop-card { position: relative; }
+    .prop-card:hover { transform: translateY(-3px); }
+    .prop-card:active { transform: translateY(-1px); }
+    .prop-card-thumb-wrap { overflow: hidden; }
+    .prop-card-thumb { transition: transform 0.45s ease, filter 0.2s; }
+    .prop-card:hover .prop-card-thumb { transform: scale(1.06); }
+    .prop-card::before {
+      content: ''; position: absolute; inset: 0; border-radius: inherit;
+      pointer-events: none; opacity: 0; transition: opacity 0.3s;
+      background: radial-gradient(440px circle at 50% 0%, rgba(31,200,195,0.07), transparent 70%);
+    }
+    .prop-card:hover::before { opacity: 1; }
+
+    /* Feedback al presionar */
+    .quick-action:active, .prop-link-btn:active, .prep-btn:active,
+    .act-filter-pill:active, .prop-sort-pill:active,
+    .prop-summary-item:active { transform: scale(0.97); }
+    .prop-summary-item { transition: border-color 0.2s, transform 0.15s, box-shadow 0.2s; }
+    .prop-summary-item i { transition: transform 0.25s ease; }
+    .prop-summary-item:hover i { transform: scale(1.15); }
+
+    /* CTA de WhatsApp con elevación */
+    .whatsapp-cta { transition: background 0.2s, transform 0.2s, box-shadow 0.2s; }
+    .whatsapp-cta:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(37,211,102,0.28); }
+
+    /* Icono activo de las tabs con un glow sutil */
+    .tab-btn.active i { filter: drop-shadow(0 0 6px rgba(31,200,195,0.45)); }
+
+    /* Entrada de overlays (comparar / consultas) */
+    @keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes modal-pop {
+      from { opacity: 0; transform: translateY(14px) scale(0.97); }
+      to   { opacity: 1; transform: none; }
+    }
+    @keyframes bar-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .compare-modal { animation: overlay-in 0.18s ease-out; }
+    .compare-modal-inner { animation: modal-pop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.05); }
+
+    /* Filas de consultas con entrada escalonada */
+    .consultas-body .consulta-row { animation: fadeInUp 0.3s ease-out backwards; }
+    .consultas-body .consulta-row:nth-child(2)  { animation-delay: 0.02s; }
+    .consultas-body .consulta-row:nth-child(3)  { animation-delay: 0.05s; }
+    .consultas-body .consulta-row:nth-child(4)  { animation-delay: 0.08s; }
+    .consultas-body .consulta-row:nth-child(5)  { animation-delay: 0.11s; }
+    .consultas-body .consulta-row:nth-child(6)  { animation-delay: 0.14s; }
+    .consultas-body .consulta-row:nth-child(7)  { animation-delay: 0.17s; }
+    .consultas-body .consulta-row:nth-child(8)  { animation-delay: 0.20s; }
+    .consultas-body .consulta-row:nth-child(9)  { animation-delay: 0.23s; }
+    .consultas-body .consulta-row:nth-child(n+10) { animation-delay: 0.26s; }
+
+    /* Los bloques colapsables se despliegan suave */
+    .portal-more[open] > .portal-more-body { animation: fadeInUp 0.25s ease-out; }
+
     /* Tema claro */
     body.theme-light {
       --bg-dark: #f5f6f8;
@@ -2571,6 +2485,190 @@
     body.theme-light .portal-logo-text { color: var(--text); }
     body.theme-light .prop-card-thumb--placeholder { background: rgba(0,0,0,0.04); }
     body.theme-light .compare-modal { background: rgba(255,255,255,0.96); }
+
+    /* ═════════════════════════════════════════════════════════════════
+       REDISEÑO TOTAL DEL PORTAL — ronda 4 (12/12/2026)
+       Pedido del dueño: "hagamos un rediseño total ... se ven cortados
+       muchos elementos". Bloque ÚNICO al final: gana por cascada sin
+       reescribir las 2.500 líneas de arriba. Claves:
+       1. Propiedades en GRID de tarjetas VERTICALES: foto a ancho
+          completo (aspect-ratio 16/10) — se termina el recorte del
+          thumb de 120×100 y del scroll horizontal.
+       2. Escala tipográfica y espaciado fluidos (clamp) — bien en
+          cualquier zoom/ventana (continúa la ronda 3).
+       3. Tabs como píldoras segmentadas (las 3 entran en mobile).
+       4. Textos NUNCA cortados: overflow-wrap en todo lo largo +
+          doc-name a 2 líneas (antes 1 línea con ellipsis).
+       5. Cobertura de clases que se usaban sin estilo y 2 bugs reales:
+          --glow-soft nunca estuvo definida (box-shadows descartados) y
+          body.print-excl-only no tenía CSS (imprimía los 3 paneles).
+       ═════════════════════════════════════════════════════════════════ */
+    :root {
+      /* Se USABA en 3 box-shadows pero jamás fue declarada: el shadow
+         entero era inválido y el navegador lo descartaba en silencio. */
+      --glow-soft: rgba(31,200,195,0.14);
+      --radius-lg: 20px;
+      --pad-card: clamp(16px, 0.9vw + 12px, 24px);
+      --fs-sm: clamp(12.5px, 0.2vw + 12px, 13.5px);
+      --fs-num: clamp(24px, 1vw + 19px, 34px);
+      --fs-title: clamp(21px, 0.9vw + 16.5px, 30px);
+    }
+
+    html { scroll-padding-top: 140px; }
+
+    /* ── Layout: más aire ── */
+    .portal-main { padding: clamp(18px, 2.4vw, 34px) clamp(16px, 3.2vw, 44px) 110px; }
+
+    /* ── Tabs: píldoras segmentadas ── */
+    .tabs-bar {
+      justify-content: center;
+      gap: 8px;
+      border-bottom: none;
+      padding: 12px clamp(16px, 3vw, 32px) 14px;
+      background: linear-gradient(180deg, rgba(5,7,10,0.94) 55%, rgba(5,7,10,0.55));
+      backdrop-filter: blur(14px);
+    }
+    .tabs-bar::after { display: none; }
+    .tab-btn {
+      border: 1px solid transparent;
+      border-bottom: 1px solid transparent;
+      border-radius: 999px;
+      padding: 9px 18px;
+      font-size: var(--fs-sm);
+      background: rgba(255,255,255,0.03);
+      color: var(--text-dim);
+    }
+    .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.07); }
+    .tab-btn.active {
+      color: var(--gold);
+      border-color: var(--border-accent);
+      border-bottom-color: var(--border-accent);
+      background: var(--gold-dim);
+    }
+
+    /* ── Tipografía fluida ── */
+    .section-title { font-size: clamp(16px, 0.45vw + 14.5px, 19px); letter-spacing: 0.2px; margin-bottom: 18px; }
+    .welcome-header { padding: clamp(20px, 1.6vw + 12px, 30px) clamp(18px, 1.6vw + 11px, 28px); border-radius: var(--radius-lg); }
+    .welcome-greet .wg-text h2 { font-size: var(--fs-title); }
+    .welcome-greet .wg-avatar { width: 52px; height: 52px; font-size: 20px; }
+    .wg-excl-sub { margin-top: 5px; font-size: 12.5px; color: var(--gold); display: flex; align-items: center; gap: 6px; }
+
+    /* ── Cards unificadas (una sola geometría) ── */
+    .stat-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+    .stat-card { padding: var(--pad-card); border-radius: var(--radius-lg); }
+    .stat-card .value { font-size: var(--fs-num); letter-spacing: -0.5px; }
+    .stat-card .label { font-size: 12.5px; color: var(--text-muted); }
+    .broker-card, .next-visit, .excl-inicio-card, .excl-banner, .empty-msg { border-radius: var(--radius-lg); }
+    .broker-card, .next-visit { padding: var(--pad-card); }
+
+    /* ── PROPIEDADES: grid de tarjetas verticales ──
+       El markup de propCardHtml NO cambia: la card se vuelve vertical por
+       CSS (header en columna + foto a ancho completo). El chevron pasa a
+       flotar sobre la foto (arriba-derecha) y el check de comparar
+       arriba-izquierda; la etiqueta "Portada" baja abajo-izquierda para
+       que no haya colisiones en las 4 esquinas. */
+    .prop-summary { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .prop-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+      gap: 18px;
+      align-items: start;
+    }
+    .prop-card {
+      margin-bottom: 0; /* el grid maneja el gap (el margin viejo desalineaba filas) */
+      display: flex;
+      flex-direction: column;
+    }
+    .prop-card-header { flex-direction: column; align-items: stretch; }
+    .prop-card-thumb-wrap { width: 100%; }
+    .prop-card-thumb { width: 100%; height: auto; aspect-ratio: 16 / 10; }
+    .prop-card-thumb--placeholder { width: 100%; aspect-ratio: 16 / 10; font-size: 42px; }
+    .prop-thumb-count { inset: auto 12px 12px auto; font-size: 11px; padding: 3px 10px; }
+    .portada-tag { top: auto; bottom: 12px; left: 12px; font-size: 10px; padding: 3px 10px; }
+    .cmp-check { top: 12px; left: 12px; bottom: auto; width: 32px; height: 32px; }
+    .prop-card-expand {
+      position: absolute; top: 12px; right: 12px;
+      width: 32px; height: 32px; border-radius: 50%;
+      background: rgba(5,7,10,0.55); color: #fff; font-size: 12px;
+      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(4px);
+    }
+    .prop-card.expanded .prop-card-expand { background: rgba(5,7,10,0.78); }
+    .prop-card-body { padding: 16px 18px 15px; justify-content: flex-start; }
+    .prop-card-title { font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; }
+    .prop-card-meta { font-size: 12.5px; }
+    .prop-card-meta .prop-price { font-size: 15px; }
+    .prop-card-detail { padding: 0 18px 18px; }
+    .prop-detail-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px 14px; padding-top: 14px; }
+    .prop-gallery { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .prop-gallery img, .prop-gallery-item .prop-gallery-img { height: 86px; }
+    .prop-gallery-more { min-height: 86px; }
+    .prop-desc span { overflow-wrap: anywhere; }
+
+    /* ── Nada cortado: textos largos con quiebre controlado ── */
+    .doc-name {
+      white-space: normal;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; text-overflow: clip; line-height: 1.4;
+    }
+    .excl-timeline-text, .consulta-name, .pt-title { overflow-wrap: anywhere; }
+
+    /* ── Clases que se usaban sin estilo propio ── */
+    .prop-table-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; }
+    .pt-name { white-space: normal; }
+    .bank-copy:hover { background: var(--gold); color: #06090d; border-color: var(--gold); }
+    .compare-close:hover { color: var(--red); }
+    .excl-delta-title { font-weight: 600; color: var(--text); }
+    .mini-kpi .mk-sep { opacity: 0.35; }
+    .v-ics-btn:hover { border-color: var(--gold) !important; }
+    .prop-timeline-body .tl-text { display: block; }
+    .btn-luxury-action { font-family: 'Plus Jakarta Sans', sans-serif; }
+
+    /* ── Empty states y timeline de exclusividad ── */
+    .empty-msg { border: 1px dashed var(--border-accent); text-align: center; padding: 44px 24px; }
+    .excl-timeline { gap: 14px; }
+    .excl-timeline-body { border-left: 2px solid rgba(31,200,195,0.25); padding-left: 14px; }
+
+    /* ── Flotantes a la derecha (bug visible en mobile: el WA verde
+       tapaba el título de la card al quedar fijo abajo-izquierda).
+       Quedan apilados: volver arriba arriba, WhatsApp abajo. ── */
+    .portal-wa-float { left: auto; right: calc(100vw - var(--visible-w, 100vw) + 16px); }
+    .scroll-top-btn { bottom: 88px; }
+
+    /* ── Print ── */
+    @media print {
+      /* El botón "Imprimir exclusividad" (body.print-excl-only) nunca tuvo
+         CSS: imprimía los 3 paneles. Ahora oculta los otros dos. */
+      body.print-excl-only #panel-inicio,
+      body.print-excl-only #panel-propiedades { display: none !important; }
+      .prop-list { display: block; }
+      .prop-card { margin-bottom: 14px; }
+      .prop-card-thumb { aspect-ratio: auto; height: 58mm; }
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 640px) {
+      .prop-list { grid-template-columns: 1fr; gap: 14px; }
+      .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .prop-summary { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+      .tabs-bar { gap: 6px; padding: 10px 12px 12px; }
+      .tab-btn { padding: 8px 12px; font-size: 12.5px; }
+      .excl-countdown { flex-wrap: wrap; }
+      .excl-deltas, .excl-stats-grid, .excl-share { grid-template-columns: 1fr; }
+      .next-visit { flex-direction: column; align-items: flex-start; }
+    }
+    @media (max-width: 400px) {
+      /* En pantallas muy angostas las 3 píldoras se apilan en 2 filas:
+         siempre visibles, sin scroll interno y sin nada cortado. */
+      .tabs-bar { flex-wrap: wrap; row-gap: 6px; }
+      .tab-btn { padding: 8px 10px; font-size: 12px; }
+      .tab-btn .badge { display: none; }
+    }
+
+    /* ── Tema claro: piezas nuevas del rediseño ── */
+    body.theme-light .tabs-bar { background: rgba(238,240,243,0.92); }
+    body.theme-light .prop-card-expand { background: rgba(0,0,0,0.45); border-color: rgba(0,0,0,0.15); }
+    body.theme-light .cmp-check { background: rgba(255,255,255,0.85); }
   </style>
 
   <!-- CONTENT -->
@@ -2621,7 +2719,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=32"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=34"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

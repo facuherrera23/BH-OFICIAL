@@ -308,3 +308,129 @@ test.describe('Portal del Propietario — ronda 2.2 (2026-12-12): bugs de datos 
     expect(js).toContain('Acceso anterior');
   });
 });
+
+test.describe('Portal del Propietario — ronda 3 (2026-12-12): zoom + barra fantasma + animaciones', () => {
+  test('bug de zoom: --visible-w es SIEMPRE el viewport real (clientWidth, nunca screen.availWidth)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('document.documentElement.clientWidth');
+    // La causa raíz del corrimiento: clampear contra la pantalla reportada rompía
+    // el centrado a zoom 100%/>100% si la ventana resultaba más ancha que `screen`.
+    // (Se mira el código sin comentarios: el comentario del fix documenta el bug.)
+    const code = js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(code).not.toContain('screen.availWidth');
+    expect(code).not.toContain('Math.min(window.innerWidth, avail)');
+    expect(code).toContain("window.addEventListener('orientationchange', syncVisibleWidth)");
+    expect(code).toContain('window.visualViewport');
+  });
+
+  test('centrado simétrico: margin auto (el cálculo manual ignoraba el padding del contenedor)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const header = html.slice(html.indexOf('.portal-header-inner {'), html.indexOf('.portal-header-inner {') + 400);
+    const tabs = html.slice(html.indexOf('.tabs-bar {'), html.indexOf('.tabs-bar {') + 400);
+    const main = html.slice(html.indexOf('.portal-main {'), html.indexOf('.portal-main {') + 400);
+    [header, tabs, main].forEach((block) => {
+      expect(block).toContain('margin: 0 auto;');
+      expect(block).not.toContain('calc((var(--visible-w, 100vw) - 1280px) / 2)');
+    });
+    expect(html).not.toContain('calc((var(--visible-w, 100vw) - 1280px) / 2)');
+  });
+
+  test('barra fantasma: sin selección NO existe en el DOM y el slide-up es real', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('if (!compareSelection.length) {');
+    expect(js).toContain('if (bar) bar.remove();');
+
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('visibility: hidden; pointer-events: none;');
+    const showBlock = html.slice(html.indexOf('.compare-bar.show {'), html.indexOf('.compare-bar.show {') + 260);
+    expect(showBlock).toContain('visibility: visible');
+    expect(showBlock).toContain('pointer-events: auto');
+    expect(showBlock).toContain('animation: bar-up');
+  });
+
+  test('micro-interacciones: hover de tarjeta con zoom de foto y glow, sin romper reduced-motion', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('.prop-card:hover .prop-card-thumb { transform: scale(1.06); }');
+    expect(html).toContain('.prop-card-thumb-wrap { overflow: hidden; }');
+    expect(html).toContain('.prop-card:hover::before { opacity: 1; }');
+    expect(html).toContain('.prop-summary-item:hover i { transform: scale(1.15); }');
+    expect(html).toContain('.whatsapp-cta:hover { transform: translateY(-2px)');
+    expect(html).toContain('@media (prefers-reduced-motion: reduce)');
+  });
+
+  test('overlays y bloques colapsables con entrada animada', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('@keyframes overlay-in');
+    expect(html).toContain('@keyframes modal-pop');
+    expect(html).toContain('@keyframes bar-up');
+    expect(html).toContain('.compare-modal-inner { animation: modal-pop');
+    expect(html).toContain('.consultas-body .consulta-row { animation: fadeInUp');
+    expect(html).toContain('.portal-more[open] > .portal-more-body { animation: fadeInUp');
+  });
+});
+
+test.describe('Portal del Propietario — rediseño total (ronda 4, 2026-12-12): grid vertical + nada cortado', () => {
+  test('propiedades en GRID de tarjetas verticales (foto a ancho completo 16/10)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr))');
+    expect(html).toContain('.prop-card-header { flex-direction: column; align-items: stretch; }');
+    expect(html).toContain('.prop-card-thumb { width: 100%; height: auto; aspect-ratio: 16 / 10; }');
+    expect(html).toContain('.prop-card-thumb--placeholder { width: 100%; aspect-ratio: 16 / 10; font-size: 42px; }');
+    // el margin-bottom viejo desalineaba las filas del grid
+    expect(html).toContain('margin-bottom: 0; /* el grid maneja el gap');
+    // el detalle de la card también es vertical (padding lateral unificado)
+    expect(html).toContain('.prop-card-detail { padding: 0 18px 18px; }');
+  });
+
+  test('esquinas de la foto sin colisiones: chevron arriba-derecha, check arriba-izquierda, portada abajo', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toMatch(/\.prop-card-expand \{\s*position: absolute; top: 12px; right: 12px;/);
+    expect(html).toContain('.cmp-check { top: 12px; left: 12px; bottom: auto; width: 32px; height: 32px; }');
+    expect(html).toContain('.portada-tag { top: auto; bottom: 12px; left: 12px; font-size: 10px; padding: 3px 10px; }');
+  });
+
+  test('nada cortado: textos con overflow-wrap y doc-name a 2 líneas', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('.prop-card-title { font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; }');
+    expect(html).toContain('.excl-timeline-text, .consulta-name, .pt-title { overflow-wrap: anywhere; }');
+    expect(html).toContain('-webkit-line-clamp: 2');
+    expect(html).toContain('.pt-name { white-space: normal; }');
+  });
+
+  test('tabs como píldoras segmentadas (radio 999px) y mobile las 3 alcanzan', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toMatch(/border-radius: 999px;\s*padding: 9px 18px;/);
+    expect(html).toContain('@media (max-width: 400px)');
+    // en pantallas muy angostas las píldoras se apilan: siempre visibles, sin recortes
+    expect(html).toContain('.tabs-bar { flex-wrap: wrap; row-gap: 6px; }');
+    expect(html).toContain('.tab-btn .badge { display: none; }');
+  });
+
+  test('--glow-soft por fin declarada (se usaba en 3 box-shadows sin existir)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('--glow-soft: rgba(31,200,195,0.14);');
+  });
+
+  test('flotantes a la derecha: el WA ya no tapa el título de la card en mobile', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('.portal-wa-float { left: auto; right: calc(100vw - var(--visible-w, 100vw) + 16px); }');
+    expect(html).toContain('.scroll-top-btn { bottom: 88px; }');
+  });
+
+  test('imprimir exclusividad: body.print-excl-only oculta los otros 2 paneles', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('body.print-excl-only #panel-inicio');
+    expect(html).toContain('body.print-excl-only #panel-propiedades');
+  });
+
+  test('consolidación: los selectores duplicados quedaron en 1 sola definición', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const count = (name) => (html.match(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{', 'g')) || []).length;
+    for (const name of ['.module-section', '.val-row', '.prop-card-detail-actions', '.prop-map-link',
+      '.excl-urgency', '.note-card', '.task-check', '.access-log', '.util-card', '.act-copy-btn']) {
+      expect(count(name), name).toBe(1);
+    }
+    // el :root viejo duplicado (byte a byte) se removió: queda original + rediseño
+    expect(count(':root')).toBe(2);
+  });
+});
