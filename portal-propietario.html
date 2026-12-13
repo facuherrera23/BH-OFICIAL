@@ -2720,6 +2720,31 @@
     body.theme-light .session-chip { background: rgba(255,255,255,0.92); }
     @media (max-width: 900px) { .session-chip { display: none !important; } }
 
+    /* ═══ Ronda 4.4 (13/12/2026) — la banda de pestañas a TODO el largo ═══
+       El dueño: "mira los lados, está cortado y se ve feo a la derecha y a
+       la izquierda". La barra heredaba `max-width: min(1280px, visible-w)`
+       → su FONDO se cerraba en la columna de contenido mientras el header
+       (que sí es full-bleed) iba de borde a borde: se veía una banda
+       "recortada" a los dos lados. Ahora la barra ocupa todo el ancho
+       (width:100%) y las píldoras siguen en el MISMO lugar: la columna de
+       1280px también está centrada, así que `justify-content:center` las
+       deja en el mismo punto que antes.
+       Además el chip "Sesión" se alinea con el borde derecho del
+       contenido (antes quedaba pegado al borde de la ventana, descolgado
+       del badge de usuario). El primer término del calc compensa el
+       scrollbar (100vw vs clientWidth). */
+    .tabs-bar {
+      max-width: none;
+      width: 100%;
+      margin: 0;
+    }
+    .session-chip {
+      /* alineado con el borde derecho del .portal-header-inner (el badge de
+         usuario): 24px de padding del header + la mitad del sobrante fuera
+         de la columna de 1280px. El primer término compensa el scrollbar. */
+      right: calc(max(24px, (100vw - 48px - min(1280px, var(--visible-w, 100vw))) / 2 + 24px) + 100vw - var(--visible-w, 100vw));
+    }
+
     /* ── Print ── */
     @media print {
       /* El botón "Imprimir exclusividad" (body.print-excl-only) nunca tuvo

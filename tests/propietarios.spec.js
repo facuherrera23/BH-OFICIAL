@@ -527,3 +527,26 @@ test.describe('Portal del Propietario — ronda 4.3 (2026-12-13): header, píldo
     expect(html).toContain('body.theme-light .session-chip { background: rgba(255,255,255,0.92); }');
   });
 });
+
+test.describe('Portal del Propietario — ronda 4.4 (2026-12-13): la banda de pestañas a TODO el largo', () => {
+  test('la barra ocupa todo el ancho (antes quedaba encerrada en la columna de 1280px)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const i = html.indexOf('Ronda 4.4');
+    expect(i).toBeGreaterThan(-1);
+    const block = html.slice(i, i + 1200);
+    expect(block).toContain('max-width: none;');
+    expect(block).toContain('width: 100%;');
+    expect(block).toContain('margin: 0;');
+    // las píldoras NO se mueven: la columna de 1280px también está centrada
+    expect(html).toContain('justify-content: center;');
+  });
+
+  test('el chip "Sesión" se alinea con el borde derecho del contenido (badge de usuario)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const i = html.indexOf('Ronda 4.4');
+    const block = html.slice(i, i + 3000);
+    // 24px de padding del header + la mitad del sobrante fuera de la columna
+    // de 1280px; el término final compensa el scrollbar (100vw vs clientWidth).
+    expect(block).toContain('right: calc(max(24px, (100vw - 48px - min(1280px, var(--visible-w, 100vw))) / 2 + 24px) + 100vw - var(--visible-w, 100vw));');
+  });
+});
