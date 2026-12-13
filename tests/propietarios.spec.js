@@ -439,8 +439,8 @@ test.describe('Portal del Propietario — ronda 4.1 (2026-12-13): reparaciones d
   test('al scrollear no se superponen: barra OPACA + mini-KPI debajo de las píldoras', async ({ request }) => {
     const html = await (await request.get('/portal-propietario.html')).text();
     // antes: gradiente semitransparente → el texto de atrás se mezclaba.
-    // la barra ahora es opaca Y comparte la textura del header (ronda 4.3).
-    expect(html).toContain("background: linear-gradient(135deg, rgba(5,7,10,0.93), rgba(14,19,26,0.95)), url('assets/images/hero-bg.webp');");
+    // la barra ahora es opaca y LISA (sin foto): gradiente oscuro sutil.
+    expect(html).toContain('linear-gradient(180deg, #0d1219 0%, #070a10 100%)');
     expect(html).toContain('body.theme-light .tabs-bar { background: #eef0f3;');
     // la mini-KPI estaba a top:76px = el MISMO lugar que las píldoras sticky
     expect(html).toContain('.mini-kpi { top: 152px; background: rgba(14,19,26,0.98); }');
@@ -497,12 +497,16 @@ test.describe('Portal del Propietario — ronda 4.3 (2026-12-13): header, píldo
     expect(html).toContain('top: 77px;');
   });
 
-  test('la barra de píldoras comparte la textura del header (fin de la banda negra)', async ({ request }) => {
+  test('la barra de píldoras NO muestra la foto de la casa (superficie limpia)', async ({ request }) => {
     const html = await (await request.get('/portal-propietario.html')).text();
-    const bar = html.slice(html.indexOf('.tabs-bar {', html.indexOf('Ronda 4.3')), html.indexOf('.tabs-bar {', html.indexOf('Ronda 4.3')) + 400);
-    expect(bar).toContain("url('assets/images/hero-bg.webp')");
-    expect(bar).toContain('background-size: cover;');
-    expect(bar).toContain('box-shadow: 0 10px 30px rgba(0,0,0,0.35);');
+    const bar = html.slice(html.indexOf('.tabs-bar {', html.indexOf('Ronda 4.3')), html.indexOf('.tabs-bar {', html.indexOf('Ronda 4.3')) + 700);
+    // el dueño pidió que no se vea la imagen de la casa detrás de las píldoras
+    expect(bar).not.toContain('hero-bg.webp');
+    expect(bar).not.toContain('background-size: cover;');
+    expect(bar).toContain('linear-gradient(180deg, #0d1219 0%, #070a10 100%)');
+    expect(bar).toContain('box-shadow: 0 10px 30px rgba(0,0,0,0.35), inset 0 1px 0 rgba(31,200,195,0.08);');
+    // en tema claro sigue siendo una superficie lisa
+    expect(html).toContain('body.theme-light .tabs-bar { background: #eef0f3;');
   });
 
   test('el chip "Sesión" vive dentro de la barra (no se corta) y se oculta en pantallas angostas', async ({ request }) => {

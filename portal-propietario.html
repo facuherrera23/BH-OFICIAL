@@ -2685,9 +2685,13 @@
            píldoras son sticky a top:76px, el header TAPABA su tope
            (pill top 88 < header bottom 93). Se neutraliza el crecimiento:
            el header queda siempre en 77px y las píldoras en 77px.
-       (b) La banda negra plana (#05070A) cortaba con la textura del header:
-           ahora comparte la MISMA imagen+gradiente del header → una sola
-           superficie (y sigue OPACA, no vuelve el texto mezclado de 4.1).
+       (b) La banda negra plana (#05070A) se veía de poca calidad:
+           ahora es una superficie limpia (gradiente oscuro sutil, SIN la
+           foto de la casa: el dueño la pidió fuera de las píldoras).
+       (b2) [13/12/2026, ajuste del dueño] La primera versión de esta ronda
+           le puso a la barra la MISMA foto del header — el dueño volvió a
+           decir que la imagen de la casa detrás de las píldoras se ve fea:
+           la barra quedó con gradiente oscuro liso + hairline teal.
        (c) El chip "Sesión" quedaba a top:68px absoluto cruzando la línea
            divisoria header/tabs (77px) → se veía cortado. Ahora es fixed
            dentro de la barra de tabs (centrado vertical, z-index sobre la
@@ -2696,11 +2700,13 @@
     .portal-header.compact .portal-logo-icon { width: 36px; height: 36px; }
     .tabs-bar {
       top: 77px;
-      background: linear-gradient(135deg, rgba(5,7,10,0.93), rgba(14,19,26,0.95)), url('assets/images/hero-bg.webp');
-      background-size: cover;
-      background-position: center;
+      /* SIN foto: el dueño pidió que no se vea la imagen de la casa detrás
+         de las píldoras (se ve feo). Superficie limpia con un gradiente
+         oscuro sutil + hairline teal → se lee como una sola banda con el
+         header, sin el "cuadro negro" plano de la ronda 4.1. */
+      background: linear-gradient(180deg, #0d1219 0%, #070a10 100%);
       border-bottom: 1px solid var(--border);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35), inset 0 1px 0 rgba(31,200,195,0.08);
     }
     /* en tema claro la barra comparte el color del header → una sola superficie */
     body.theme-light .tabs-bar { background: #eef0f3; box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
