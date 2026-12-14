@@ -11,6 +11,7 @@ import {
   parseManzanaLote,
   OPERACION_BOTON,
   MAX_FOTOS,
+  MAX_DESC,
   type LavozConfig,
 } from '../../supabase/functions/_shared/lavoz.mapper.ts';
 
@@ -187,6 +188,36 @@ test('buildLavozPayload: sin descripción arma una mínima y avisa', () => {
   const p = buildLavozPayload({ ...baseProperty, description: '' }, cfg);
   assert.ok(p.descripcion.length > 0);
   assert.ok(p.avisos.some((a) => /no tiene descripción/.test(a)));
+});
+
+test('buildLavozPayload: lista TODOS los canales configurados (wa + tel + email)', () => {
+  const p = buildLavozPayload(baseProperty, {
+    ...cfg,
+    contacto: {
+      whatsapp: '3516379651',
+      mostrar_whatsapp: true,
+      telefono: '3516158064',
+      email: 'bienenhaus.propiedades@gmail.com',
+    },
+  });
+  assert.ok(/Consultas: WhatsApp 3516379651 · 3516158064 · bienenhaus\.propiedades@gmail\.com/.test(p.descripcion));
+});
+
+test('buildLavozPayload: la descripción lleva la referencia del aviso (código)', () => {
+  const p = buildLavozPayload(baseProperty, cfg);
+  assert.ok(/Ref\. DA-P0018/.test(p.descripcion));
+  assert.ok(p.descripcion.indexOf('Ref. DA-P0018') > p.descripcion.indexOf('Consultas:'));
+});
+
+test('buildLavozPayload: el bloque de consultas nunca queda recortado', () => {
+  const larga = 'x'.repeat(MAX_DESC - 10);
+  const p = buildLavozPayload({ ...baseProperty, description: larga }, {
+    ...cfg,
+    contacto: { whatsapp: '3516379651', mostrar_whatsapp: true, email: 'a@b.com' },
+  });
+  assert.ok(p.descripcion.length <= MAX_DESC, `la descripción excede MAX_DESC: ${p.descripcion.length}`);
+  assert.ok(/Consultas: WhatsApp 3516379651 · a@b\.com/.test(p.descripcion));
+  assert.ok(/Ref\. DA-P0018/.test(p.descripcion));
 });
 
 test('buildLavozFicha: texto listo para copiar y pegar', () => {

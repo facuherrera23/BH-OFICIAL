@@ -3470,6 +3470,49 @@ Con email: le llega una invitación de Supabase al correo. El usuario define su 
     </div>
   </div>
 </div>
+<!-- MODAL CONSULTA DE LA VOZ (2026-12-14).
+     La Voz NO tiene API y NO linkifica las URLs de la descripción (verificado
+     contra un aviso de otro anunciante: la URL queda como texto plano, sin
+     href). El único canal real de consulta es el bloque "Contactar al
+     Anunciante" de La Voz (botones Whatsapp / Teléfono) o el email, así que
+     la consulta llega a un WhatsApp/email y NO entra sola al CRM.
+     Acá se registra: crea el lead (origen "lavoz"), lo vincula al aviso y a
+     su propiedad, deja la nota en el timeline y arranca el SLA de primer
+     contacto. Si el mensaje pegado trae el link del aviso, se detecta solo. -->
+<div class="admin-modal" id="lavozConsultaModal">
+  <div class="modal-box confirm-box" role="dialog" aria-modal="true" aria-labelledby="lavozConsultaTitle" style="max-width:640px;width:94%;max-height:88vh;overflow-y:auto;text-align:left;">
+    <div class="confirm-icon"><i class="fas fa-comment-dots"></i></div>
+    <h3 class="confirm-title" id="lavozConsultaTitle" style="text-align:left;">Registrar consulta de Clasificados La Voz</h3>
+    <p class="confirm-msg" style="text-align:left;">Las consultas llegan por WhatsApp o email. Pegá el mensaje recibido: se crea el lead con origen "La Voz", vinculado al aviso y con la tarea de primer contacto. La Voz no tiene casilla de consentimiento, así que el lead nace sin <code>consent_at</code> (responderle a la consulta no lo necesita).</p>
+    <div id="lavozConsultaBody" style="text-align:left; font-size:12.5px; color:var(--text-secondary);">
+      <label style="display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px;">Aviso de La Voz</label>
+      <select id="lavozConsultaAviso" style="width:100%;background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:8px 10px;font-size:12px;"></select>
+      <div id="lavozConsultaDetalle" style="font-size:11px;color:var(--text-dim);margin-top:6px;line-height:1.5;"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
+        <div>
+          <label style="display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px;">Teléfono *</label>
+          <input id="lavozConsultaTelefono" type="tel" autocomplete="tel" placeholder="3516..." style="width:100%;background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:8px 10px;font-size:12px;" />
+        </div>
+        <div>
+          <label style="display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px;">Nombre</label>
+          <input id="lavozConsultaNombre" type="text" autocomplete="name" placeholder="Nombre del interesado" style="width:100%;background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:8px 10px;font-size:12px;" />
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label style="display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px;">Email (opcional)</label>
+        <input id="lavozConsultaEmail" type="email" autocomplete="email" placeholder="correo@ejemplo.com" style="width:100%;background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:8px 10px;font-size:12px;" />
+      </div>
+      <div style="margin-top:10px;">
+        <label style="display:block;font-size:11px;color:var(--text-dim);margin-bottom:6px;">Mensaje recibido</label>
+        <textarea id="lavozConsultaMensaje" rows="4" placeholder="Pegá el mensaje de WhatsApp o el email. Si incluye el link del aviso, se detecta solo." style="width:100%;background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:8px 10px;font-size:12px;resize:vertical;"></textarea>
+      </div>
+    </div>
+    <div class="confirm-actions">
+      <button type="button" class="btn-ghost" data-lavoz-consulta-cancelar>Cancelar</button>
+      <button type="button" class="btn-luxury-action" data-lavoz-consulta-guardar><i class="fas fa-floppy-disk"></i> Guardar en el CRM</button>
+    </div>
+  </div>
+</div>
 <!-- MODAL CONFIG RELA -->
 <div class="admin-modal" id="relaConfigModal">
 <div class="modal-box" style="max-width:720px;">
@@ -3738,7 +3781,7 @@ Con email: le llega una invitación de Supabase al correo. El usuario define su 
 <script defer src="assets/js/yt-seo-score.js?v=3"></script>
 <script defer src="assets/js/social-inbox.js?v=3"></script>
 <script defer src="assets/js/admin-contenido.js?v=28"></script>
-<script defer src="assets/js/admin-portales.js?v=45"></script>
+<script defer src="assets/js/admin-portales.js?v=46"></script>
 <script defer src="assets/js/admin-tasaciones.js?v=12"></script>
 <script defer src="assets/js/admin-supervision-panel.js?v=4"></script>
 <script defer src="assets/js/admin-ficha.js?v=2"></script>

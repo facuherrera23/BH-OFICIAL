@@ -620,3 +620,128 @@ test.describe('La Voz — automatización de la publicación', () => {
     expect(scriptSrc).not.toContain('clickTexto(page, /confirmar|aceptar|s[ií]|renovar/i)');
   });
 });
+
+/* ================================================================
+   CAPTACIÓN DE CONSULTAS (2026-12-14)
+   ================================================================
+   La Voz NO tiene API, NO linkifica las URLs de la descripción
+   (verificado 14/12/2026 contra un aviso de otro anunciante: la URL
+   queda como texto plano, sin href) y no hay WABA de Meta ⇒ la
+   consulta llega por WhatsApp/email y NO entra sola al CRM.
+   La solución: (1) el aviso publica los canales configurados + la
+   referencia del aviso (código), y (2) el CRM tiene una captura
+   ASISTIDA (botón "Registrar consulta") que crea/consolida el lead
+   con propiedad + timeline + SLA de primer contacto.
+   ================================================================ */
+
+const LEADS_MOD = path.join(ROOT, 'supabase', 'functions', '_shared', 'lavoz-leads.ts');
+const leadsModSrc = fs.readFileSync(LEADS_MOD, 'utf8');
+
+test.describe('La Voz — captación de consultas (asistida)', () => {
+  test('el aviso publica TODOS los canales configurados + la referencia del aviso', () => {
+    // Antes era un if/else-if: salía UN solo canal (y el phone quedó vacío
+    // ⇒ los avisos salían sólo con el email, sin contexto de propiedad).
+    expect(mapperSrc).toContain('const canales: string[] = [];');
+    expect(mapperSrc).toContain('if (c.mostrar_whatsapp && c.whatsapp) canales.push(`WhatsApp ${c.whatsapp}`);');
+    expect(mapperSrc).toContain('if (c.telefono) canales.push(c.telefono);');
+    expect(mapperSrc).toContain('if (c.email) canales.push(c.email);');
+    // La referencia del aviso: es lo que permite atribuir la consulta a su
+    // propiedad (La Voz no linkifica URLs ⇒ el mensaje trae el código).
+    expect(mapperSrc).toContain('Ref. ${code}');
+    // El bloque de consultas NUNCA queda recortado: el corte por MAX_DESC
+    // va ANTES de pegarlo.
+    expect(mapperSrc).toContain('if (descripcion.length + bloqueContacto.length > MAX_DESC)');
+    expect(mapperSrc).toContain('const quedan = Math.max(0, MAX_DESC - bloqueContacto.length - 3);');
+    expect(mapperSrc).toContain('descripcion += bloqueContacto;');
+  });
+
+  test('edge function: action lead_create con permisos y validación server-side', () => {
+    expect(fnSrc).toContain("if (action === 'lead_create') {");
+    // Mismos permisos que el resto de las escrituras del módulo.
+    expect(fnSrc).toContain("if (!WRITE_ROLES.includes(actor.role)) {");
+    // El server valida: NO confía en el panel.
+    expect(fnSrc).toContain('if (digits.length < 8) {');
+    expect(fnSrc).toContain('El teléfono es obligatorio (mínimo 8 dígitos)');
+    expect(fnSrc).toContain('El email no tiene formato válido');
+    // Y escribe con el módulo compartido + auditoría.
+    expect(fnSrc).toContain("from '../_shared/lavoz-leads.ts'");
+    expect(fnSrc).toContain('ingestLavozContact(supabase, {');
+    expect(fnSrc).toContain("audit(supabase, actor, 'lavoz_lead_create'");
+  });
+
+  test('el módulo de ingesta crea/consolida el lead con propiedad, timeline y SLA', () => {
+    // Origen canónico + etapa REAL del enum lead_stage.
+    expect(leadsModSrc).toContain("source: 'lavoz',");
+    expect(leadsModSrc).toContain("stage: 'nuevo',");
+    // Nombra de etiqueta REAL del enum (nunca inventar labels).
+    expect(leadsModSrc).toContain('LAVOZ_TERMINAL_STAGES_EXCL = \'("cerrado_ganado","cerrado_perdido")\'');
+    // Propiedad: por fila del aviso, por código o por id de aviso de La Voz.
+    expect(leadsModSrc).toContain("from('lavoz_listings')");
+    expect(leadsModSrc).toContain("eq('property_code', codigoDetectado)");
+    expect(leadsModSrc).toContain(".like('ad_url', patron)");
+    // Timeline + vínculo con la propiedad + SLA de primer contacto.
+    expect(leadsModSrc).toContain("from('lead_activities').insert({");
+    expect(leadsModSrc).toContain("from('lead_properties').insert({");
+    expect(leadsModSrc).toContain('ensureFirstContactTask(supabase, leadId');
+    // Dedupe por identidad: email o últimos 10 dígitos del teléfono.
+    expect(leadsModSrc).toContain('digits.slice(-10)');
+    expect(leadsModSrc).toContain('.eq(\'source\', \'lavoz\')');
+    // Nunca sobre etapas terminales.
+    expect(leadsModSrc).toContain(".not('stage', 'in', LAVOZ_TERMINAL_STAGES_EXCL)");
+  });
+
+  test('el módulo de ingesta NO inventa columnas ni etapas', () => {
+    // leads: los nombres reales de columna (full_name / phone / email).
+    expect(leadsModSrc).toContain('full_name:');
+    expect(leadsModSrc).not.toContain('contact_name');
+    expect(leadsModSrc).not.toContain('contact_phone');
+    expect(leadsModSrc).not.toContain('contact_email');
+    // lead_activities: created_by (NO user_id).
+    expect(leadsModSrc).not.toContain('user_id:');
+  });
+
+  test('UI: modal "Registrar consulta" + auto-detección del aviso', () => {
+    expect(htmlSrc).toContain('id="lavozConsultaModal"');
+    expect(htmlSrc).toContain('id="lavozConsultaAviso"');
+    expect(htmlSrc).toContain('id="lavozConsultaTelefono"');
+    expect(htmlSrc).toContain('id="lavozConsultaMensaje"');
+    expect(htmlSrc).toContain('data-lavoz-consulta-guardar');
+
+    // Botón general + botón por fila.
+    expect(portalesSrc).toContain('data-lavoz-consulta-general');
+    expect(portalesSrc).toContain('data-lavoz-consulta="${esc(row.id)}"');
+    expect(portalesSrc).toContain('window.adminApp.lavozConsulta = function (listingId)');
+
+    // Detección por código interno y por link del aviso.
+    expect(portalesSrc).toContain('function lavozDetectarConsulta(texto, listings)');
+    expect(portalesSrc).toContain('\\b([A-Z]{2}-P\\d{4})\\b');
+    expect(portalesSrc).toContain('lavoz\\.com\\.ar\\/avisos');
+
+    // La captura llama al server (nunca escribe el lead desde el panel).
+    expect(portalesSrc).toContain("lavozApiCall('lead_create', {");
+    // Y valida el teléfono antes de mandar.
+    expect(portalesSrc).toContain("phone.replace(/\\D/g, '').length < 8");
+    // La CSP no tiene unsafe-inline: cero onclick inline en el módulo.
+    const lavozSection = portalesSrc.slice(portalesSrc.indexOf('13D. CLASIFICADOS LA VOZ'));
+    expect(lavozSection).not.toMatch(/onclick\s*=/i);
+  });
+
+  test('el panel permite editar el contacto que se publica (super_admin)', () => {
+    expect(portalesSrc).toContain('data-lavoz-contacto-editar');
+    expect(portalesSrc).toContain('data-lavoz-contacto-guardar');
+    expect(portalesSrc).toContain('id="lavozContactoWhatsapp"');
+    expect(portalesSrc).toContain('id="lavozContactoTelefono"');
+    expect(portalesSrc).toContain('id="lavozContactoEmail"');
+    // El server valida el contacto (config_set) — el panel no decide.
+    expect(portalesSrc).toContain("lavozApiCall('config_set', {");
+    expect(fnSrc).toContain('contacto.email no tiene formato válido');
+  });
+
+  test('el panel de Mercado Libre NO dice que hay que pedir la lectura a ML (ya está)', () => {
+    // Verificado 14/12/2026: ml-vis-sweep responde 200 y trae las consultas
+    // con identidad ⇒ el texto viejo (pedir la habilitación a ML) mentía.
+    expect(portalesSrc).not.toContain('se pide al soporte de integraciones de ML');
+    expect(portalesSrc).not.toContain('ML tiene que habilitar LECTURA de leads');
+    expect(portalesSrc).toContain('La LECTURA de leads de inmuebles de la aplicación YA está habilitada');
+  });
+});

@@ -2622,7 +2622,7 @@ Decidir: (a) un solo operador (borrar las filas de prueba) o (b) set compartido 
 5. **Webhook** → responde 200 inmediato y procesa en background (`EdgeRuntime.waitUntil` — ML desactiva tópicos si el callback tarda >~500 ms). Barrera real: binding (`application_id` + `user_id` de `ml_connection`) + re-fetch del recurso con el token del vendedor (los tópicos **no vienen firmados**). Parseo tolerante + `logRejectedPayload` guarda en `ml_webhook_events` todo lo que falle validación.
 6. **Flujo de consultas de inmuebles** (2026-10-13): llegan como `vis_leads` (`/vis/leads/{uuid}`) y se procesan en `handleVisLeads`. **Claim atómico** entre topics: `questions` y `vis_leads` compiten por INSERT en el ledger `ml_questions` (UNIQUE `question_id`); quien pierde (23505) no actúa por su cuenta. La vía `questions` **nunca crea leads** (ML anonimiza la identidad en inmuebles): claima el ledger, responde con la plantilla y nada más. Los leads se crean solo desde `vis_leads` **con identidad** (nombre o email/teléfono/whatsapp); la misma persona en otra publicación se consolida en el lead existente (`mergeMlEventIntoLead` rellena campos, vincula la propiedad en `lead_properties` y deja traza en el historial) — nunca sobre etapas terminales.
 7. **Importación inversa** → `mlImportFromML` trae publicaciones que existen en ML pero no en el CRM (⚠️ duplica las huérfanas DA-P0019/21/22/03 — cerrarlas antes de republicar).
-8. **Acceso a leads de inmuebles**: la suscripción solo dispara el webhook; el detalle (`GET /vis/leads/{id}`) y el listado devuelven **403 `PA_UNAUTHORIZED_RESULT_FROM_POLICIES`** hasta que ML otorgue el acceso de lectura de leads a la app (lo pide el empleador a soporte ML; app `6473600664555938`, usuario `2038586793`). Mientras tanto los eventos quedan en `failed` con HTTP 403 y se re-importan cuando se habilite (no se pierden).
+8. **Acceso a leads de inmuebles — YA HABILITADO (verificado 14/12/2026)**: la suscripción dispara el webhook y **la lectura del detalle (`GET /vis/leads/{id}`) y del listado (`/vis/users/{id}/leads/buyers`) FUNCIONA**: el barrido `ml-vis-sweep` responde **200** (`days=30` → `found:5, missing:0`) y trae las consultas con nombre/teléfono/email. Ya no hay que pedirle nada a ML (el 403 `PA_UNAUTHORIZED_RESULT_FROM_POLICIES` era de 2026-10 y está resuelto). La red de seguridad es el propio barrido: `ml-vis-sweep` (cron cada 30 min) + `ml-vis-sweep-reconcile-daily` re-inyectan al webhook las consultas que ML no notificó (si ML vuelve a "dar de baja" los tópicos, las consultas siguen entrando con ≤30 min de demora). Señal de vida: `captura_heartbeats.canal='ml'` + `ml_webhook_events` topic `vis_leads` en `processed`.
 
 Los tokens se guardan cifrados (AES-256-GCM) y nunca llegan al frontend. Estados de `ml_questions` en minúsculas (`unanswered`/`answered`); `ml_listings` usa `ml_status`/`last_sync`.
 
@@ -2735,6 +2735,35 @@ npm run lavoz:estado   # sólo lectura: la cola de avisos en la terminal
 - **Costos**: sin pack, cada aviso muestra **1 sola foto** (básico). 12 fotos ⇒ Premium ($13.435/aviso) o la mejora "12 Fotos" ($3.183,51); 25 fotos ⇒ Súper Premium. El plan sugerido se calcula por cantidad de fotos.
 - **Mapeos y contacto** en `lavoz_config` (editables por `super_admin` sin deploy). La cuenta de La Voz se dio de alta como Particular/Comercio: el tipo **Inmobiliaria** (y el logo CPI del convenio) lo habilita La Voz a pedido.
 - **Tests**: unitarios del mapper (`tests/unit/lavoz-mapper.test.mts`) + guards del módulo (`tests/lavoz-module.spec.js`).
+
+### 📥 Captación de consultas de La Voz (2026-12-14)
+
+> **La Voz no tiene API, no tiene carga masiva y NO linkifica las URLs de la descripción.** Verificado el 14/12/2026 contra un aviso de otro anunciante con `http:www.krainmobiliaria.com.ar` en el texto: la URL queda como **texto plano**, sin `<a href>`. O sea: un "link de captura" dentro de la descripción no lleva a nadie a ningún lado.
+>
+> El canal real de las consultas es el bloque **"Contactar al Anunciante"** de La Voz (botones **Whatsapp** y **Teléfono** con los datos del anunciante, embebidos en el JSON de la página) o el **email**: la consulta llega a un WhatsApp/email y **nunca entra sola al CRM**. Sin WABA de Meta no hay forma de leer ese WhatsApp, y sin API no hay webhook ⇒ **la captación es ASISTIDA**, no automática.
+
+La solución tiene dos partes:
+
+**1. El aviso se publica con los canales correctos + la referencia del aviso.**
+`lavoz_config.contacto` (WhatsApp + teléfono + email, cada uno opcional) se edita desde **Portales → La Voz → "Editar"** (`config_set`, sólo `super_admin`). **Decidido el 14/12/2026: se publica el `3516 15-8064`** (el de la cuenta de La Voz / el broker), NO el canónico del negocio (`3516 37-9651`): así el WhatsApp del botón "Contactar al Anunciante" y el de la descripción son **el mismo número** (una sola bandeja). El mapper (`_shared/lavoz.mapper.ts`) arma el bloque de consultas al final de la descripción con **TODOS** los canales configurados (antes era un `if/else-if`: salía uno solo) y agrega la **referencia del aviso** (`Ref. DA-P0023`) ⇒ el mensaje que llega por WhatsApp/email trae de qué aviso se trata, que es lo que permite atribuir la consulta a su propiedad. El corte por `MAX_DESC` se hace **antes** de pegar ese bloque, así el bloque de consultas nunca queda recortado a la mitad.
+
+> ⚠️ Los avisos **ya publicados** siguen con la descripción vieja (sólo email, sin código): hay que **renovarlos** (`npm run lavoz:renovar`) o editarlos en La Voz para que lleven el teléfono y el `Ref. DA-P0000`. El panel permite elegir el aviso a mano, así que la captura asistida funciona igual mientras tanto.
+
+**2. La consulta se registra en el CRM con un clic.**
+Botón **"Registrar consulta"** en Portales → La Voz (general o el de cada aviso) → modal con aviso, teléfono, nombre, email opcional y **el mensaje pegado**. Si el mensaje trae el link del aviso (`/avisos/inmuebles/casa/5676473/...`) o nuestro código (`DA-P0023`), **el aviso se detecta solo**.
+
+Server: `lavoz-proxy` action **`lead_create`** → `_shared/lavoz-leads.ts` (módulo puro, el mismo patrón de ingesta que RELA):
+
+- crea o **consolida** el lead (`source='lavoz'`, `stage='nuevo'`, `property_id` + `lead_properties`);
+- deja la nota en `lead_activities` (título "Consulta de La Voz · Aviso DA-P0023");
+- arranca el **SLA de primer contacto** (`ensureFirstContactTask`) y el `next_followup_at`;
+- **dedupe** por email o últimos 10 dígitos del teléfono, primero dentro de `source='lavoz'` y después en cualquier canal (la misma persona no queda con dos leads) — **nunca** sobre etapas terminales (`cerrado_ganado`/`cerrado_perdido`);
+- resuelve la propiedad por código interno, por id de aviso de La Voz o por la fila de `lavoz_listings`;
+- deja traza en `audit_log` (`action='lavoz_lead_create'`).
+
+Los leads de La Voz son los que cuenta `bh_captacion_lavoz()` (canal sin API) en el panel de captación.
+
+> **Lo que sigue siendo manual**: el paso de leer el WhatsApp/email y pegar el mensaje. Todo lo demás (alta del lead, vínculo con la propiedad, timeline, SLA, dedupe, auditoría) lo hace el CRM.
 
 ---
 

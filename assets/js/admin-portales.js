@@ -1022,7 +1022,7 @@ try {
         if (failed.length && failed.every(f => /retir[oó] el registro por API/i.test(f.error || ''))) {
           await showConfirmDialog({
             title: 'Suscripción manual en Mercado Libre',
-            message: 'Mercado Libre retiró el registro automático por API. Se configura a mano: entrá a applications.mercadolibre.com.ar, editá la aplicación, en notificaciones pegá la callback URL que está en la card de Mercado Libre (abajo) y tildá VIS Leads (es el tópico de las consultas de inmuebles; Questions/Items no aplican a inmuebles). OJO: tildar el tópico solo hace que ML avise; para que lleguen nombre/teléfono/email del interesado ML tiene que habilitar LECTURA de leads a la aplicación — se pide al soporte de integraciones de ML (app 6473600664555938). Si las consultas entran sin datos de contacto, falta esa habilitación.',
+            message: 'Mercado Libre retiró el registro automático por API. Se configura a mano: entrá a applications.mercadolibre.com.ar, editá la aplicación, en notificaciones pegá la callback URL que está en la card de Mercado Libre (abajo) y tildá VIS Leads (es el tópico de las consultas de inmuebles; Questions/Items no aplican a inmuebles). La LECTURA de leads de inmuebles de la aplicación YA está habilitada y verificada (el barrido ml-vis-sweep responde 200 y trae las consultas con nombre/teléfono/email): no hay que pedirle nada a ML. Si algún día ML vuelve a "dar de baja" los tópicos, el barrido automático (cada 30 min) re-inyecta las consultas que ya tenemos en el CRM.',
             icon: 'fas fa-bell',
             confirmText: 'Entendido',
           });
@@ -1646,6 +1646,12 @@ try {
 
   /* Último aviso preparado (para el modal y el ZIP). */
   let _lavozPrepared = null;
+  /* Avisos cargados del panel: los usa el modal de "Registrar consulta"
+   * (para elegir el aviso y para auto-detectar el que menciona el mensaje
+   * pegado de WhatsApp/email). */
+  let _lavozListings = [];
+  /* Config de La Voz (contacto publicado, duración, mapeos). */
+  let _lavozConfig = null;
 
   const LAVOZ_STATUS = {
     published: { label: 'Publicado', color: '#4ade80', bg: 'rgba(74,222,128,0.12)' },
@@ -1661,6 +1667,16 @@ try {
   function lavozStatusBadge(status) {
     const s = LAVOZ_STATUS[status] || LAVOZ_STATUS.draft;
     return `<span class="nav-badge" style="background:${s.bg}; color:${s.color}; font-size:10px; white-space:nowrap;">${s.label}</span>`;
+  }
+
+  /** Resumen legible del contacto que se publica en los avisos. */
+  function lavozContactoResumen(contacto) {
+    const c = contacto || {};
+    const partes = [];
+    if (c.mostrar_whatsapp && c.whatsapp) partes.push('WhatsApp ' + c.whatsapp);
+    if (c.telefono) partes.push('Teléfono ' + c.telefono);
+    if (c.email) partes.push(c.email);
+    return partes.length ? partes.join(' · ') : '— sin configurar (los avisos salen sin datos de contacto)';
   }
 
   /* Estado REAL de un aviso (2026-11-26, auditoría): un 'prepare' viejo
@@ -1777,11 +1793,13 @@ try {
     try {
       const res = await lavozApiCall('status');
       status = res.status;
+      _lavozConfig = res.config || null;
     } catch (err) { logError('lavoz status', err); }
     try {
       const res = await lavozApiCall('list');
       listings = res.listings || [];
     } catch (err) { logError('lavoz list', err); }
+    _lavozListings = listings;
 
     const L = status?.listings || {};
     const dias = status?.dias_publicacion || 30;
@@ -1828,6 +1846,7 @@ try {
         <td>
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             <button class="btn-action" style="padding:5px 8px;font-size:10px;" title="Preparar / ver el aviso" data-lavoz-prep="${esc(row.property_id)}"><i class="fas fa-file-lines"></i></button>
+            <button class="btn-action" style="padding:5px 8px;font-size:10px;color:#1fc8c3;" title="Registrar una consulta de este aviso (entra al CRM)" data-lavoz-consulta="${esc(row.id)}"><i class="fas fa-comment-dots"></i></button>
             ${adUrl ? `<a class="btn-action" style="padding:5px 8px;font-size:10px;color:#1fc8c3;" title="Ver el aviso publicado" href="${esc(adUrl)}" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i></a>` : ''}
             ${statusEf === 'published' ? `<button class="btn-action danger" style="padding:5px 8px;font-size:10px;" title="Marcar despublicado" data-lavoz-unpub="${esc(row.property_id)}"><i class="fas fa-link-slash"></i></button>` : ''}
           </div>
@@ -1848,6 +1867,7 @@ try {
             </div>
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button class="btn-action" style="padding:6px 12px; font-size:11px; white-space:nowrap;" data-lavoz-consulta-general><i class="fas fa-comment-dots"></i> Registrar consulta</button>
             <button class="btn-action" id="lavozPrepareAllBtn" style="padding:6px 12px; font-size:11px; white-space:nowrap;" data-lavoz-prepare-all><i class="fas fa-layer-group"></i> Preparar todas</button>
             <button class="btn-action" style="padding:6px 12px; font-size:11px; white-space:nowrap;" data-lavoz-open-portal><i class="fas fa-external-link-alt"></i> Abrir La Voz</button>
           </div>
@@ -1905,6 +1925,45 @@ try {
             <button type="button" class="btn-action" style="padding:2px 6px; font-size:10px;" data-lavoz-copy="npm run lavoz:renovar" title="Copiar el comando"><i class="fas fa-copy"></i></button>
           </li>
         </ol>
+
+        <div style="margin-top:14px; padding:12px 14px; border:1px solid rgba(31,200,195,0.22); border-radius:10px; background:rgba(31,200,195,0.05);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div style="font-size:11.5px; color:var(--text-secondary); line-height:1.5;">
+              <i class="fas fa-address-book" style="color:#1fc8c3;"></i>
+              <b>Contacto que se publica en los avisos:</b>
+              <span id="lavozContactoResumen">${esc(lavozContactoResumen(_lavozConfig?.contacto))}</span>
+              <div style="font-size:10.5px; color:var(--text-dim); margin-top:2px;">
+                La Voz NO linkifica las URLs de la descripción: el aviso lleva estos canales y el código del aviso (Ref. DA-P0000).
+                Las consultas llegan por WhatsApp o email y se registran con <b>Registrar consulta</b>.
+              </div>
+            </div>
+            <button type="button" class="btn-action" style="padding:5px 10px; font-size:10px; white-space:nowrap;" data-lavoz-contacto-editar><i class="fas fa-pen"></i> Editar</button>
+          </div>
+          <div id="lavozContactoEditor" style="display:none; margin-top:12px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px;">
+              <label style="font-size:10.5px; color:var(--text-dim); display:flex; flex-direction:column; gap:4px;">
+                <span>WhatsApp</span>
+                <input id="lavozContactoWhatsapp" type="tel" placeholder="3516..." value="${esc(_lavozConfig?.contacto?.whatsapp || '')}" style="background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:7px 9px;font-size:12px;" />
+              </label>
+              <label style="font-size:10.5px; color:var(--text-dim); display:flex; flex-direction:column; gap:4px;">
+                <span>Teléfono</span>
+                <input id="lavozContactoTelefono" type="tel" placeholder="3516..." value="${esc(_lavozConfig?.contacto?.telefono || '')}" style="background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:7px 9px;font-size:12px;" />
+              </label>
+              <label style="font-size:10.5px; color:var(--text-dim); display:flex; flex-direction:column; gap:4px;">
+                <span>Email</span>
+                <input id="lavozContactoEmail" type="email" placeholder="correo@ejemplo.com" value="${esc(_lavozConfig?.contacto?.email || '')}" style="background:rgba(0,0,0,0.28);border:1px solid var(--border-subtle);border-radius:8px;color:var(--text-primary);padding:7px 9px;font-size:12px;" />
+              </label>
+              <label style="font-size:10.5px; color:var(--text-dim); display:flex; align-items:center; gap:6px;">
+                <input id="lavozContactoMostrarWa" type="checkbox" ${_lavozConfig?.contacto?.mostrar_whatsapp ? 'checked' : ''} style="accent-color:#1fc8c3;" />
+                <span>Mostrar el WhatsApp en la descripción</span>
+              </label>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
+              <button type="button" class="btn-luxury-action" style="padding:6px 12px; font-size:11px;" data-lavoz-contacto-guardar><i class="fas fa-floppy-disk"></i> Guardar contacto</button>
+              <span style="font-size:10.5px; color:var(--text-dim);">Los avisos ya publicados NO cambian: hay que renovarlos para que aparezcan los datos nuevos.</span>
+            </div>
+          </div>
+        </div>
 
         <div style="margin-top:16px; overflow-x:auto;">
           ${listings.length ? `<table class="luxury-table" style="width:100%;">
@@ -2028,8 +2087,114 @@ try {
     }
   };
 
+  /* ───────────────────────────────────────────────────────────────────
+     CAPTACIÓN DE CONSULTAS DE LA VOZ (2026-12-14)
+     La Voz no tiene API y NO linkifica las URLs de la descripción
+     (verificado contra un aviso de otro anunciante: la URL queda como
+     texto plano, sin href). El canal real es el bloque "Contactar al
+     Anunciante" (botones Whatsapp / Teléfono) o el email: la consulta
+     llega a un WhatsApp/email y nunca entra sola al CRM.
+     Por eso hay un botón "Registrar consulta": pegás el mensaje recibido
+     y se crea el lead (origen "lavoz"), vinculado al aviso y a su
+     propiedad, con la nota en el timeline y la tarea de primer contacto.
+     Si el mensaje trae el link del aviso, se detecta solo.
+     ─────────────────────────────────────────────────────────────────── */
+
+  /** Detecta a qué aviso de La Voz pertenece un texto pegado (WhatsApp/email).
+   *  Busca nuestro código interno (DA-P0023) o el id numérico del aviso
+   *  (el link que precarga La Voz: /avisos/inmuebles/casa/5676473/...). */
+  function lavozDetectarConsulta(texto, listings) {
+    const t = String(texto || '');
+    if (!t.trim() || !Array.isArray(listings) || !listings.length) return null;
+    const codigo = t.match(/\b([A-Z]{2}-P\d{4})\b/i);
+    if (codigo) {
+      const code = codigo[1].toUpperCase();
+      const row = listings.find((r) => String(r?.properties?.property_code || '').toUpperCase() === code);
+      if (row) return { listingId: row.id, motivo: `Código ${code}` };
+    }
+    const link = t.match(/lavoz\.com\.ar\/avisos\/(?:[a-z0-9-]+\/)+(\d{5,})/i);
+    const escrito = t.match(/\b(?:aviso|n[°ºo])\s*#?\s*(\d{5,})\b/i);
+    const adId = (link || escrito)?.[1];
+    if (adId) {
+      const row = listings.find((r) => String(r?.ad_url || '').includes('/' + adId + '/'));
+      if (row) return { listingId: row.id, motivo: `Aviso ${adId} de La Voz` };
+    }
+    return null;
+  }
+
+  function lavozConsultaOpciones(listings, seleccionado) {
+    if (!Array.isArray(listings) || !listings.length) {
+      return '<option value="">— sin avisos —</option>';
+    }
+    return listings.map((r) => {
+      const p = r?.properties || {};
+      const code = String(p.property_code || '');
+      const titulo = String(p.title || 'Sin título').slice(0, 60);
+      const st = lavozStatusEfectivo(r);
+      const label = `${code ? code + ' · ' : ''}${titulo}${st === 'published' ? '' : ' (' + st + ')'}`;
+      return `<option value="${esc(r.id)}"${String(r.id) === String(seleccionado) ? ' selected' : ''}>${esc(label)}</option>`;
+    }).join('');
+  }
+
+  /** Abre el modal de "Registrar consulta". */
+  window.adminApp.lavozConsulta = function (listingId) {
+    const sel = document.querySelector('#lavozConsultaAviso');
+    const detalle = document.querySelector('#lavozConsultaDetalle');
+    const mensaje = document.querySelector('#lavozConsultaMensaje');
+    if (!sel) return;
+    sel.innerHTML = lavozConsultaOpciones(_lavozListings, listingId || '');
+    if (detalle) detalle.textContent = 'Elegí el aviso del que viene la consulta (o pegá el mensaje y se detecta solo).';
+    if (mensaje) mensaje.value = '';
+    ['#lavozConsultaTelefono', '#lavozConsultaNombre', '#lavozConsultaEmail'].forEach((id) => {
+      const el = document.querySelector(id);
+      if (el) el.value = '';
+    });
+    openModal('lavozConsultaModal');
+    const tel = document.querySelector('#lavozConsultaTelefono');
+    if (tel) tel.focus();
+  };
+
   /* --- wiring de la sección La Voz --- */
   on($('#lavozPortalPanel'), 'click', async (e) => {
+    const consultaFila = e.target.closest('[data-lavoz-consulta]');
+    if (consultaFila) { window.adminApp.lavozConsulta(consultaFila.dataset.lavozConsulta); return; }
+    const consultaGeneral = e.target.closest('[data-lavoz-consulta-general]');
+    if (consultaGeneral) { window.adminApp.lavozConsulta(''); return; }
+    const contactoEditar = e.target.closest('[data-lavoz-contacto-editar]');
+    if (contactoEditar) {
+      const box = document.querySelector('#lavozContactoEditor');
+      if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      return;
+    }
+    const contactoGuardar = e.target.closest('[data-lavoz-contacto-guardar]');
+    if (contactoGuardar) {
+      const whatsapp = String(document.querySelector('#lavozContactoWhatsapp')?.value || '').trim();
+      const telefono = String(document.querySelector('#lavozContactoTelefono')?.value || '').trim();
+      const email = String(document.querySelector('#lavozContactoEmail')?.value || '').trim();
+      const mostrarWa = !!document.querySelector('#lavozContactoMostrarWa')?.checked;
+      if (mostrarWa && whatsapp.replace(/\D/g, '').length < 6) {
+        showToast('Si marcás "Mostrar el WhatsApp", el número tiene que ser válido.', 'warning'); return;
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showToast('El email no tiene formato válido.', 'warning'); return;
+      }
+      const btn = contactoGuardar instanceof HTMLElement ? contactoGuardar : null;
+      const prevHtml = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando…'; }
+      try {
+        await lavozApiCall('config_set', {
+          contacto: { whatsapp: whatsapp || null, telefono: telefono || null, email: email || null, mostrar_whatsapp: mostrarWa },
+        });
+        showToast('Contacto guardado. Los avisos nuevos lo llevan; los publicados hay que renovarlos.', 'success');
+        await loadLavozPanel();
+      } catch (err) {
+        logError('lavoz config_set contacto', err);
+        showToast('No se pudo guardar el contacto: ' + err.message, 'error');
+      } finally {
+        if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.innerHTML = prevHtml; }
+      }
+      return;
+    }
     const copyCmd = e.target.closest('[data-lavoz-copy]');
     if (copyCmd) {
       const ok = await copiarTexto(copyCmd.dataset.lavozCopy);
@@ -2211,6 +2376,76 @@ try {
     if (close) { closeModal('lavozModal'); return; }
     const portal = e.target.closest('[data-lavoz-open]');
     if (portal) { window.open(LAVOZ_PORTAL + '/publicar', '_blank', 'noopener'); return; }
+  });
+
+  /* --- wiring del modal "Registrar consulta" de La Voz --- */
+
+  /** Detalle legible del aviso elegido (código + id de La Voz + título). */
+  function lavozConsultaDetalleAviso(listingId) {
+    const row = _lavozListings.find((r) => String(r?.id) === String(listingId));
+    if (!row) return '';
+    const p = row.properties || {};
+    const code = String(p.property_code || '');
+    const adUrl = String(row.ad_url || '');
+    const adId = (adUrl.match(/\/(\d{5,})(?:\/|$)/) || [])[1] || '';
+    return [
+      code ? `Propiedad ${code}` : 'Propiedad sin código',
+      adId ? `Aviso #${adId} en La Voz` : 'Aviso sin link guardado',
+      p.title ? String(p.title) : '',
+    ].filter(Boolean).join(' · ');
+  }
+
+  on($('#lavozConsultaModal'), 'input', (e) => {
+    const ta = e.target.closest('#lavozConsultaMensaje');
+    if (!ta) return;
+    const sel = document.querySelector('#lavozConsultaAviso');
+    const det = document.querySelector('#lavozConsultaDetalle');
+    const hit = lavozDetectarConsulta(ta.value, _lavozListings);
+    if (hit && sel) {
+      sel.value = String(hit.listingId);
+      if (det) det.textContent = `Detectado por el mensaje (${hit.motivo}): ${lavozConsultaDetalleAviso(hit.listingId)}`;
+    } else if (det && !String(sel?.value || '')) {
+      det.textContent = 'Elegí el aviso del que viene la consulta (o pegá el mensaje y se detecta solo).';
+    }
+  });
+
+  on($('#lavozConsultaModal'), 'change', (e) => {
+    const sel = e.target.closest('#lavozConsultaAviso');
+    if (!sel) return;
+    const det = document.querySelector('#lavozConsultaDetalle');
+    if (det) det.textContent = lavozConsultaDetalleAviso(sel.value) || 'Elegí el aviso del que viene la consulta.';
+  });
+
+  on($('#lavozConsultaModal'), 'click', async (e) => {
+    const cancel = e.target.closest('[data-lavoz-consulta-cancelar]');
+    if (cancel) { closeModal('lavozConsultaModal'); return; }
+    const save = e.target.closest('[data-lavoz-consulta-guardar]');
+    if (!save) return;
+    const phone = String(document.querySelector('#lavozConsultaTelefono')?.value || '').trim();
+    const nombre = String(document.querySelector('#lavozConsultaNombre')?.value || '').trim();
+    const email = String(document.querySelector('#lavozConsultaEmail')?.value || '').trim();
+    const mensaje = String(document.querySelector('#lavozConsultaMensaje')?.value || '').trim();
+    const listingId = String(document.querySelector('#lavozConsultaAviso')?.value || '').trim();
+    if (phone.replace(/\D/g, '').length < 8) { showToast('Falta el teléfono del interesado (mínimo 8 dígitos).', 'warning'); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('El email no tiene formato válido.', 'warning'); return; }
+    const btn = save instanceof HTMLElement ? save : null;
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando…'; }
+    try {
+      const res = await lavozApiCall('lead_create', {
+        phone, nombre, email, mensaje, listing_id: listingId || undefined,
+      });
+      closeModal('lavozConsultaModal');
+      showToast(res.created ? 'Consulta guardada: se creó el lead.' : 'Consulta guardada: se consolidó con el lead existente.', 'success');
+      if (res.lead_id && typeof window.BH_CRM?.open === 'function') {
+        try { window.BH_CRM.open(res.lead_id); } catch (_) { /* el CRM puede no estar cargado */ }
+      }
+    } catch (err) {
+      logError('lavoz lead_create', err);
+      showToast('No se pudo guardar la consulta: ' + err.message, 'error');
+    } finally {
+      if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.innerHTML = prevHtml; }
+    }
   });
 
   /* --- ML Config: get/save credentials from portal_settings --- */

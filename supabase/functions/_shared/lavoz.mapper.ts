@@ -319,17 +319,30 @@ export function buildLavozPayload(
       ` en ${barrioLabel}.`;
     avisos.push('La propiedad no tiene descripción: se armó una mínima.');
   }
-  if (descripcion.length > MAX_DESC) {
-    descripcion = descripcion.slice(0, MAX_DESC - 3).trim() + '...';
-  }
   const c = cfg.contacto || {};
-  if (c.mostrar_whatsapp && c.whatsapp) {
-    descripcion += `\n\nConsultas: WhatsApp ${c.whatsapp}`;
-  } else if (c.telefono) {
-    descripcion += `\n\nConsultas: ${c.telefono}`;
-  } else if (c.email) {
-    descripcion += `\n\nConsultas: ${c.email}`;
+  /* Canales de consulta configurados (2026-12-14). Antes era un if/else-if:
+     mostraba UN solo canal. Ahora se listan TODOS los configurados, porque
+     cada canal que aparece es una consulta que puede entrar al CRM (por
+     WhatsApp o por email) — y se agrega la REFERENCIA (código interno) para
+     que el mensaje que llega traiga de qué aviso se trata: es lo que
+     permite atribuir la consulta a su propiedad (La Voz no linkifica URLs:
+     el único canal real es WhatsApp/teléfono/email). */
+  const canales: string[] = [];
+  if (c.mostrar_whatsapp && c.whatsapp) canales.push(`WhatsApp ${c.whatsapp}`);
+  if (c.telefono) canales.push(c.telefono);
+  if (c.email) canales.push(c.email);
+  const bloqueContacto = canales.length
+    ? `\n\nConsultas: ${canales.join(' · ')}${code ? `\nRef. ${code}` : ''}`
+    : '';
+
+  /* El corte por MAX_DESC se hace ANTES de pegar el bloque de contacto:
+     así el total (descripción + consultas) entra en el límite de La Voz y
+     el bloque de consultas nunca queda recortado a la mitad. */
+  if (descripcion.length + bloqueContacto.length > MAX_DESC) {
+    const quedan = Math.max(0, MAX_DESC - bloqueContacto.length - 3);
+    descripcion = descripcion.slice(0, quedan).trim() + '...';
   }
+  descripcion += bloqueContacto;
 
   return {
     property_id: String(p.id || ''),

@@ -25,6 +25,13 @@
 //   confirm       → marca publicado (URL + vencimiento)
 //   unpublish     → despublica (deja el aviso, limpia el estado)
 //   expire        → marca vencido
+//   lead_create   → carga una CONSULTA de La Voz al CRM (lead + propiedad
+//                   + timeline + SLA de primer contacto). Es la única vía
+//                   de captación del canal: La Voz no tiene API y NO
+//                   linkifica las URLs de la descripción (verificado), así
+//                   que la consulta llega por WhatsApp/email y alguien la
+//                   registra acá (mismo criterio que el alta manual de
+//                   leads, pero atada al aviso y con el contexto pegado).
 // ============================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -37,6 +44,7 @@ import {
   SUBRUBROS_LAVOZ,
   type LavozConfig,
 } from '../_shared/lavoz.mapper.ts';
+import { ingestLavozContact } from '../_shared/lavoz-leads.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
@@ -522,6 +530,53 @@ async function handleRequest(req: Request): Promise<Response> {
       if (error) throw error;
       await audit(supabase, actor, `lavoz_${action}`, { property_id: propertyId });
       return jsonResponse(200, { ok: true, status }, req);
+    }
+
+    if (action === 'lead_create') {
+      /* Captación de consultas de La Voz (2026-12-14). La Voz no tiene API
+         ni linkifica URLs: la consulta llega por WhatsApp/email y se
+         registra acá. El server valida TODO (nada de confiar en el panel):
+         teléfono con 8+ dígitos, email con formato, textos acotados. */
+      if (!WRITE_ROLES.includes(actor.role)) {
+        return jsonResponse(403, { error: 'Tu rol no puede registrar consultas de La Voz' }, req);
+      }
+      const clip = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+      const phone = clip(body.phone, 40);
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 8) {
+        return jsonResponse(400, { error: 'El teléfono es obligatorio (mínimo 8 dígitos)' }, req);
+      }
+      const email = clip(body.email, 200).toLowerCase();
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return jsonResponse(400, { error: 'El email no tiene formato válido' }, req);
+      }
+      const nombre = clip(body.name ?? body.nombre, 150);
+      const mensaje = clip(body.message ?? body.mensaje, 2000);
+      const propertyCode = clip(body.property_code, 20).toUpperCase() || null;
+      const listingId = clip(body.listing_id, 40) || null;
+      const adId = clip(body.ad_id, 20) || null;
+
+      const result = await ingestLavozContact(supabase, {
+        nombre: nombre || null,
+        email: email || null,
+        phone,
+        mensaje: mensaje || null,
+        propertyCode,
+        listingId,
+        adId,
+        /* El texto pegado (mensaje de WhatsApp) es la fuente de la
+         * detección: puede traer el link del aviso o nuestro código. */
+        texto: [mensaje, clip(body.texto, 2000)].filter(Boolean).join('\n'),
+      });
+
+      await audit(supabase, actor, 'lavoz_lead_create', {
+        lead_id: result.lead_id,
+        created: result.created,
+        consolidated: result.consolidated,
+        property_code: result.property_code,
+        property_id: result.property_id,
+      });
+      return jsonResponse(200, { ok: true, ...result }, req);
     }
 
     return jsonResponse(400, { error: `Acción no soportada: ${action}` }, req);
