@@ -2775,6 +2775,108 @@
       .tab-btn .badge { display: none; }
     }
 
+    /* ═══ Ronda 4.5 (13/12/2026) — la card de "Mis Propiedades" se abre A
+       TODO EL ANCHO ═══
+       El dueño: "no me gusta cómo se abre; me gustaría que se vea todo a lo
+       ancho y, si tiene varias propiedades, la que abrió se mire bien, así
+       se ve toda la información de la propiedad".
+       Antes: la card ocupaba UNA columna del grid (~330px) y al expandirse
+       el detalle seguía en esa tira angosta → texto minúsculo y cortado.
+       Ahora:
+       (a) la card expandida ocupa TODAS las columnas de la fila
+           (grid-column: 1 / -1) → si hay varias propiedades, la que abrió
+           se ve a lo ancho y las demás bajan a las filas siguientes;
+       (b) el header pasa a fila: foto de 320px a la izquierda + datos a la
+           derecha (título y precio más grandes);
+       (c) el detalle se arma en 2 columnas (datos | fotos y acciones) — el
+           markup se reorganizó en .prop-detail-main / .prop-detail-side;
+       (d) al expandir se scrollea para que el detalle se vea entero
+           (respeta prefers-reduced-motion). */
+    .prop-list .prop-card.expanded {
+      grid-column: 1 / -1;
+      border-color: var(--border-accent);
+      box-shadow: 0 0 0 1px var(--glow-soft), 0 18px 44px rgba(0,0,0,0.35);
+    }
+    .prop-card.expanded .prop-card-header {
+      flex-direction: row;
+      align-items: stretch;
+      gap: 20px;
+    }
+    .prop-card.expanded .prop-card-thumb-wrap {
+      width: 380px;
+      flex: 0 0 380px;
+      min-height: 238px;
+    }
+    .prop-card.expanded .prop-card-thumb {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      aspect-ratio: auto;
+      object-fit: cover;
+    }
+    .prop-card.expanded .prop-card-thumb--placeholder {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      aspect-ratio: auto;
+      min-height: 238px;
+      font-size: 42px;
+    }
+    .prop-card.expanded .prop-card-body { flex: 1; min-width: 0; padding: 18px 20px; }
+    .prop-card.expanded .prop-card-title { font-size: 19px; }
+    .prop-card.expanded .prop-card-meta { font-size: 13.5px; }
+    .prop-card.expanded .prop-card-meta .prop-price { font-size: 19px; }
+    .prop-card.expanded .prop-card-detail {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+      gap: 24px 30px;
+      align-items: start;
+      padding: 20px 22px 22px;
+    }
+    .prop-detail-main, .prop-detail-side { min-width: 0; }
+    .prop-card.expanded .prop-detail-grid {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 14px 16px;
+      padding-top: 0;
+    }
+    .prop-card.expanded .prop-stats-row { margin-top: 18px; gap: 20px; }
+    .prop-card.expanded .prop-gallery { grid-template-columns: repeat(3, 1fr); margin-top: 0; }
+    .prop-card.expanded .prop-gallery img,
+    .prop-card.expanded .prop-gallery-item .prop-gallery-img { height: 112px; }
+    .prop-card.expanded .prop-gallery-more { min-height: 112px; }
+    @media (max-width: 900px) {
+      /* en tablet el detalle vuelve a 1 columna: dos columnas angostas se
+         leen peor que una sola */
+      .prop-card.expanded .prop-card-detail { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    }
+    @media (max-width: 640px) {
+      .prop-card.expanded .prop-card-header { flex-direction: column; gap: 0; }
+      .prop-card.expanded .prop-card-thumb-wrap { width: 100%; flex: none; min-height: 0; }
+      .prop-card.expanded .prop-card-thumb {
+        position: static;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+      }
+      .prop-card.expanded .prop-card-thumb--placeholder {
+        position: static;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 10;
+        min-height: 0;
+        font-size: 42px;
+      }
+      .prop-card.expanded .prop-card-title { font-size: 16px; }
+      .prop-card.expanded .prop-card-meta .prop-price { font-size: 16px; }
+      .prop-card.expanded .prop-gallery { grid-template-columns: repeat(2, 1fr); }
+      .prop-card.expanded .prop-gallery img,
+      .prop-card.expanded .prop-gallery-item .prop-gallery-img { height: 96px; }
+      .prop-card.expanded .prop-gallery-more { min-height: 96px; }
+    }
+
     /* ── Tema claro: piezas nuevas del rediseño ── */
     body.theme-light .prop-card-expand { background: rgba(0,0,0,0.45); border-color: rgba(0,0,0,0.15); }
     /* la mini-KPI en claro: si conserva el fondo oscuro, los rótulos
@@ -2837,7 +2939,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=35"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=36"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

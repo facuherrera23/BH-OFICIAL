@@ -2010,18 +2010,27 @@ function renderLiquidaciones() {
             '</div>' +
             '<div class="prop-card-expand"><i class="fas fa-chevron-down"></i></div>' +
           '</div>' +
+          /* Ronda 4.5 (13/12/2026): la card expandida ocupa TODO el ancho
+             del grid, así que el detalle se arma en 2 columnas — datos a la
+             izquierda (características, consultas, descripción, actividad) y
+             fotos + acciones a la derecha. El contenido es EXACTAMENTE el
+             mismo que antes, sólo reordenado en dos columnas. */
           '<div class="prop-card-detail">' +
-            featsHtml +
-            (rentHtml || '') +
-            (qualTip || '') +
-            (statsHtml || '') +
-            (descHtml || '') +
-            (videoHtml || '') +
-            (timelineHtml || '') +
-            (galleryHtml || '') +
-            '<div class="prop-card-detail-actions">' +
-              (shareBtn || '') +
-              (mapHtml || '') +
+            '<div class="prop-detail-main">' +
+              featsHtml +
+              (statsHtml || '') +
+              (descHtml || '') +
+              (qualTip || '') +
+              (videoHtml || '') +
+              (timelineHtml || '') +
+            '</div>' +
+            '<div class="prop-detail-side">' +
+              galleryHtml +
+              (rentHtml || '') +
+              '<div class="prop-card-detail-actions">' +
+                (shareBtn || '') +
+                (mapHtml || '') +
+              '</div>' +
             '</div>' +
             lightboxData +
           '</div>' +
@@ -2091,8 +2100,7 @@ function renderLiquidaciones() {
               renderListFromFilter();
               var card = document.querySelector('.prop-card[data-id="' + row.getAttribute('data-id') + '"]');
               if (card) {
-                card.classList.add('expanded');
-                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setCardExpanded(card, true);
               }
             });
           });
@@ -2178,6 +2186,37 @@ function renderLiquidaciones() {
         });
       }
 
+      /* ═══ Ronda 4.5 (13/12/2026) — la card expandida ocupa TODO el ancho ═══
+         Al expandir, la card pasa a ocupar todas las columnas de la fila
+         (grid-column: 1 / -1) y su detalle se abre en 2 columnas. Como el
+         contenido crece mucho, se scrollea para que el dueño vea el detalle
+         completo desde el principio (el header y la banda de tabs son
+         sticky → se calcula su alto real). Respeta prefers-reduced-motion. */
+      function scrollExpandedCardIntoView(card) {
+        if (!card) return;
+        var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var sticky = 0;
+        var header = document.querySelector('.portal-header');
+        var tabs = document.querySelector('.tabs-bar');
+        if (header) sticky += header.getBoundingClientRect().height;
+        if (tabs) sticky += tabs.getBoundingClientRect().height;
+        if (!sticky) sticky = 140;
+        setTimeout(function () {
+          var top = card.getBoundingClientRect().top + window.scrollY - sticky - 12;
+          if (top < 0) top = 0;
+          try { window.scrollTo({ top: top, behavior: reduce ? 'auto' : 'smooth' }); }
+          catch (_) { window.scrollTo(0, top); }
+        }, 90);
+      }
+
+      function setCardExpanded(card, open) {
+        if (!card) return;
+        var wasOpen = card.classList.contains('expanded');
+        if (open) card.classList.add('expanded');
+        else card.classList.remove('expanded');
+        if (open && !wasOpen) scrollExpandedCardIntoView(card);
+      }
+
       function bindPropEvents(list) {
         document.querySelectorAll('.cmp-check').forEach(function(b){
           if (b.dataset.bound) return;
@@ -2193,15 +2232,16 @@ function renderLiquidaciones() {
         });
         document.querySelectorAll('.prop-card-header').forEach(function(h) {
           h.addEventListener('click', function() {
-            h.closest('.prop-card').classList.toggle('expanded');
+            var card = h.closest('.prop-card');
+            setCardExpanded(card, !card.classList.contains('expanded'));
           });
           /* Doble clic abre el detalle directo */
           h.addEventListener('dblclick', function() {
-            h.closest('.prop-card').classList.add('expanded');
+            setCardExpanded(h.closest('.prop-card'), true);
           });
           /* Long-press también expande (mobile) */
           var pressT;
-          h.addEventListener('touchstart', function () { pressT = setTimeout(function(){ h.closest('.prop-card').classList.add('expanded'); }, 550); }, { passive: true });
+          h.addEventListener('touchstart', function () { pressT = setTimeout(function(){ setCardExpanded(h.closest('.prop-card'), true); }, 550); }, { passive: true });
           h.addEventListener('touchend', function () { clearTimeout(pressT); }, { passive: true });
           h.addEventListener('touchmove', function () { clearTimeout(pressT); }, { passive: true });
         });

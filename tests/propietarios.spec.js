@@ -550,3 +550,49 @@ test.describe('Portal del Propietario — ronda 4.4 (2026-12-13): la banda de pe
     expect(block).toContain('right: calc(max(24px, (100vw - 48px - min(1280px, var(--visible-w, 100vw))) / 2 + 24px) + 100vw - var(--visible-w, 100vw));');
   });
 });
+
+test.describe('Portal del Propietario — ronda 4.5 (2026-12-13): la card de Mis Propiedades se abre A TODO el ancho', () => {
+  test('la card expandida ocupa TODAS las columnas de la fila (ya no queda en la tira de ~330px)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const i = html.indexOf('Ronda 4.5');
+    expect(i).toBeGreaterThan(-1);
+    const block = html.slice(i, i + 2600);
+    expect(block).toContain('.prop-list .prop-card.expanded {');
+    expect(block).toContain('grid-column: 1 / -1;');
+    // el header pasa a fila: foto de 380px a la izquierda + datos a la derecha
+    expect(block).toContain('.prop-card.expanded .prop-card-header {');
+    expect(block).toContain('flex-direction: row;');
+    expect(block).toContain('width: 380px;');
+  });
+
+  test('el detalle se arma en 2 columnas (datos | fotos y acciones)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const i = html.indexOf('Ronda 4.5');
+    const block = html.slice(i, i + 4000);
+    expect(block).toContain('.prop-card.expanded .prop-card-detail {');
+    expect(block).toContain('display: grid;');
+    expect(block).toContain('grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);');
+    // el markup se reorganizó en 2 columnas (el contenido es el mismo)
+    expect(js).toContain('prop-detail-main');
+    expect(js).toContain('prop-detail-side');
+  });
+
+  test('al expandir se scrollea al detalle y respeta prefers-reduced-motion', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).toContain('scrollExpandedCardIntoView');
+    expect(js).toContain('setCardExpanded');
+    expect(js).toContain("(prefers-reduced-motion: reduce)");
+    // el scroll se calcula contra el alto real del header sticky + la barra de tabs
+    expect(js).toContain(".portal-header");
+    expect(js).toContain(".tabs-bar");
+  });
+
+  test('en mobile la expandida vuelve a 1 columna (foto arriba, datos abajo)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const i = html.indexOf('Ronda 4.5');
+    const block = html.slice(i, i + 6000);
+    expect(block).toContain('.prop-card.expanded .prop-card-header { flex-direction: column; gap: 0; }');
+    expect(block).toContain('.prop-card.expanded .prop-card-detail { grid-template-columns: minmax(0, 1fr); gap: 18px; }');
+  });
+});
