@@ -596,3 +596,121 @@ test.describe('Portal del Propietario — ronda 4.5 (2026-12-13): la card de Mis
     expect(block).toContain('.prop-card.expanded .prop-card-detail { grid-template-columns: minmax(0, 1fr); gap: 18px; }');
   });
 });
+
+test.describe('Portal del Propietario — ronda 5 (2026-12-13): rediseño COMPLETO del tab Exclusividad', () => {
+  // ── HERO: un único número grande de días (antes 3 cajas meses/días/horas) ──
+  test('el hero muestra UN número grande de días (ya no 3 cajas de countdown)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const i = html.indexOf('RONDA 5');
+    expect(i).toBeGreaterThan(-1);
+    const block = html.slice(i, i + 12000);
+    expect(block).toContain('.excl-clock-num {');
+    expect(block).toContain('font-size: 54px;');
+    expect(block).toContain('.excl-clock-label {');
+    expect(block).toContain('.excl-clock--warn .excl-clock-num');
+    expect(block).toContain('.excl-clock--danger .excl-clock-num');
+    // el JS calcula el número grande (días / días desde que venció)
+    expect(js).toContain('function exclCountdownBig(end, now)');
+    expect(js).toContain('días restantes');
+    expect(js).toContain('días desde que venció');
+    // las 3 cajas viejas NO existen más
+    expect(html).not.toContain('.excl-countdown');
+    expect(html).not.toContain('.excl-countdown-item');
+    expect(js).not.toContain('exclCountdownParts');
+  });
+
+  // ── KPIs: la variación va DENTRO de cada tarjeta (no un segundo grid) ──
+  test('los KPIs llevan la variación vs. el período anterior integrada en la tarjeta', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const i = html.indexOf('RONDA 5');
+    const block = html.slice(i, i + 12000);
+    expect(block).toContain('.excl-kpi-grid {');
+    expect(block).toContain('.excl-kpi-delta {');
+    expect(block).toContain('.excl-kpi-delta.up {');
+    expect(block).toContain('.excl-kpi-delta.down {');
+    expect(block).toContain('.excl-kpi-delta.flat {');
+    expect(js).toContain('function exclKpiCard(label, icon, value, cls, prev)');
+    expect(js).toContain('function exclDeltaSub(cur, prev)');
+    expect(js).toContain('vs. período anterior');
+    // el segundo grid que repetía los mismos números NO existe más
+    expect(html).not.toContain('.excl-stats-grid');
+    expect(html).not.toContain('.excl-deltas');
+    expect(js).not.toContain('excl-delta-card');
+  });
+
+  // ── 2 COLUMNAS + portfolio en barras + hitos verticales ──
+  test('el contenido va en 2 columnas (beneficios/timeline | portfolio/honorarios/hitos)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const i = html.indexOf('RONDA 5');
+    const block = html.slice(i, i + 12000);
+    expect(block).toContain('.excl-cols {');
+    expect(block).toContain('grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);');
+    expect(js).toContain("'<div class=\"excl-cols\">'");
+    expect(js).toContain("'<div class=\"excl-col\">'");
+    // portfolio: barras con % (ya no dos "100%" sueltos)
+    expect(block).toContain('.excl-share-track {');
+    expect(block).toContain('.excl-share-fill {');
+    expect(js).toContain('function exclShareRow(label, pct, detail)');
+    // hitos verticales con estado (ya no chips)
+    expect(block).toContain('.excl-hitos {');
+    expect(block).toContain('.excl-hito-dot {');
+    expect(js).toContain('excl-hito ');
+    expect(html).not.toContain('.hitos-row');
+    expect(html).not.toContain('.hito-chip');
+    expect(html).not.toContain('.excl-share-card');
+  });
+
+  // ── BARRA DE ACCIONES + banda de renovación + empty state ──
+  test('hay barra de acciones (WhatsApp + copiar + PDF) y banda de renovación', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const i = html.indexOf('RONDA 5');
+    const block = html.slice(i, i + 12000);
+    expect(block).toContain('.excl-actions {');
+    expect(block).toContain('.excl-actions-row {');
+    expect(block).toContain('.quick-action--pdf {');
+    expect(block).toContain('.excl-renew-band {');
+    expect(block).toContain('.excl-renew-icon {');
+    expect(block).toContain('.excl-renew-body {');
+    expect(js).toContain('id="btnShareExcl"');
+    expect(js).toContain('id="btnPrintExcl"');
+    expect(js).toContain('Copiar resumen');
+    expect(js).toContain('Descargar resumen');
+    // empty state con hero (no un mensaje pelado)
+    expect(block).toContain('.excl-empty-hero {');
+    expect(block).toContain('.excl-hero-icon {');
+    expect(js).toContain('Sin exclusividad activa');
+    expect(js).toContain('Consultar por exclusividad');
+  });
+
+  // ── IMPRESIÓN: 1 columna y sin la barra de acciones ──
+  test('el resumen imprimible sale a 1 columna y sin la barra de acciones', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    expect(html).toContain('body.print-excl-only .excl-cols,');
+    expect(html).toContain('body.print-excl-only .excl-hero-grid { grid-template-columns: minmax(0, 1fr) !important; }');
+    expect(html).toContain('body.print-excl-only .excl-actions-row { display: none !important; }');
+  });
+
+  // ── CSS estructural: el bloque Ronda 5 no puede romper las llaves ──
+  test('el CSS del portal sigue estructuralmente sano (llaves balanceadas)', async ({ request }) => {
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const blocks = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
+    expect(blocks.length).toBeGreaterThanOrEqual(2);
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const css = blocks[bi]
+        .replace(/\/\*[\s\S]*?\*\//g, '')      // comentarios
+        .replace(/'[^'\n]*'/g, "''")             // strings simples
+        .replace(/"[^"\n]*"/g, '""');            // strings dobles
+      let depth = 0, min = 0;
+      for (const ch of css) {
+        if (ch === '{') depth++;
+        else if (ch === '}') { depth--; if (depth < min) min = depth; }
+      }
+      expect(depth, `bloque <style> ${bi + 1}: llaves sin cerrar`).toBe(0);
+      expect(min, `bloque <style> ${bi + 1}: llave cerrada de más`).toBe(0);
+    }
+  });
+});

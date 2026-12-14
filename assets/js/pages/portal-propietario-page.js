@@ -2452,14 +2452,6 @@ function renderLiquidaciones() {
         default:            return { text:'Sin exclusividad', cls:'sin' };
       }
     }
-    function exclCountdownParts(ms) {
-      var seconds = Math.max(0, Math.floor(ms / 1000));
-      var days = Math.floor(seconds / 86400);
-      var hours = Math.floor((seconds % 86400) / 3600);
-      var months = Math.floor(days / 30);
-      var remDays = days % 30;
-      return { yrs:0, months:months, days:remDays, hours:hours };
-    }
     function exclContractMonths(start, end) {
       var m = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + (end.getDate() >= start.getDate() ? 1 : 0);
       return Math.max(1, m);
@@ -2468,16 +2460,57 @@ function renderLiquidaciones() {
       if (prev <= 0) return cur > 0 ? 100 : 0;
       return Math.round(((cur - prev) / prev) * 100);
     }
-    function exclDeltaCard(title, icon, cur, prev) {
+    /* Ronda 5 (13/12/2026): el countdown pasa de 3 cajas chicas (meses/días/
+       horas) a UN número grande que dice de una vez cuánto falta; y la
+       variación vs. el período anterior deja de ser un segundo grid que
+       repetía los mismos números (ahora va como sub-línea de cada KPI). */
+    function exclCountdownBig(end, now) {
+      if (!end) return '';
+      var diff = end.getTime() - now.getTime();
+      var past = diff < 0;
+      var days = Math.abs(Math.floor(diff / 86400000));
+      var hours = Math.abs(Math.floor((diff % 86400000) / 3600000));
+      var num, label, cls;
+      if (past) { num = days; label = 'días desde que venció'; cls = 'danger'; }
+      else if (days === 0) { num = hours; label = 'horas para vencer'; cls = 'warn'; }
+      else { num = days; label = 'días restantes'; cls = days <= 30 ? 'warn' : 'ok'; }
+      return '<div class="excl-clock excl-clock--' + cls + '">' +
+        '<div class="excl-clock-num">' + fmtNum(num) + '</div>' +
+        '<div class="excl-clock-label">' + esc(label) + '</div>' +
+        '<div class="excl-clock-date">' + (past ? 'Venció el ' : 'Vence el ') + fmtDate(end) + '</div>' +
+      '</div>';
+    }
+    function exclDeltaSub(cur, prev) {
       var v = exclVariance(cur, prev);
-      var dir = v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
-      var arrow = v > 0 ? 'fa-arrow-up' : (v < 0 ? 'fa-arrow-down' : 'fa-minus');
-      var label = prev > 0 ? (v > 0 ? '+' + v + '% vs. período anterior' : v + '% vs. período anterior') : (cur > 0 ? 'nuevo' : 'sin datos previos');
-      return '<div class="excl-delta">' +
-        '<div class="excl-delta-top"><i class="' + esc(icon) + '"></i><span class="excl-delta-title">' + esc(title) + '</span></div>' +
-        '<div class="excl-delta-num">' + fmtNum(cur) + '</div>' +
-        '<div class="excl-delta-foot ' + dir + '"><i class="fas ' + arrow + '"></i> ' + esc(label) + '</div>' +
-        '<div class="excl-delta-prev">período anterior: ' + fmtNum(prev) + '</div>' +
+      if (prev > 0) {
+        return {
+          text: (v > 0 ? '+' : '') + v + '% vs. período anterior',
+          cls: v > 0 ? 'up' : (v < 0 ? 'down' : 'flat')
+        };
+      }
+      return {
+        text: cur > 0 ? 'primer período con datos' : 'sin datos en el período anterior',
+        cls: 'flat'
+      };
+    }
+    /* Tarjeta de KPI con la variación vs. el período anterior DENTRO de la
+       tarjeta (antes había 2 grids con los mismos números apilados). */
+    function exclKpiCard(label, icon, value, cls, prev) {
+      var dd = exclDeltaSub(value, prev);
+      var arrow = dd.cls === 'up' ? 'fa-arrow-up' : (dd.cls === 'down' ? 'fa-arrow-down' : 'fa-minus');
+      return '<div class="stat-card excl-kpi">' +
+        '<div class="label"><i class="fas ' + icon + '"></i> ' + esc(label) + '</div>' +
+        '<div class="value ' + cls + '">' + fmtNum(value) + '</div>' +
+        '<div class="excl-kpi-delta ' + dd.cls + '"><i class="fas ' + arrow + '"></i> ' + esc(dd.text) + '</div>' +
+      '</div>';
+    }
+    /* Fila de participación en el portfolio: etiqueta + % + barra + detalle */
+    function exclShareRow(label, pct, detail) {
+      return '<div class="excl-share-row">' +
+        '<div class="excl-share-top"><span class="excl-share-label">' + esc(label) + '</span>' +
+        '<span class="excl-share-num">' + pct + '%</span></div>' +
+        '<div class="excl-share-track"><div class="excl-share-fill" style="width:' + pct + '%"></div></div>' +
+        '<div class="excl-share-detail">' + esc(detail) + '</div>' +
       '</div>';
     }
     function exclTimeline(activity, start, end) {
@@ -2498,8 +2531,7 @@ function renderLiquidaciones() {
           '<div class="excl-timeline-body"><div class="excl-timeline-text">' + esc(a.text || '') + '</div><div class="excl-timeline-date">' + fmtDate(a.at) + '</div></div>' +
         '</div>';
       }).join('');
-      return '<div class="section-title" style="margin-top:24px;"><i class="fas fa-history"></i> Eventos del período</div>' +
-        '<div class="excl-timeline">' + html + '</div>';
+      return html;
     }
 
     function renderExclusividad(d, owner, props) {
@@ -2526,14 +2558,16 @@ function renderLiquidaciones() {
           ? '<a class="whatsapp-cta" href="https://wa.me/' + esc(phoneCXA) + '?text=' + encodeURIComponent('Hola, me comunico desde el portal de propietario de BIENENHAUS. Me interesa conocer la exclusividad.') + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Consultar por exclusividad</a>'
           : '';
         $('exclContent').innerHTML =
-          '<div class="empty-msg">' +
-            '<i class="fas fa-handshake"></i>' +
-            '<h3>Sin exclusividad activa</h3>' +
+          '<section class="module-section excl-empty-hero">' +
+            '<div class="excl-hero-icon"><i class="fas fa-handshake"></i></div>' +
+            '<h2>Sin exclusividad activa</h2>' +
             '<p>Actualmente no tenés un contrato de exclusividad vigente. Con una exclusividad tu propiedad recibe atención prioritaria y condiciones especiales.</p>' +
-          '</div>' +
-          '<div class="section-title" style="margin-top:24px;"><i class="fas fa-gift"></i> Qué incluye la exclusividad</div>' +
-          '<div class="excl-benefits">' + sinHtml + '</div>' +
-          waSin;
+            (waSin || '') +
+          '</section>' +
+          '<section class="module-section">' +
+            '<div class="section-title"><i class="fas fa-gift"></i> Qué incluye la exclusividad</div>' +
+            '<div class="excl-benefits">' + sinHtml + '</div>' +
+          '</section>';
         return;
       }
 
@@ -2541,61 +2575,42 @@ function renderLiquidaciones() {
       var end = owner.exclusive_end ? new Date(owner.exclusive_end) : null;
       var now = new Date();
       var st = exclState(start, end);
+      /* El flag `owner.exclusive` es la fuente de verdad de "tiene exclusividad":
+         si viniera sin fechas (dato inconsistente) el badge no puede decir
+         "Sin exclusividad" al lado de un título "Exclusividad activa". */
+      if (st.key === 'sin') st.key = 'activa';
       var stLabel = exclStateLabel(st);
 
-      /* Banner title según estado */
-      var bannerTxt;
-      if (st.key === 'vencida') bannerTxt = 'Tu exclusividad ha vencido';
-      else if (st.key === 'por_vencer') bannerTxt = 'Exclusividad por vencer';
-      else bannerTxt = 'Exclusividad activa';
+      var bannerTxt = st.key === 'vencida' ? 'Tu exclusividad ha vencido'
+        : (st.key === 'por_vencer' ? 'Exclusividad por vencer' : 'Exclusividad activa');
+      var stateIcon = st.key === 'vencida' ? 'fa-times' : (st.key === 'por_vencer' ? 'fa-clock' : 'fa-check-circle');
 
-      /* Countdown (preciso por partes) */
-      var countdownHtml = '';
-      if (st.key === 'activa' && end) {
-        var parts = exclCountdownParts(end - now);
-        if (parts.months === 0 && parts.days === 0) {
-          countdownHtml = '<div class="excl-countdown"><div class="excl-countdown-item"><div class="num">' + parts.hours + '</div><div class="unit">horas</div></div></div>';
-        } else {
-          var units = '';
-          if (parts.months > 0) units += '<div class="excl-countdown-item"><div class="num">' + parts.months + '</div><div class="unit">meses</div></div>';
-          units += '<div class="excl-countdown-item"><div class="num">' + parts.days + '</div><div class="unit">días</div></div>';
-          units += '<div class="excl-countdown-item"><div class="num">' + parts.hours + '</div><div class="unit">horas</div></div>';
-          countdownHtml = '<div class="excl-countdown">' + units + '</div>';
+      /* ── Progreso del período (barra) ── */
+      var progressHtml = '';
+      if (start && end) {
+        var dayY = Math.max(1, Math.round((end - start) / 86400000));
+        var elapsedMs = now - start;
+        var dayX = Math.min(dayY, Math.max(0, Math.floor(elapsedMs / 86400000) + 1));
+        var pct = Math.min(100, Math.max(0, (elapsedMs / (end - start)) * 100));
+        var phase = pct >= 80 ? 'danger' : (pct >= 50 ? 'warn' : 'good');
+        var daysLeft = Math.max(0, Math.ceil((end - now) / 86400000));
+        var urgencyNote = '';
+        if (st.key !== 'vencida') {
+          if (daysLeft <= 7) urgencyNote = '<span class="excl-urgency urgent">Últimos ' + daysLeft + ' días</span>';
+          else if (daysLeft <= 15) urgencyNote = '<span class="excl-urgency soon">Quedan ' + daysLeft + ' días</span>';
         }
-      } else if (st.key === 'por_vencer' && end) {
-        var pdays = Math.max(0, Math.ceil((end - now) / (1000*60*60*24)));
-        countdownHtml = '<div class="excl-countdown excl-warn">' +
-          '<div class="excl-countdown-item"><div class="num">' + pdays + '</div><div class="unit">días restantes</div></div>' +
+        progressHtml = '<div class="excl-progress-wrap">' +
+          '<div class="excl-progress-label">' +
+            '<span>' + fmtDate(start) + '</span>' +
+            '<span>Día ' + dayX + ' de ' + dayY + '</span>' +
+            '<span>' + fmtDate(end) + '</span>' +
+          '</div>' +
+          '<div class="excl-progress-track"><div class="excl-progress-fill phase-' + phase + '" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+          '<div class="excl-progress-days">' + Math.round(pct) + '% del período transcurrido' + urgencyNote + '</div>' +
         '</div>';
       }
 
-      /* Progress: día X de Y + color por fase */
-      var progressHtml = '';
-      var pct = 0;
-      var dayX = 0, dayY = 0;
-      if (start && end) {
-        dayY = Math.max(1, Math.round((end - start) / (1000*60*60*24)));
-        var elapsedMs = now - start;
-        dayX = Math.min(dayY, Math.max(0, Math.floor(elapsedMs / (1000*60*60*24)) + 1));
-        pct = Math.min(100, Math.max(0, (elapsedMs / (end - start)) * 100));
-        var phase = pct >= 80 ? 'danger' : (pct >= 50 ? 'warn' : 'good');
-        var daysLeft = Math.max(0, Math.ceil((end - now) / (1000*60*60*24)));
-        var urgencyNote = '';
-        if (daysLeft <= 7) urgencyNote = '<span class="excl-urgency urgent">Últimos ' + daysLeft + ' días</span>';
-        else if (daysLeft <= 15) urgencyNote = '<span class="excl-urgency soon">Quedan ' + daysLeft + ' días</span>';
-        progressHtml =
-          '<div class="excl-progress-wrap">' +
-            '<div class="excl-progress-label">' +
-              '<span>' + fmtDate(start) + '</span>' +
-              '<span>Día ' + dayX + ' de ' + dayY + '</span>' +
-              '<span>' + fmtDate(end) + '</span>' +
-            '</div>' +
-            '<div class="excl-progress-track"><div class="excl-progress-fill phase-' + phase + '" style="width:' + pct + '%"></div></div>' +
-            '<div class="excl-progress-days">' + Math.round(pct) + '% del período transcurrido' + urgencyNote + '</div>' +
-          '</div>';
-      }
-
-      /* Contrato: duración + comisión + notas */
+      /* ── Contrato: duración + comisión ── */
       var contractBits = [];
       if (start && end) contractBits.push('Contrato de ' + exclContractMonths(start, end) + ' meses');
       else if (start && !end) contractBits.push('Inicio: ' + fmtDate(start));
@@ -2603,15 +2618,104 @@ function renderLiquidaciones() {
       if (owner.commission_sale != null) comms.push('Venta ' + owner.commission_sale + '%');
       if (owner.commission_rent != null) comms.push('Alquiler ' + owner.commission_rent + '%');
       if (comms.length) contractBits.push('Comisión: ' + comms.join(' · '));
-      var contractHtml = '';
-      if (contractBits.length || owner.contract_notes) {
-        contractHtml = '<div class="excl-contract">' +
-          (contractBits.length ? '<div class="excl-contract-bits">' + contractBits.map(function(b){ return '<span class="excl-contract-pill">' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
-          (owner.contract_notes ? '<div class="excl-contract-notes">' + esc(owner.contract_notes) + '</div>' : '') +
+
+      /* ── KPIs (la variación va DENTRO de cada tarjeta: antes había 2 grids
+            con los mismos números, uno abajo del otro) ── */
+      var statsHtml = '<div class="excl-kpi-grid">' +
+        exclKpiCard('Consultas', 'fa-users', es.leads || 0, 'gold', es.prev_leads || 0) +
+        exclKpiCard('Visitas', 'fa-calendar', es.visits || 0, 'gold', es.prev_visits || 0) +
+        exclKpiCard('Realizadas', 'fa-check', es.visits_done || 0, 'green', es.prev_visits_done || 0) +
+      '</div>';
+
+      /* ── Participación en el portfolio (barras en vez de dos "100%" sueltos) ── */
+      var totalLeads = Math.max(d.lead_total || 0, es.leads || 0);
+      var totalVisits = Math.max((d.visits && d.visits.total) || 0, es.visits || 0);
+      var exLead = es.leads || 0;
+      var exVisit = es.visits || 0;
+      var shareHtml = '';
+      if (totalLeads > 0 || totalVisits > 0) {
+        var ls = totalLeads > 0 ? Math.min(100, Math.round((exLead / totalLeads) * 100)) : 0;
+        var vs = totalVisits > 0 ? Math.min(100, Math.round((exVisit / totalVisits) * 100)) : 0;
+        shareHtml = '<div class="excl-share">' +
+          exclShareRow('Consultas que llegaron en exclusividad', ls, fmtNum(exLead) + ' de ' + fmtNum(totalLeads)) +
+          exclShareRow('Visitas que se dieron en exclusividad', vs, fmtNum(exVisit) + ' de ' + fmtNum(totalVisits)) +
         '</div>';
       }
 
-      /* Benefits (estáticos) */
+      /* ── Honorarios estimados ── */
+      var calcHtml = '';
+      if (props && props.length) {
+        var priceV = 0, priceA = 0;
+        props.forEach(function(p2){
+          if (p2.status === 'venta' && p2.price_usd) priceV += p2.price_usd;
+          if (p2.status === 'alquiler' && p2.price_usd) priceA += p2.price_usd;
+        });
+        var rowsC = [];
+        if (owner.commission_sale != null && priceV > 0) {
+          rowsC.push('<div class="cc-row"><span>Venta (' + owner.commission_sale + '%):</span><span class="cc-val">≈ ' + fmtUSD(Math.round(priceV * owner.commission_sale / 100)) + '</span></div>');
+        }
+        if (owner.commission_rent != null && priceA > 0) {
+          rowsC.push('<div class="cc-row"><span>Alquiler mensual (' + owner.commission_rent + '%):</span><span class="cc-val">≈ ' + fmtUSD(Math.round(priceA * owner.commission_rent / 100)) + '</span></div>');
+        }
+        if (rowsC.length) {
+          calcHtml = '<div class="com-calc-card">' +
+            '<div class="cc-title"><i class="fas fa-calculator"></i> Estimación sobre precios actuales</div>' +
+            rowsC.join('') +
+            '<div class="cc-note">*Cálculo estimado sobre los precios publicados de tu cartera.</div>' +
+          '</div>';
+        }
+      }
+
+      /* ── Hitos del contrato (vertical, con estado) ── */
+      var hitosHtml = '';
+      if (start && end) {
+        var hitos = [
+          { date: start, label:'Inicio del contrato', icon:'fa-play' },
+          { date: new Date(start.getTime() + 30*86400000), label:'Primera revisión', icon:'fa-chart-line' },
+          { date: end, label:'Vencimiento', icon:'fa-flag' }
+        ];
+        var nxt = hitos.find(function(h){ return h.date > now; });
+        hitosHtml = '<div class="excl-hitos">' + hitos.map(function(h){
+          var cls = h.date < now ? 'past' : (nxt && h.date.getTime() === nxt.date.getTime() ? 'next' : '');
+          return '<div class="excl-hito ' + cls + '">' +
+            '<div class="excl-hito-dot"><i class="fas ' + h.icon + '"></i></div>' +
+            '<div class="excl-hito-body">' +
+              '<div class="excl-hito-title">' + esc(h.label) + '</div>' +
+              '<div class="excl-hito-date">' + fmtDate(h.date) + '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+
+      /* ── Contacto / WhatsApp ── */
+      var phone = portalWaNumber(owner.phone);
+      var phoneBroker = d.broker && d.broker.phone ? portalWaNumber(d.broker.phone) : null;
+      var phoneCXA = phone || phoneBroker;
+
+      /* ── Banda de renovación (por vencer / vencida) ── */
+      var renewHtml = '';
+      if (st.key === 'por_vencer' || st.key === 'vencida') {
+        var durMs = (start && end) ? (end - start) : 90*86400000;
+        var newEnd = new Date(now.getTime() + durMs);
+        var renTitle = st.key === 'por_vencer' ? 'Tu exclusividad está por vencer' : 'Tu exclusividad venció';
+        var renText = 'Si la renovás hoy, el nuevo período iría del ' + fmtDate(now) + ' al ' + fmtDate(newEnd) + '.';
+        var renMsg = st.key === 'por_vencer'
+          ? 'Hola, me comunico desde el portal de propietario de BIENENHAUS. Mi exclusividad está por vencer y quiero hablar de renovarla.'
+          : 'Hola, me comunico desde el portal de propietario de BIENENHAUS. Mi exclusividad venció y quiero reactivarla.';
+        renewHtml = '<section class="module-section excl-renew-band excl-renew--' + (st.key === 'por_vencer' ? 'warn' : 'danger') + '">' +
+          '<div class="excl-renew-icon"><i class="fas ' + (st.key === 'por_vencer' ? 'fa-clock' : 'fa-triangle-exclamation') + '"></i></div>' +
+          '<div class="excl-renew-body"><h3>' + renTitle + '</h3><p>' + esc(renText) + '</p></div>' +
+          (phoneCXA ? '<a class="whatsapp-cta excl-renew-cta" href="https://wa.me/' + esc(phoneCXA) + '?text=' + encodeURIComponent(renMsg) + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Quiero renovar</a>' : '') +
+        '</section>';
+      }
+
+      /* ── Timeline (eventos del período) ── */
+      var tlItems = exclTimeline(activity, start, end);
+      var timelineHtml = tlItems
+        ? '<section class="module-section"><div class="section-title"><i class="fas fa-history"></i> Eventos del período</div><div class="excl-timeline">' + tlItems + '</div></section>'
+        : '';
+
+      /* ── Beneficios (estáticos) ── */
       var benefits = [
         { icon:'fas fa-bullhorn', title:'Publicación prioritaria', desc:'Tu propiedad aparece destacada en todos los canales.' },
         { icon:'fas fa-chart-line', title:'Reportes periódicos', desc:'Seguimiento detallado de consultas y visitas.' },
@@ -2625,124 +2729,61 @@ function renderLiquidaciones() {
         '</div>';
       }).join('');
 
-      /* Resultados: 3 cards + comparativa vs período anterior */
-      var statsHtml =
-        '<div class="excl-stats-grid">' +
-          '<div class="stat-card"><div class="label"><i class="fas fa-users"></i> Consultas</div><div class="value gold">' + fmtNum(es.leads || 0) + '</div></div>' +
-          '<div class="stat-card"><div class="label"><i class="fas fa-calendar"></i> Visitas</div><div class="value gold">' + fmtNum(es.visits || 0) + '</div></div>' +
-          '<div class="stat-card"><div class="label"><i class="fas fa-check"></i> Realizadas</div><div class="value green">' + fmtNum(es.visits_done || 0) + '</div></div>' +
-        '</div>';
+      /* ── Hero ── */
+      var heroHtml = '<section class="module-section excl-hero excl-state-' + stLabel.cls + '">' +
+        '<div class="excl-hero-grid">' +
+          '<div class="excl-hero-info">' +
+            '<div class="excl-hero-head">' +
+              '<span class="excl-state-badge ' + stLabel.cls + '"><i class="fas ' + stateIcon + '"></i> ' + stLabel.text + '</span>' +
+              '<h2>' + bannerTxt + '</h2>' +
+            '</div>' +
+            '<p class="excl-hero-sub">Tu propiedad está bajo gestión exclusiva de BIENENHAUS' +
+              (start && end ? ' · Período: ' + fmtDate(start) + ' — ' + fmtDate(end) : '') + '.</p>' +
+            (contractBits.length ? '<div class="excl-contract-bits">' + contractBits.map(function(b){ return '<span class="excl-contract-pill">' + esc(b) + '</span>'; }).join('') + '</div>' : '') +
+            progressHtml +
+            (owner.contract_notes ? '<div class="excl-contract-notes">' + esc(owner.contract_notes) + '</div>' : '') +
+          '</div>' +
+          '<div class="excl-hero-side">' + exclCountdownBig(end, now) + '</div>' +
+        '</div>' +
+      '</section>';
 
-      var deltaHtml = '';
-      var hasPrev = es.prev_leads != null || es.prev_visits != null;
-      if (hasPrev && st.key !== 'sin') {
-        deltaHtml =
-          '<div class="excl-deltas">' +
-            exclDeltaCard('Consultas', 'fas fa-users', es.leads || 0, es.prev_leads || 0) +
-            exclDeltaCard('Visitas', 'fas fa-calendar', es.visits || 0, es.prev_visits || 0) +
-            exclDeltaCard('Realizadas', 'fas fa-check', es.visits_done || 0, es.prev_visits_done || 0) +
-          '</div>';
-      }
-
-      /* Comparativa vs resto del portfolio */
-      var shareHtml = '';
-      var totalLeads = Math.max(d.lead_total || 0, es.leads || 0);
-      var totalVisits = Math.max((d.visits && d.visits.total) || 0, es.visits || 0);
-      var exLead = es.leads || 0;
-      var exVisit = es.visits || 0;
-      if (st.key !== 'sin' && (totalLeads > 0 || totalVisits > 0)) {
-        var ls = totalLeads > 0 ? Math.min(100, Math.round((exLead / totalLeads) * 100)) : 0;
-        var vs = totalVisits > 0 ? Math.min(100, Math.round((exVisit / totalVisits) * 100)) : 0;
-        shareHtml = '<div class="excl-share">' +
-          '<div class="excl-share-card"><span class="excl-share-num">' + ls + '%</span><span class="excl-share-label">de tus consultas llegaron en exclusividad</span></div>' +
-          '<div class="excl-share-card"><span class="excl-share-num">' + vs + '%</span><span class="excl-share-label">de tus visitas se dieron en exclusividad</span></div>' +
-        '</div>';
-      }
-
-      /* Renovación CTA si por vencer */
-      var renewHtml = '';
-      if (st.key === 'por_vencer') {
-        var rp = portalWaNumber(owner.phone) || (d.broker && d.broker.phone ? portalWaNumber(d.broker.phone) : null);
-        renewHtml = rp
-          ? '<a class="whatsapp-cta excl-renew-cta" href="https://wa.me/' + esc(rp) + '?text=' + encodeURIComponent('Hola, me comunico desde el portal de propietario de BIENENHAUS. Mi exclusividad está por vencer y quiero conversar sobre renovarla.') + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Quiero renovar mi exclusividad</a>'
-          : '<div class="excl-renew-note">Tu exclusividad está por vencer. Contactá a tu asesor para renovarla.</div>';
-      }
-
-      /* WhatsApp CTA estándar */
-      var phone = portalWaNumber(owner.phone);
-      var waHtml = phone
-        ? '<a class="whatsapp-cta" href="https://wa.me/' + esc(phone) + '?text=' + encodeURIComponent('Hola, me comunico desde el portal de propietario de BIENENHAUS.') + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Consultar por WhatsApp</a>'
+      /* ── Secciones de contenido (2 columnas) ── */
+      var portfolioSection = shareHtml
+        ? '<section class="module-section"><div class="section-title"><i class="fas fa-chart-pie"></i> Tu exclusividad en el portfolio</div>' + shareHtml + '</section>'
+        : '';
+      var calcSection = calcHtml
+        ? '<section class="module-section"><div class="section-title"><i class="fas fa-calculator"></i> Honorarios estimados</div>' + calcHtml + '</section>'
+        : '';
+      var hitosSection = hitosHtml
+        ? '<section class="module-section"><div class="section-title"><i class="fas fa-flag-checkered"></i> Hitos del contrato</div>' + hitosHtml + '</section>'
         : '';
 
-      /* Timeline filtrado al período */
-      var timelineHtml = exclTimeline(activity, start, end);
-
-      /* Semáforo de estado */
-      var semColor = st.key === 'activa' ? 'verde' : (st.key === 'por_vencer' ? 'ambar' : 'rojo');
-      var semTxt = st.key === 'activa' ? 'Tu exclusividad está en buen estado' : (st.key === 'por_vencer' ? 'Está por vencer — contactá a tu asesor' : (st.key === 'vencida' ? 'Venció — reanudála para mantener beneficios' : 'Sin exclusividad'));
-      var semHtml = '<div class="excl-semaforo"><div class="sem-luz sem-' + semColor + '"></div><div class="sem-txt">' + esc(semTxt) + '</div></div>';
-
-      /* Estimador de honorarios */
-      var calcHtml = '';
-      if (st.key !== 'sin' && props && props.length) {
-        var priceV = 0, priceA = 0;
-        props.forEach(function(p2){
-          if (p2.status === 'venta' && p2.price_usd) priceV += p2.price_usd;
-          if (p2.status === 'alquiler' && p2.price_usd) priceA += p2.price_usd;
-        });
-        var rowsC = [];
-        if (owner.commission_sale != null && priceV > 0) {
-          rowsC.push('<div class="cc-row"><span>Venta (a ' + owner.commission_sale + '%):</span><span class="cc-val">≈ ' + fmtUSD(Math.round(priceV * owner.commission_sale / 100)) + '</span></div>');
-        }
-        if (owner.commission_rent != null && priceA > 0) {
-          rowsC.push('<div class="cc-row"><span>Alquiler mensual (a ' + owner.commission_rent + '%):</span><span class="cc-val">≈ ' + fmtUSD(Math.round(priceA * owner.commission_rent / 100)) + '</span></div>');
-        }
-        if (rowsC.length) {
-          calcHtml = '<div class="com-calc-card"><div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;"><i class="fas fa-calculator"></i> Honorarios estimados</div>' + rowsC.join('') + '<div style="font-size:11px; color:var(--text-muted); margin-top:8px;">*Basado en precios actuales publicados.</div></div>';
-        }
-      }
-
-      /* Hitos del contrato */
-      var hitosHtml = '';
-      if (start && end) {
-        var hitos = [
-          { date: start, label:'Inicio', icon:'fa-play' },
-          { date: new Date(start.getTime() + 30*86400000), label:'Revisión', icon:'fa-chart-line' },
-          { date: end, label:'Vencimiento', icon:'fa-flag' }
-        ];
-        var nxt = hitos.find(function(h){ return h.date > now; });
-        hitosHtml = '<div class="section-title" style="margin-top:20px;"><i class="fas fa-flag-checkered"></i> Hitos</div><div class="hitos-row">' +
-          hitos.map(function(h){
-            var cls = h.date < now ? ' past' : (nxt && h.date.getTime() === nxt.date.getTime() ? ' next' : '');
-            return '<div class="hito-chip' + cls + '"><i class="fas ' + h.icon + '"></i> ' + esc(h.label) + ' · ' + fmtDate(h.date) + '</div>';
-          }).join('') + '</div>';
-      }
-
-      /* Estimador de renovación */
-      var renHtml = '';
-      if (st.key === 'por_vencer' || st.key === 'vencida') {
-        var newEnd = new Date(now.getTime() + ((end - start) || 90*86400000));
-        renHtml = '<div style="margin-top:12px; padding:12px 16px; background:rgba(59,130,246,0.08); border:1px solid rgba(59,130,246,0.2); border-radius:10px; font-size:13px; color:var(--text-dim);"><i class="fas fa-info-circle"></i> Si renovás hoy, tu nueva exclusividad iría del <strong style="color:var(--blue);">' + fmtDate(now) + '</strong> al <strong style="color:var(--blue);">' + fmtDate(newEnd) + '</strong>.</div>';
-      }
-
-      var chkBox = (st.key !== 'sin')
-        ? '<div style="margin-top:20px; display:flex; gap:10px; flex-wrap:wrap;"><button type="button" id="btnShareExcl" class="quick-action"><i class="fas fa-share-alt"></i> Copiar resumen</button><button type="button" id="btnPrintExcl" class="quick-action" style="background:var(--purple-dim); border-color:rgba(167,139,250,0.3); color:var(--purple);"><i class="fas fa-file-pdf"></i> Descargar resumen</button></div>'
-        : '';
-    /* Insertar en el banner, antes de cerrarlo */
-      var bannerOpen = '<div class="excl-banner excl-state-' + stLabel.cls + '">' + '<h3><i class="fas fa-handshake"></i> ' + bannerTxt + '<span class="excl-state-badge ' + stLabel.cls + '"><i class="fas ' + (st.key === 'vencida' ? 'fa-times' : (st.key === 'por_vencer' ? 'fa-clock' : 'fa-check-circle')) + '"></i> ' + stLabel.text + '</span></h3>' + '<p>Tu propiedad está bajo gestión exclusiva de BIENENHAUS.' + (start && end ? ' Período: ' + fmtDate(start) + ' — ' + fmtDate(end) : '') + '</p>' + semHtml + countdownHtml + progressHtml + contractHtml + calcHtml + hitosHtml + renHtml + '</div>';
+      /* ── Barra de acciones ── */
+      var actionsHtml = '<section class="module-section excl-actions">' +
+        '<div class="excl-actions-copy"><i class="fas fa-headset"></i><div>' +
+          '<h3>¿Necesitás hablarlo con tu asesor?</h3>' +
+          '<p>Escribinos por WhatsApp o llevate el resumen en PDF.</p>' +
+        '</div></div>' +
+        '<div class="excl-actions-row">' +
+          (phoneCXA ? '<a class="whatsapp-cta" href="https://wa.me/' + esc(phoneCXA) + '?text=' + encodeURIComponent('Hola, me comunico desde el portal de propietario de BIENENHAUS.') + '" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Consultar por WhatsApp</a>' : '') +
+          '<button type="button" id="btnShareExcl" class="quick-action"><i class="fas fa-share-alt"></i> Copiar resumen</button>' +
+          '<button type="button" id="btnPrintExcl" class="quick-action quick-action--pdf"><i class="fas fa-file-pdf"></i> Descargar resumen</button>' +
+        '</div>' +
+      '</section>';
 
       $('exclContent').innerHTML =
-        bannerOpen +
-        '<div class="section-title"><i class="fas fa-gift"></i> Beneficios incluidos</div>' +
-        '<div class="excl-benefits">' + benefitsHtml + '</div>' +
-          (shareHtml ? '<div class="section-title" style="margin-top:24px;"><i class="fas fa-chart-pie"></i> Tu exclusividad en el portfolio</div>' + shareHtml : '') +
-        '<div class="section-title" style="margin-top:24px;"><i class="fas fa-chart-bar"></i> Resultados en exclusividad</div>' +
-        statsHtml +
-        (deltaHtml || '') +
+        heroHtml +
         (renewHtml || '') +
-        waHtml +
-        timelineHtml +
-        chkBox;
+        '<div class="section-title"><i class="fas fa-chart-bar"></i> Resultados en exclusividad</div>' +
+        statsHtml +
+        '<div class="excl-cols">' +
+          '<div class="excl-col">' +
+            '<section class="module-section"><div class="section-title"><i class="fas fa-gift"></i> Qué incluye la exclusividad</div><div class="excl-benefits">' + benefitsHtml + '</div></section>' +
+            timelineHtml +
+          '</div>' +
+          '<div class="excl-col">' + portfolioSection + calcSection + hitosSection + '</div>' +
+        '</div>' +
+        actionsHtml;
 
       /* Botón compartir resumen de exclusividad */
       var shareEx = $('btnShareExcl');

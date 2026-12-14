@@ -187,7 +187,7 @@
       from { opacity: 0; transform: translateY(12px); }
       to { opacity: 1; transform: translateY(0); }
     }
-    .prop-card, .stat-card, .excl-benefit, .excl-delta, .excl-share-card {
+    .prop-card, .stat-card, .excl-benefit, .excl-kpi, .excl-share-row {
       animation: fadeInUp 0.35s ease-out backwards;
     }
     .tab-panel.active > *:nth-child(1) { animation-delay: 0.02s; }
@@ -197,7 +197,7 @@
     .tab-panel.active > *:nth-child(5) { animation-delay: 0.14s; }
 
     /* Banner exclusividad flotante */
-    .excl-banner h3 i { animation: float-x 3.5s ease-in-out infinite; }
+    .excl-hero-icon i { animation: float-x 3.5s ease-in-out infinite; }
     @keyframes float-x {
       0%, 100% { transform: translateY(0); }
       50% { transform: translateY(-2px); }
@@ -1024,48 +1024,6 @@
     }
 
     /* ── EXCLUSIVIDAD ── */
-    .excl-banner {
-      background: linear-gradient(135deg, rgba(31,200,195,0.08), rgba(31,200,195,0.02));
-      border: 1px solid rgba(31,200,195,0.2);
-      border-radius: var(--radius);
-      padding: 24px;
-      margin-bottom: 24px;
-    }
-    .excl-banner h3 {
-      font-family: 'Playfair Display', serif;
-      font-size: 20px;
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .excl-banner h3 i { color: var(--gold); }
-    .excl-banner p { font-size: 13px; color: var(--text-dim); }
-    .excl-countdown {
-      display: flex;
-      gap: 12px;
-      margin-top: 20px;
-    }
-    .excl-countdown-item {
-      text-align: center;
-      background: rgba(31,200,195,0.10);
-      border-radius: var(--radius-sm);
-      padding: 14px 18px;
-      min-width: 72px;
-    }
-    .excl-countdown-item .num {
-      font-size: 28px;
-      font-weight: 700;
-      color: var(--gold);
-      line-height: 1;
-    }
-    .excl-countdown-item .unit {
-      font-size: 10px;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-top: 4px;
-    }
     .excl-progress-wrap {
       margin-top: 20px;
     }
@@ -1114,13 +1072,6 @@
     }
     .excl-benefit h4 { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
     .excl-benefit p { font-size: 12px; color: var(--text-dim); }
-    .excl-stats-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-top: 24px;
-    }
-    .excl-stats-grid .stat-card { text-align: center; }
     .whatsapp-cta {
       display: inline-flex;
       align-items: center;
@@ -1155,15 +1106,6 @@
     .excl-state-badge.activa { background: var(--green-dim); color: var(--green); }
     .excl-state-badge.por-vencer { background: var(--orange-dim); color: var(--orange); }
     .excl-state-badge.vencida { background: rgba(239,68,68,0.15); color: #ef4444; }
-    .excl-banner.excl-state-por-vencer,
-    .excl-banner.excl-state-vencida {
-      background: linear-gradient(135deg, rgba(239,68,68,0.08), rgba(239,68,68,0.02));
-      border-color: rgba(239,68,68,0.25);
-    }
-    .excl-countdown.excl-warn .excl-countdown-item {
-      background: rgba(239,68,68,0.1);
-    }
-    .excl-countdown.excl-warn .num { color: #ef4444; }
 
     /* ── EXCL PROGRESS FASE ── */
     .excl-progress-fill.phase-good { background: linear-gradient(90deg, var(--green), var(--gold)); }
@@ -1177,11 +1119,6 @@
     }
 
     /* ── EXCL CONTRATO ── */
-    .excl-contract {
-      margin-top: 20px;
-      padding-top: 16px;
-      border-top: 1px dashed var(--border);
-    }
     .excl-contract-bits {
       display: flex;
       flex-wrap: wrap;
@@ -1206,71 +1143,6 @@
       line-height: 1.5;
     }
 
-    /* ── EXCL COMPARATIVA ── */
-    .excl-deltas {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-top: 20px;
-    }
-    .excl-delta {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 14px 16px;
-      backdrop-filter: blur(12px);
-      box-shadow: 0 4px 16px rgba(0,0,0,0.25);
-    }
-    .excl-delta-top {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 12px;
-      color: var(--text-dim);
-    }
-    .excl-delta-top i { color: var(--gold); font-size: 13px; }
-    .excl-delta-num {
-      font-size: 24px;
-      font-weight: 700;
-      color: var(--text);
-      margin: 8px 0 4px;
-    }
-    .excl-delta-foot { font-size: 12px; font-weight: 600; }
-    .excl-delta-foot.up { color: var(--green); }
-    .excl-delta-foot.down { color: #ef4444; }
-    .excl-delta-foot.flat { color: var(--text-muted); }
-    .excl-delta-prev {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    /* ── EXCL SHARE (portfolio) ── */
-    .excl-share {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 12px;
-      margin-top: 20px;
-    }
-    .excl-share-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      backdrop-filter: blur(12px);
-      box-shadow: 0 4px 16px rgba(0,0,0,0.25);
-    }
-    .excl-share-num {
-      font-size: 28px;
-      font-weight: 700;
-      color: var(--gold);
-    }
-    .excl-share-label { font-size: 12px; color: var(--text-dim); line-height: 1.4; }
-
-    /* ── EXCL TIMELINE ── */
     .excl-timeline {
       margin-top: 16px;
       display: flex;
@@ -1302,14 +1174,6 @@
     /* ── RENOVACIÓN ── */
     .excl-renew-cta { background: #b45309; }
     .excl-renew-cta:hover { background: #92400e; }
-    .excl-renew-note {
-      font-size: 13px;
-      color: var(--orange);
-      background: var(--orange-dim);
-      border-radius: var(--radius-sm);
-      padding: 12px 16px;
-      margin-top: 20px;
-    }
 
     /* ── PROPIEDADES: RESUMEN ── */
     .prop-summary {
@@ -1630,14 +1494,6 @@
     }
     .portal-wa-float:hover { transform: scale(1.08); }
 
-    /* Exclusividad banner FX */
-    .excl-banner { position: relative; overflow: hidden; }
-    .excl-banner::before {
-      content: ''; position: absolute; inset: 0;
-      background: radial-gradient(600px 200px at 20% 0%, rgba(31,200,195,0.08), transparent 70%);
-      pointer-events: none;
-    }
-
     @media (max-width: 640px) {
       .portal-breadcrumb { display: flex; }
       .portal-wa-float { width: 48px; height: 48px; font-size: 20px; }
@@ -1773,10 +1629,6 @@
       .next-visit { flex-direction: column; text-align: center; }
       .broker-card { flex-direction: column; text-align: center; }
       .broker-actions { margin-left: 0; }
-      .excl-countdown { justify-content: center; }
-      .excl-stats-grid { grid-template-columns: 1fr; }
-      .excl-deltas { grid-template-columns: 1fr; }
-      .excl-share { grid-template-columns: 1fr; }
       .excl-state-badge { margin-left: 0; margin-top: 8px; }
       .portal-user-badge span { display: none; }
       .welcome-header { padding: 18px 16px; }
@@ -2203,20 +2055,6 @@
     }
     .cmp-check { position: absolute; bottom: 10px; left: 10px; z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: rgba(5,7,10,0.6); color: var(--text-muted); font-size: 12px; cursor: pointer; transition: all 0.2s; }
     .cmp-check.checked { background: var(--gold); border-color: var(--gold); color: #06090d; }
-    .excl-semaforo {
-      display: flex; align-items: center; gap: 12px;
-      margin: 16px 0; padding: 14px 18px;
-      border-radius: 12px; background: var(--bg-card);
-      border: 1px solid var(--border);
-    }
-    .excl-semaforo .sem-luz {
-      width: 22px; height: 22px; border-radius: 50%;
-      box-shadow: 0 0 10px currentColor;
-    }
-    .excl-semaforo .sem-verde { background: var(--green); color: var(--green); }
-    .excl-semaforo .sem-ambar { background: var(--orange); color: var(--orange); }
-    .excl-semaforo .sem-rojo { background: var(--red); color: var(--red); }
-    .excl-semaforo .sem-txt { font-size: 13px; font-weight: 600; }
     .com-calc-card {
       margin-top: 16px; padding: 16px;
       background: var(--bg-card); border: 1px solid var(--border-accent);
@@ -2225,14 +2063,6 @@
     .com-calc-card .cc-row { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; }
     .com-calc-card .cc-row.total { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 6px; font-weight: 700; }
     .com-calc-card .cc-row .cc-val { color: var(--gold); font-weight: 600; }
-    .hitos-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-    .hito-chip {
-      padding: 7px 14px; border-radius: 20px; font-size: 12px; font-weight: 600;
-      background: var(--bg-card); border: 1px solid var(--border);
-    }
-    .hito-chip.past { opacity: 0.5; }
-    .hito-chip.now { border-color: var(--gold); color: var(--gold); background: var(--gold-dim); }
-    .hito-chip.next { border-color: var(--border-accent); }
     .refresh-btn-header {
       width: 32px; height: 32px; border-radius: 50%;
       background: rgba(255,255,255,0.04); border: 1px solid var(--border);
@@ -2344,7 +2174,7 @@
       .prop-card { border-top: 2px solid #1FC8C3 !important; }
       .prop-card-detail { display: block !important; }
       .prop-card + .prop-card { page-break-before: always; }
-      .stat-card, .prop-card, .broker-card, .excl-banner, .activity-card, .inicio-empty, .prop-summary-item, .excl-benefit, .excl-delta, .excl-share-card { border: 1px solid #ddd !important; background: #fff !important; box-shadow: none !important; color: #000 !important; page-break-inside: avoid; }
+      .stat-card, .prop-card, .broker-card, .excl-hero, .activity-card, .inicio-empty, .prop-summary-item, .excl-benefit, .excl-kpi, .excl-share-row { border: 1px solid #ddd !important; background: #fff !important; box-shadow: none !important; color: #000 !important; page-break-inside: avoid; }
       .prop-gallery, .prop-video, .prop-timeline { display: none !important; }
       .section-title { color: #000 !important; page-break-after: avoid; }
       .print-header { display: block !important; text-align: center; margin-bottom: 20px; }
@@ -2361,7 +2191,7 @@
       .broker-info p { font-size: 12px; }
       .portal-header-inner { padding: 0 4px; }
       .portal-main { padding: 16px 12px; }
-      .excl-banner { padding: 18px 16px; }
+      .excl-hero { padding: 18px 16px; }
       .excl-benefits { grid-template-columns: 1fr; }
       .prop-share-btn { width: 100%; justify-content: center; }
       .compare-modal-inner { max-height: 92vh; padding: 14px; }
@@ -2479,7 +2309,7 @@
     body.theme-light .portal-header { background: #eef0f3; }
     body.theme-light .prop-card, .theme-light .stat-card, .theme-light .module-section,
     .theme-light .visit-card-next, .theme-light .visit-card-past, .theme-light .task-card,
-    .theme-light .note-card, .theme-light .excl-banner, .theme-light .fin-card,
+    .theme-light .note-card, .theme-light .excl-hero, .theme-light .fin-card,
     .theme-light .portal-more, .theme-light .survey-prop { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
     body.theme-light .consultas-close { background: rgba(0,0,0,0.04); }
     body.theme-light .pm-count, body.theme-light .consulta-code { background: rgba(0,0,0,0.05); }
@@ -2560,7 +2390,7 @@
     .stat-card { padding: var(--pad-card); border-radius: var(--radius-lg); }
     .stat-card .value { font-size: var(--fs-num); letter-spacing: -0.5px; }
     .stat-card .label { font-size: 12.5px; color: var(--text-muted); }
-    .broker-card, .next-visit, .excl-inicio-card, .excl-banner, .empty-msg { border-radius: var(--radius-lg); }
+    .broker-card, .next-visit, .excl-inicio-card, .excl-hero, .empty-msg { border-radius: var(--radius-lg); }
     .broker-card, .next-visit { padding: var(--pad-card); }
 
     /* ── PROPIEDADES: grid de tarjetas verticales ──
@@ -2620,7 +2450,6 @@
     .pt-name { white-space: normal; }
     .bank-copy:hover { background: var(--gold); color: #06090d; border-color: var(--gold); }
     .compare-close:hover { color: var(--red); }
-    .excl-delta-title { font-weight: 600; color: var(--text); }
     .mini-kpi .mk-sep { opacity: 0.35; }
     .v-ics-btn:hover { border-color: var(--gold) !important; }
     .prop-timeline-body .tl-text { display: block; }
@@ -2763,8 +2592,6 @@
       .prop-summary { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
       .tabs-bar { gap: 6px; padding: 10px 12px 12px; }
       .tab-btn { padding: 8px 12px; font-size: 12.5px; }
-      .excl-countdown { flex-wrap: wrap; }
-      .excl-deltas, .excl-stats-grid, .excl-share { grid-template-columns: 1fr; }
       .next-visit { flex-direction: column; align-items: flex-start; }
     }
     @media (max-width: 400px) {
@@ -2889,6 +2716,297 @@
     }
     body.theme-light .mini-kpi .mk-val { color: #0f9e97; }
     body.theme-light .cmp-check { background: rgba(255,255,255,0.85); }
+    /* ═════════════════════════════════════════════════════════════════
+       RONDA 5 (13/12/2026): EXCLUSIVIDAD — rediseño completo del tab
+       Antes era una columna larga de bloques apilados: un banner de
+       ~690px con 3 cajas de countdown, DOS grids con los MISMOS números
+       (consultas/visitas/realizadas) y la timeline suelta al final.
+       Ahora: hero con UN número grande de días restantes, KPIs con la
+       variación integrada, 2 columnas de contenido y barra de acciones.
+       Mismo contenido, mejor jerarquía — sin tocar datos ni RPCs.
+       ═════════════════════════════════════════════════════════════════ */
+
+    /* ── HERO ── */
+    .excl-hero {
+      position: relative;
+      overflow: hidden;
+      padding: 24px;
+      border-color: var(--border-accent);
+      background: linear-gradient(135deg, rgba(31,200,195,0.10), rgba(31,200,195,0.02));
+    }
+    .excl-hero::before {
+      content: ''; position: absolute; inset: 0;
+      background: radial-gradient(620px 220px at 18% 0%, rgba(31,200,195,0.10), transparent 70%);
+      pointer-events: none;
+    }
+    .excl-hero.excl-state-por-vencer {
+      background: linear-gradient(135deg, rgba(245,158,11,0.10), rgba(245,158,11,0.02));
+      border-color: rgba(245,158,11,0.30);
+    }
+    .excl-hero.excl-state-vencida {
+      background: linear-gradient(135deg, rgba(255,71,87,0.10), rgba(255,71,87,0.02));
+      border-color: rgba(255,71,87,0.30);
+    }
+    .excl-hero-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(230px, 0.75fr);
+      gap: 24px;
+      align-items: start;
+    }
+    .excl-hero-info, .excl-hero-side { min-width: 0; }
+    .excl-hero-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .excl-hero-head h2 {
+      font-family: 'Playfair Display', serif;
+      font-size: 24px;
+      margin: 0;
+      line-height: 1.2;
+    }
+    .excl-hero-head .excl-state-badge { margin-left: 0; }
+    .excl-hero-sub {
+      font-size: 13px;
+      color: var(--text-dim);
+      margin: 10px 0 14px;
+      line-height: 1.55;
+    }
+    .excl-hero .excl-contract-bits { margin-top: 0; }
+    .excl-hero .excl-progress-wrap { margin-top: 20px; }
+    .excl-hero .excl-contract-notes { margin-top: 16px; }
+
+    /* ── RELOJ: un número grande que dice de una vez cuánto falta ── */
+    .excl-clock {
+      text-align: center;
+      padding: 20px 18px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      box-shadow: 0 8px 26px rgba(0,0,0,0.28);
+    }
+    .excl-clock-num {
+      font-size: 54px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -1px;
+      color: var(--gold);
+    }
+    .excl-clock-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+    .excl-clock-date { font-size: 12.5px; color: var(--text-dim); margin-top: 10px; }
+    .excl-clock--warn .excl-clock-num { color: var(--orange); }
+    .excl-clock--danger .excl-clock-num { color: var(--red); }
+
+    /* ── KPIs (la variación va dentro de la tarjeta) ── */
+    .excl-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .excl-kpi .value { font-size: 30px; }
+    .excl-kpi-delta {
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .excl-kpi-delta i { font-size: 11px; }
+    .excl-kpi-delta.up { color: var(--green); }
+    .excl-kpi-delta.down { color: var(--red); }
+    .excl-kpi-delta.flat { color: var(--text-muted); }
+
+    /* ── 2 COLUMNAS DE CONTENIDO ── */
+    .excl-cols {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .excl-col { min-width: 0; }
+    .excl-col > .module-section + * { margin-top: 0; }
+    .excl-col .section-title { font-size: 16px; margin-bottom: 12px; }
+    .module-section .excl-benefits { margin-top: 0; }
+    .module-section .excl-timeline { margin-top: 0; }
+    .module-section .com-calc-card { margin-top: 0; }
+
+    /* ── PARTICIPACIÓN EN EL PORTFOLIO (barras) ── */
+    .excl-share { display: flex; flex-direction: column; gap: 18px; margin-top: 0; }
+    .excl-share-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .excl-share-label { font-size: 13px; color: var(--text-dim); line-height: 1.4; }
+    .excl-share-num { font-size: 20px; font-weight: 700; color: var(--gold); }
+    .excl-share-track {
+      height: 8px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.05);
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .excl-share-fill {
+      height: 100%;
+      border-radius: 4px;
+      background: linear-gradient(90deg, #159A95, var(--gold));
+    }
+    .excl-share-detail { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; }
+
+    /* ── HONORARIOS ── */
+    .com-calc-card .cc-title {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+    .com-calc-card .cc-title i { color: var(--gold); }
+    .com-calc-card .cc-note { font-size: 11px; color: var(--text-muted); margin-top: 8px; }
+
+    /* ── HITOS (verticales, con estado) ── */
+    .excl-hitos { display: flex; flex-direction: column; margin-top: 0; }
+    .excl-hito { display: flex; gap: 14px; align-items: flex-start; position: relative; padding-bottom: 18px; }
+    .excl-hito:last-child { padding-bottom: 0; }
+    .excl-hito::before {
+      content: '';
+      position: absolute;
+      left: 15px;
+      top: 34px;
+      bottom: 2px;
+      width: 2px;
+      background: var(--border);
+    }
+    .excl-hito:last-child::before { display: none; }
+    .excl-hito-dot {
+      width: 32px;
+      height: 32px;
+      flex: 0 0 32px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-card-hover);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12px;
+      z-index: 1;
+    }
+    .excl-hito.past .excl-hito-dot { opacity: 0.7; }
+    .excl-hito.next .excl-hito-dot {
+      border-color: var(--gold);
+      color: var(--gold);
+      background: var(--gold-dim);
+    }
+    .excl-hito-body { min-width: 0; padding-top: 4px; }
+    .excl-hito-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+    .excl-hito-date { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    /* ── BANDA DE RENOVACIÓN ── */
+    .excl-renew-band {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      border-color: rgba(245,158,11,0.35);
+      background: linear-gradient(135deg, rgba(245,158,11,0.10), rgba(245,158,11,0.02));
+    }
+    .excl-renew-band.excl-renew--danger {
+      border-color: rgba(255,71,87,0.35);
+      background: linear-gradient(135deg, rgba(255,71,87,0.10), rgba(255,71,87,0.02));
+    }
+    .excl-renew-icon {
+      width: 44px;
+      height: 44px;
+      flex: 0 0 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--orange-dim);
+      color: var(--orange);
+      font-size: 18px;
+    }
+    .excl-renew--danger .excl-renew-icon { background: var(--red-dim); color: var(--red); }
+    .excl-renew-body { flex: 1; min-width: 220px; }
+    .excl-renew-body h3 { font-family: 'Playfair Display', serif; font-size: 17px; margin: 0 0 4px; }
+    .excl-renew-body p { font-size: 12.5px; color: var(--text-dim); margin: 0; line-height: 1.5; }
+    .excl-renew-band .whatsapp-cta { margin-top: 0; }
+
+    /* ── BARRA DE ACCIONES ── */
+    .excl-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .excl-actions-copy { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .excl-actions-copy > i { font-size: 22px; color: var(--gold); flex-shrink: 0; }
+    .excl-actions-copy h3 { font-family: 'Playfair Display', serif; font-size: 16px; margin: 0 0 2px; }
+    .excl-actions-copy p { font-size: 12.5px; color: var(--text-dim); margin: 0; }
+    .excl-actions-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .excl-actions-row .whatsapp-cta { margin-top: 0; }
+    .quick-action--pdf {
+      background: var(--purple-dim);
+      border-color: rgba(167,139,250,0.30);
+      color: var(--purple);
+    }
+    .quick-action--pdf i { color: var(--purple); }
+
+    /* ── EMPTY STATE (sin exclusividad) ── */
+    .excl-empty-hero { text-align: center; padding: 40px 24px; }
+    .excl-hero-icon {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 16px;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--gold-dim);
+      color: var(--gold);
+      font-size: 26px;
+    }
+    .excl-empty-hero h2 { font-family: 'Playfair Display', serif; font-size: 22px; margin-bottom: 8px; }
+    .excl-empty-hero p {
+      font-size: 13.5px;
+      color: var(--text-dim);
+      max-width: 520px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+    .excl-empty-hero .whatsapp-cta { margin-top: 18px; }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 980px) {
+      .excl-cols, .excl-hero-grid { grid-template-columns: minmax(0, 1fr); }
+      .excl-clock-num { font-size: 46px; }
+      .excl-hero { padding: 20px; }
+    }
+    @media (max-width: 640px) {
+      .excl-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+      .excl-actions { flex-direction: column; align-items: stretch; }
+      .excl-actions-row { flex-direction: column; align-items: stretch; }
+      .excl-actions-row .whatsapp-cta,
+      .excl-actions-row .quick-action { width: 100%; justify-content: center; }
+      .excl-hero-head h2 { font-size: 20px; }
+    }
+
+    /* ── IMPRESIÓN (resumen de exclusividad) ── */
+    @media print {
+      body.print-excl-only .excl-cols,
+      body.print-excl-only .excl-hero-grid { grid-template-columns: minmax(0, 1fr) !important; }
+      body.print-excl-only .excl-actions-row { display: none !important; }
+      body.print-excl-only .excl-hero { break-inside: avoid; }
+    }
+
+    /* ── Tema claro: piezas nuevas ── */
+    body.theme-light .excl-clock { background: rgba(255,255,255,0.92); box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    body.theme-light .excl-share-track { background: rgba(0,0,0,0.07); }
+    body.theme-light .excl-hito-dot { background: rgba(255,255,255,0.95); }
+    body.theme-light .excl-hero::before { opacity: 0.5; }
   </style>
 
   <!-- CONTENT -->
@@ -2939,7 +3057,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=36"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=37"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">
