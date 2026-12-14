@@ -539,50 +539,6 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       portalToast('Evento descargado — abrilo para agendarlo');
     }
 
-    /* Compará dos propiedades lado a lado */
-    var compareSelection = [];
-    function toggleCompare(propId) {
-      var i = compareSelection.indexOf(propId);
-      if (i !== -1) compareSelection.splice(i, 1);
-      else if (compareSelection.length < 2) compareSelection.push(propId);
-      else {
-        compareSelection[0] = compareSelection[1];
-        compareSelection[1] = propId;
-      }
-      updateCompareBar();
-    }
-    function updateCompareBar() {
-      var bar = document.getElementById('compareBar');
-      /* Sin selección la barra NO existe en el DOM: antes se creaba siempre y
-         quedaba un "0/2 seleccionadas" fantasma (reporte del dueño 12/12). */
-      if (!compareSelection.length) {
-        if (bar) bar.remove();
-        return;
-      }
-      if (!bar) {
-        bar = document.createElement('div');
-        bar.id = 'compareBar';
-        bar.className = 'compare-bar';
-        document.body.appendChild(bar);
-      }
-      var barHtml = '<span style="font-size:13px; color:var(--text-dim);">' + compareSelection.length + '/2 seleccionadas</span>';
-      if (compareSelection.length === 2) {
-        barHtml += '<button type="button" class="cmp-go"><i class="fas fa-columns"></i> Comparar</button>' +
-          '<button type="button" class="cmp-clear">Limpiar</button>';
-      } else if (compareSelection.length === 1) {
-        barHtml += '<button type="button" class="cmp-clear">Cancelar</button>';
-      }
-      bar.innerHTML = barHtml;
-      bar.classList.toggle('show', compareSelection.length > 0);
-      var goBtn = bar.querySelector('.cmp-go');
-      if (goBtn) goBtn.addEventListener('click', showCompareModal);
-      var clrBtn = bar.querySelector('.cmp-clear');
-      if (clrBtn) clrBtn.addEventListener('click', function () {
-        compareSelection = [];
-        updateCompareBar();
-        document.querySelectorAll('.cmp-check').forEach(function(c){ c.classList.remove('checked'); c.innerHTML = '<i class="fas fa-columns"></i>'; });
-      });
-    }
     /* ── Resumen de consultas (pedido del empleador 2026-12-11) ──
        Una fila por persona: nombre + etapa y, si fue rechazada, el motivo.
        Nunca muestra teléfono/email (el link del portal es compartible). */
@@ -616,10 +572,10 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       }
 
       var modal = document.createElement('div');
-      modal.className = 'compare-modal';
+      modal.className = 'portal-modal';
       modal.id = 'consultasModal';
       modal.innerHTML =
-        '<div class="compare-modal-inner consultas-inner">' +
+        '<div class="portal-modal-inner consultas-inner">' +
           '<div class="consultas-head">' +
             '<div>' +
               '<h3>Consultas</h3>' +
@@ -687,48 +643,6 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       });
     }
 
-    function showCompareModal() {
-      if (!CurrentDataProps || compareSelection.length !== 2) return;
-      var a = CurrentDataProps.filter(function(p){ return p.id === compareSelection[0]; })[0];
-      var b = CurrentDataProps.filter(function(p){ return p.id === compareSelection[1]; })[0];
-      if (!a || !b) return;
-      function cell(v) { return v == null || v === '' ? '<span style="color:var(--text-muted);">—</span>' : esc(String(v)); }
-      function money(v) { return v ? fmtUSD(v) : '—'; }
-      var rows = [
-        { label:'Foto', a: a.image_urls && a.image_urls[0] ? '<img src="' + esc(safeImageUrl(a.image_urls[0])) + '" alt="">' : '—', b: b.image_urls && b.image_urls[0] ? '<img src="' + esc(safeImageUrl(b.image_urls[0])) + '" alt="">' : '—' },
-        { label:'Título', a: a.title || '-', b: b.title || '-' },
-        { label:'Código', a: a.property_code || '-', b: b.property_code || '-' },
-        { label:'Zona', a: a.zone || '-', b: b.zone || '-' },
-        { label:'Precio', a: money(a.price_usd), b: money(b.price_usd) },
-        { label:'Ambientes', a: a.rooms, b: b.rooms },
-        { label:'Dormitorios', a: a.bedrooms, b: b.bedrooms },
-        { label:'Baños', a: a.bathrooms, b: b.bathrooms },
-        { label:'Sup. total', a: a.area_total ? fmtNum(a.area_total) + ' m²' : null, b: b.area_total ? fmtNum(b.area_total) + ' m²' : null },
-        { label:'Sup. cubierta', a: a.area_covered ? fmtNum(a.area_covered) + ' m²' : null, b: b.area_covered ? fmtNum(b.area_covered) + ' m²' : null },
-        { label:'Consultas', a: fmtNum(a.leads_total || 0), b: fmtNum(b.leads_total || 0) },
-        { label:'Visitas', a: fmtNum(a.visits_total || 0), b: fmtNum(b.visits_total || 0) },
-        { label:'Días en mercado', a: a.created_at ? Math.floor((Date.now() - new Date(a.created_at).getTime()) / 86400000) + 'd' : null, b: b.created_at ? Math.floor((Date.now() - new Date(b.created_at).getTime()) / 86400000) + 'd' : null }
-      ];
-      var modal = document.createElement('div');
-      modal.className = 'compare-modal';
-      modal.innerHTML =
-        '<div class="compare-modal-inner">' +
-          '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">' +
-            '<h3 style="font-family:\'Playfair Display\',serif; margin:0;">Comparar propiedades</h3>' +
-            '<button type="button" class="compare-close" style="background:none; border:none; color:var(--text-muted); font-size:22px; cursor:pointer;">&times;</button>' +
-          '</div>' +
-          '<table class="compare-table"><thead><tr><th></th><th>' + esc(a.property_code || a.title || 'A') + '</th><th>' + esc(b.property_code || b.title || 'B') + '</th></tr></thead><tbody>' +
-          rows.map(function(r){ return '<tr><th scope="row">' + esc(r.label) + '</th><td>' + cell(r.a) + '</td><td>' + cell(r.b) + '</td></tr>'; }).join('') +
-          '</tbody></table>' +
-        '</div>';
-      document.body.appendChild(modal);
-      modal.querySelector('.compare-close').addEventListener('click', function(){ modal.remove(); });
-      modal.addEventListener('click', function(e){ if (e.target === modal) modal.remove(); });
-      document.addEventListener('keydown', function esc(e){ if (e.key === 'Escape') { modal.remove(); document.removeEventListener('keydown', esc); } });
-      compareSelection = [];
-      updateCompareBar();
-      document.querySelectorAll('.cmp-check').forEach(function(c){ c.classList.remove('checked'); c.innerHTML = '<i class="fas fa-columns"></i>'; });
-    }
     var CurrentDataProps = null;
 
     function renderVisitasExtras(d, owner) {
@@ -1611,8 +1525,6 @@ function renderLiquidaciones() {
     function renderPropiedades(d, props) {
       var owner = d.owner || {};
       CurrentDataProps = props;
-      compareSelection = [];
-      updateCompareBar();
 
       /* Links de los otros portales (La Voz / ZonaProp) para las cards: se
          consultan UNA vez por lote y se mapean property_id → url del anuncio.
@@ -1992,7 +1904,6 @@ function renderLiquidaciones() {
               ? '<div class="prop-card-thumb-wrap"><img class="prop-card-thumb" src="' + esc(safeImageUrl(img)) + '" alt="' + esc(p.title || '') + '" decoding="async">' + (imgCount > 1 ? '<span class="prop-thumb-count">' + imgCount + ' fotos</span>' : '') + '</div>'
               : '<div class="prop-card-thumb prop-card-thumb--placeholder"><i class="fas fa-home"></i></div>') +
             '<div class="prop-card-body">' +
-              '<button type="button" class="cmp-check' + (compareSelection.indexOf(p.id) !== -1 ? ' checked' : '') + '" data-cmp="' + esc(p.id) + '" aria-label="Seleccionar para comparar" title="Seleccionar para comparar"><i class="fas fa-columns"></i></button>' +
               '<div class="prop-card-title">' + esc(p.title || 'Sin título') +
                 (typeLabel && typeLabel !== 'Propiedad' ? '<span class="prop-type-tag">' + esc(typeLabel) + '</span>' : '') +
               '</div>' +
@@ -2218,15 +2129,6 @@ function renderLiquidaciones() {
       }
 
       function bindPropEvents(list) {
-        document.querySelectorAll('.cmp-check').forEach(function(b){
-          if (b.dataset.bound) return;
-          b.dataset.bound = '1';
-          b.addEventListener('click', function(e){
-            e.stopPropagation();
-            toggleCompare(b.getAttribute('data-cmp'));
-            b.classList.toggle('checked', compareSelection.indexOf(b.getAttribute('data-cmp')) !== -1);
-          });
-        });
         document.querySelectorAll('.prop-links-row').forEach(function(row){
           row.addEventListener('click', function(e){ e.stopPropagation(); });
         });

@@ -1950,38 +1950,16 @@
     .prop-link-btn:hover { color: var(--text); border-color: var(--border-accent); }
     .prop-link-btn.ml-repo { color: #FFE600; border-color: rgba(255,230,0,0.3); background: rgba(255,230,0,0.06); }
     .prop-link-btn.ml-repo:hover { background: rgba(255,230,0,0.12); }
-    .compare-bar {
-      position: fixed; bottom: 0; left: 0; right: calc(100vw - var(--visible-w, 100vw));
-      background: var(--bg-card); border-top: 1px solid var(--border-accent);
-      padding: 12px 20px; z-index: 95;
-      display: flex; align-items: center; justify-content: center; gap: 12px;
-      transform: translateY(100%); transition: transform 0.3s, visibility 0.3s;
-      visibility: hidden; pointer-events: none;
-    }
-    .compare-bar.show {
-      transform: translateY(0); visibility: visible; pointer-events: auto;
-      animation: bar-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-    }
-    .compare-bar button {
-      padding: 8px 16px; border-radius: 10px; font-weight: 600; font-size: 13px;
-      border: none; cursor: pointer; font-family: inherit;
-    }
-    .compare-bar .cmp-go { background: var(--gold); color: #06090d; }
-    .compare-bar .cmp-clear { background: none; border: 1px solid var(--border); color: var(--text-dim); }
-    .compare-modal {
+    .portal-modal {
       position: fixed; inset: 0 auto 0 0; width: var(--visible-w, 100vw); z-index: 1001;
       background: rgba(0,0,0,0.85); backdrop-filter: blur(6px);
       display: flex; align-items: center; justify-content: center; padding: 16px;
     }
-    .compare-modal-inner {
+    .portal-modal-inner {
       background: var(--bg-card); border: 1px solid var(--border-accent);
       border-radius: var(--radius); max-width: 700px; width: 100%;
       max-height: 85vh; overflow-y: auto; padding: 20px;
     }
-    .compare-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    .compare-table th, .compare-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
-    .compare-table th { color: var(--text-muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
-    .compare-table img { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; }
     /* ── MODAL CONSULTAS (pedido del empleador 2026-12-11) ── */
     .consultas-inner {
       max-width: 640px; padding: 0; overflow: hidden;
@@ -2053,8 +2031,6 @@
       font-size: 10.5px; background: rgba(255,255,255,0.05);
       border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px;
     }
-    .cmp-check { position: absolute; bottom: 10px; left: 10px; z-index: 5; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: rgba(5,7,10,0.6); color: var(--text-muted); font-size: 12px; cursor: pointer; transition: all 0.2s; }
-    .cmp-check.checked { background: var(--gold); border-color: var(--gold); color: #06090d; }
     .com-calc-card {
       margin-top: 16px; padding: 16px;
       background: var(--bg-card); border: 1px solid var(--border-accent);
@@ -2166,7 +2142,7 @@
       letter-spacing: 0.3px; z-index: 2;
     }
     @media print {
-      .portal-header, .tabs-bar, .quick-actions, .whatsapp-cta, .lightbox-overlay, .portal-toast, .scroll-top-btn, .portal-footer-meta, #quickActionsSlot, #loginState, #errorState, .portal-loading, .prop-card-expand, .prop-share-btn, .prop-map-link, .prop-links-row, .compare-bar, .offline-banner, .session-chip, .mini-kpi, .skip-link, .refresh-btn-header, #portalWaFloat, .prop-view-toggle, .prop-search, .act-filter-pill, .act-show-all-btn, .excl-download-btn { display: none !important; }
+      .portal-header, .tabs-bar, .quick-actions, .whatsapp-cta, .lightbox-overlay, .portal-toast, .scroll-top-btn, .portal-footer-meta, #quickActionsSlot, #loginState, #errorState, .portal-loading, .prop-card-expand, .prop-share-btn, .prop-map-link, .prop-links-row, .offline-banner, .session-chip, .mini-kpi, .skip-link, .refresh-btn-header, #portalWaFloat, .prop-view-toggle, .prop-search, .act-filter-pill, .act-show-all-btn, .excl-download-btn { display: none !important; }
       body { background: #fff !important; color: #000 !important; }
       body::before { display: none !important; }
       body::after { content: 'Documento confidencial — Generado ' attr(data-date) ' por bienenhaus.com.ar'; position: fixed; bottom: 12px; left: 0; right: 0; font-size: 10px; color: #888; text-align: center; }
@@ -2194,7 +2170,7 @@
       .excl-hero { padding: 18px 16px; }
       .excl-benefits { grid-template-columns: 1fr; }
       .prop-share-btn { width: 100%; justify-content: center; }
-      .compare-modal-inner { max-height: 92vh; padding: 14px; }
+      .portal-modal-inner { max-height: 92vh; padding: 14px; }
       .spark-weekly { height: 28px; }
     }
 
@@ -2267,15 +2243,14 @@
     /* Icono activo de las tabs con un glow sutil */
     .tab-btn.active i { filter: drop-shadow(0 0 6px rgba(31,200,195,0.45)); }
 
-    /* Entrada de overlays (comparar / consultas) */
+    /* Entrada de overlays (modal de consultas) */
     @keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
     @keyframes modal-pop {
       from { opacity: 0; transform: translateY(14px) scale(0.97); }
       to   { opacity: 1; transform: none; }
     }
-    @keyframes bar-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
-    .compare-modal { animation: overlay-in 0.18s ease-out; }
-    .compare-modal-inner { animation: modal-pop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.05); }
+    .portal-modal { animation: overlay-in 0.18s ease-out; }
+    .portal-modal-inner { animation: modal-pop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.05); }
 
     /* Filas de consultas con entrada escalonada */
     .consultas-body .consulta-row { animation: fadeInUp 0.3s ease-out backwards; }
@@ -2316,7 +2291,7 @@
     body.theme-light .consulta-name { color: var(--text); }
     body.theme-light .portal-logo-text { color: var(--text); }
     body.theme-light .prop-card-thumb--placeholder { background: rgba(0,0,0,0.04); }
-    body.theme-light .compare-modal { background: rgba(255,255,255,0.96); }
+    body.theme-light .portal-modal { background: rgba(255,255,255,0.96); }
 
     /* ═════════════════════════════════════════════════════════════════
        REDISEÑO TOTAL DEL PORTAL — ronda 4 (12/12/2026)
@@ -2396,9 +2371,8 @@
     /* ── PROPIEDADES: grid de tarjetas verticales ──
        El markup de propCardHtml NO cambia: la card se vuelve vertical por
        CSS (header en columna + foto a ancho completo). El chevron pasa a
-       flotar sobre la foto (arriba-derecha) y el check de comparar
-       arriba-izquierda; la etiqueta "Portada" baja abajo-izquierda para
-       que no haya colisiones en las 4 esquinas. */
+       flotar sobre la foto (arriba-derecha); la etiqueta "Portada" baja
+       abajo-izquierda para que no haya colisiones en las 4 esquinas. */
     .prop-summary { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 12px; margin-bottom: 18px; }
     .prop-list {
       display: grid;
@@ -2417,7 +2391,6 @@
     .prop-card-thumb--placeholder { width: 100%; aspect-ratio: 16 / 10; font-size: 42px; }
     .prop-thumb-count { inset: auto 12px 12px auto; font-size: 11px; padding: 3px 10px; }
     .portada-tag { top: auto; bottom: 12px; left: 12px; font-size: 10px; padding: 3px 10px; }
-    .cmp-check { top: 12px; left: 12px; bottom: auto; width: 32px; height: 32px; }
     .prop-card-expand {
       position: absolute; top: 12px; right: 12px;
       width: 32px; height: 32px; border-radius: 50%;
@@ -2449,7 +2422,6 @@
     .prop-table-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; }
     .pt-name { white-space: normal; }
     .bank-copy:hover { background: var(--gold); color: #06090d; border-color: var(--gold); }
-    .compare-close:hover { color: var(--red); }
     .mini-kpi .mk-sep { opacity: 0.35; }
     .v-ics-btn:hover { border-color: var(--gold) !important; }
     .prop-timeline-body .tl-text { display: block; }
@@ -2715,7 +2687,6 @@
       box-shadow: 0 8px 24px rgba(0,0,0,0.12);
     }
     body.theme-light .mini-kpi .mk-val { color: #0f9e97; }
-    body.theme-light .cmp-check { background: rgba(255,255,255,0.85); }
     /* ═════════════════════════════════════════════════════════════════
        RONDA 5 (13/12/2026): EXCLUSIVIDAD — rediseño completo del tab
        Antes era una columna larga de bloques apilados: un banner de
@@ -3057,7 +3028,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=37"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=38"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

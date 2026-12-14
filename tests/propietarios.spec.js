@@ -115,7 +115,7 @@ test.describe('Portal del Propietario — simplificación 2026-12-11 (pedido del
     expect(js).toContain('lost_reason');
     // Privacidad: la RPC ni siquiera devuelve email/teléfono (sólo nombre+inicial).
     const start = js.indexOf('function openConsultasModal');
-    const end = js.indexOf('\n    function showCompareModal', start);
+    const end = js.indexOf('\n    var CurrentDataProps', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const body = js.slice(start, end);
@@ -335,17 +335,24 @@ test.describe('Portal del Propietario — ronda 3 (2026-12-12): zoom + barra fan
     expect(html).not.toContain('calc((var(--visible-w, 100vw) - 1280px) / 2)');
   });
 
-  test('barra fantasma: sin selección NO existe en el DOM y el slide-up es real', async ({ request }) => {
+  test('comparar propiedades: eliminado del portal (no queda check, barra ni modal)', async ({ request }) => {
     const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
-    expect(js).toContain('if (!compareSelection.length) {');
-    expect(js).toContain('if (bar) bar.remove();');
+    // Sin rastro del comparador en el JS
+    expect(js).not.toMatch(/compareSelection|toggleCompare|updateCompareBar|showCompareModal/);
+    expect(js).not.toContain('cmp-check');
+    expect(js).not.toContain('fa-columns');
+    expect(js).not.toContain('Comparar propiedades');
 
     const html = await (await request.get('/portal-propietario.html')).text();
-    expect(html).toContain('visibility: hidden; pointer-events: none;');
-    const showBlock = html.slice(html.indexOf('.compare-bar.show {'), html.indexOf('.compare-bar.show {') + 260);
-    expect(showBlock).toContain('visibility: visible');
-    expect(showBlock).toContain('pointer-events: auto');
-    expect(showBlock).toContain('animation: bar-up');
+    expect(html).not.toContain('.compare-bar');
+    expect(html).not.toContain('.compare-table');
+    expect(html).not.toContain('.cmp-check');
+    expect(html).not.toContain('.cmp-go');
+    expect(html).not.toContain('.cmp-clear');
+    expect(html).not.toContain('@keyframes bar-up');
+    // El overlay de Consultas sigue vivo con nombres propios (no "compare*")
+    expect(html).toContain('.portal-modal {');
+    expect(html).toContain('.portal-modal-inner {');
   });
 
   test('micro-interacciones: hover de tarjeta con zoom de foto y glow, sin romper reduced-motion', async ({ request }) => {
@@ -362,8 +369,7 @@ test.describe('Portal del Propietario — ronda 3 (2026-12-12): zoom + barra fan
     const html = await (await request.get('/portal-propietario.html')).text();
     expect(html).toContain('@keyframes overlay-in');
     expect(html).toContain('@keyframes modal-pop');
-    expect(html).toContain('@keyframes bar-up');
-    expect(html).toContain('.compare-modal-inner { animation: modal-pop');
+    expect(html).toContain('.portal-modal-inner { animation: modal-pop');
     expect(html).toContain('.consultas-body .consulta-row { animation: fadeInUp');
     expect(html).toContain('.portal-more[open] > .portal-more-body { animation: fadeInUp');
   });
@@ -382,10 +388,9 @@ test.describe('Portal del Propietario — rediseño total (ronda 4, 2026-12-12):
     expect(html).toContain('.prop-card-detail { padding: 0 18px 18px; }');
   });
 
-  test('esquinas de la foto sin colisiones: chevron arriba-derecha, check arriba-izquierda, portada abajo', async ({ request }) => {
+  test('esquinas de la foto sin colisiones: chevron arriba-derecha, portada abajo', async ({ request }) => {
     const html = await (await request.get('/portal-propietario.html')).text();
     expect(html).toMatch(/\.prop-card-expand \{\s*position: absolute; top: 12px; right: 12px;/);
-    expect(html).toContain('.cmp-check { top: 12px; left: 12px; bottom: auto; width: 32px; height: 32px; }');
     expect(html).toContain('.portada-tag { top: auto; bottom: 12px; left: 12px; font-size: 10px; padding: 3px 10px; }');
   });
 
