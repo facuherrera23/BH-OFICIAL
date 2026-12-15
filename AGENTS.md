@@ -649,4 +649,6 @@ Cada HTML tiene su meta CSP propia. Al agregar cualquier recurso externo (API, t
 
 **Guard**: `tests/ingesta-logs-rela.spec.js` (nuevo) + `tests/rela-realtime.spec.js` (comportamiento del throttle). Si tocás cualquiera de los 3 archivos, corré esos specs.
 
+**✅ VERIFICADO EN PRODUCCIÓN el 15/12/2026** (deploy de `rela-sync` terminado 19:36:45 UTC): la corrida de las **19:30** (código viejo) escribió las **25 filas**; las corridas de las **19:40, 19:50 y 20:00** (código nuevo) escribieron **0 filas** (`n_tup_upd` de `rela_listings` inmóvil, `max(last_sync_at)` sigue en 19:30:13) mientras el heartbeat global `rela_config.last_sync_at` avanzó (20:00:13) ⇒ la corrida corre pero no escribe. En la misma corrida, `rela_tokens.seq_scan` subió **+1** (antes ~50 por corrida) ⇒ token cacheado en memoria. El `admin-app.js` servido (`?v=809`) ya trae el throttle. La **medición final de 24 h** de la ingesta la corre la automation `aut_27b50af26001uuuDfaoyfiK5CN` el 16/12 a las 16:45 ART. ⚠️ **El navegador tiene que recargar el panel** para tomar el JS nuevo (TTL de 4 h en el CDN + pestañas abiertas con el HTML viejo).
+
 - Codegraph index disponible (`.codegraph/`, no versionado) — útil antes de editar.

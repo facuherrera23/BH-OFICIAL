@@ -1108,6 +1108,23 @@ emitía un evento, y el panel amplificaba cada evento en **~17 recargas COMPLETA
 > milisegundos o re-lee el token en cada llamada. `tests/rela-realtime.spec.js` cubre el comportamiento del
 > throttle (5 pedidos seguidos ⇒ 1 refresco inmediato + 1 trailing).
 
+**Verificación en producción (medida el 15/12/2026, no supposed):** el deploy de `rela-sync` terminó a las
+**19:36:45 UTC**. Antes del deploy, la corrida de las 19:30 escribió las **25 filas** (`last_sync_at` =
+19:30:13 en las 25). Con el código nuevo, las corridas de las **19:40, 19:50 y 20:00** escribieron **0 filas**
+(`n_tup_upd` de `rela_listings` no se movió; `max(last_sync_at)` sigue en 19:30:13) y el heartbeat global
+(`rela_config.last_sync_at`) sí avanzó (20:00:13) ⇒ la corrida corre, pero **no escribe**. En la misma corrida
+de las 20:00, `rela_tokens.seq_scan` subió **+1** (antes: ~50 lecturas por corrida) ⇒ el token quedó cacheado
+en memoria. El `admin-app.js` servido en producción (`?v=809`) ya trae el bloque `PROPS-REFRESH` con el throttle
+y el `floorMinute`.
+⇒ **La medición final de 24 h de la ingesta (la que compara contra 115.849 eventos / 40 MB) la hace la
+automation `aut_27b50af26001uuuDfaoyfiK5CN` el 16/12 a las 16:45 ART** (ventana completa con los 3 fixes
+vivos); sus números reales se anotan en el changelog de este README.
+
+> **⚠️ Para que el fix del cliente surta efecto, el navegador tiene que recargar el panel** (el `admin.html`
+> viejo en una pestaña abierta sigue corriendo el código anterior): el `admin-app.js` se sirve con
+> `cache-control: max-age=14400` (4 h) ⇒ una pestaña abierta puede seguir con el JS viejo hasta que se
+> recargue o pase el TTL.
+
 ### Índices y límites (migración `20261117000001`)
 
 - Índices críticos para `ml_sync_queue(status)`, `ml_webhook_events(received_at)`, `audit_log(created_at)`,
