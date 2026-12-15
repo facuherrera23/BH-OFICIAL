@@ -1053,6 +1053,13 @@ las alarmas). Medido el 15/12/2026, con los tres caminos probados contra producc
   `public.bh_vacuum_full_targets()` (fuente de verdad única, `SECURITY DEFINER` con `search_path=''` y
   `service_role` only); si la lista viene vacía el script **aborta sin tocar nada**. El VACUUM FULL sobre el
   **padre** `audit_log` cascada a sus particiones.
+  El `workflow_dispatch` manual tiene un input **`dry_run`** (booleano): lista las tablas y sus tamaños **sin
+  compactar nada** — la única forma segura de verificar el CI sin tocar producción.
+  ⚠️ **Lección del 15/12/2026**: el workflow se desplegó con un `name:` que tenía un `": "` sin comillas ⇒
+  YAML inválido ⇒ GitHub no lo pudo parsear, lo ejecutó con trigger `push` por defecto y lo falló **sin jobs**
+  (*"This run likely failed because of a workflow file issue"*). El VACUUM FULL del domingo no iba a correr
+  nunca. **Regla**: todo valor de YAML con `": "` va entre comillas, y `tests/ingesta-logs-rela.spec.js` falla
+  si vuelve a quedar alguno sin comillas (además se parsea el YAML de los 3 workflows con PyYAML al publicarlos).
 - `bh-job-run-details-purge-weekly` pasó a **domingos 09:00 UTC** (antes del compactado del CI, para que el
   compactado viene después de la purga) y `bh-db-analyze-weekly` quedó en **domingos 09:30 UTC**
   (`ANALYZE` de las 14 tablas grandes: `ANALYZE` **sí** corre dentro de una transacción y mantiene las

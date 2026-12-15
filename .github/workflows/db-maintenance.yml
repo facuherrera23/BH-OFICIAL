@@ -18,6 +18,11 @@ on:
   schedule:
     - cron: '0 10 * * 0'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Solo listar las tablas que se compactarian (no compacta nada)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,4 +40,4 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-        run: node scripts/db-vacuum-full.mjs
+        run: node scripts/db-vacuum-full.mjs ${{ inputs.dry_run && '--dry-run' || '' }}

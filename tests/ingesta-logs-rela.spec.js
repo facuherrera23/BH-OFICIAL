@@ -202,6 +202,11 @@ test.describe('VACUUM FULL fuera de pg_cron (rediseño 15/12/2026)', () => {
     expect(WORKFLOW).toContain('node scripts/db-vacuum-full.mjs');
     expect(WORKFLOW).toContain('secrets.SUPABASE_ACCESS_TOKEN');
     expect(WORKFLOW).toContain('secrets.SUPABASE_PROJECT_REF');
+    /* hay una vía para PROBAR el workflow sin compactar nada (dry-run):
+       si no, la única forma de verificar el CI escompactando producción. */
+    expect(WORKFLOW).toContain('workflow_dispatch:');
+    expect(WORKFLOW).toContain('dry_run:');
+    expect(WORKFLOW).toContain("inputs.dry_run && '--dry-run'");
   });
 
   test('el YAML del workflow es parseable (el 15/12 lo deployed roto)', () => {
