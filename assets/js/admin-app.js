@@ -796,6 +796,69 @@ function esc(s) {
   window.addEventListener('offline', () => setRealtimeOnline(false));
   window.addEventListener('online', () => setRealtimeOnline(true));
 
+  /* PROPS-REFRESH:START (15/12/2026 — ingesta de logs) */
+  /* ------------------------------------------------
+     15.5 THROTTLE DEL REFRESCO DE PROPIEDADES
+     ------------------------------------------------
+     Por qué: el sync de RELA escribía 25 filas por corrida aunque no cambiara
+     nada (3.600 UPDATEs/día). `rela_listings` está publicada en
+     `supabase_realtime` ⇒ cada UPDATE emitía un evento y el panel
+     re-renderizaba la tabla COMPLETA (loadProperties = 7 queries + health +
+     video-map). Medido: 17 recargas completas en 9 segundos por ráfaga, con
+     las dos sesiones del dueño abiertas ≈ 92k requests/día del navegador
+     (el 79% de edge_logs).
+     El fix de raíz es NO escribir cuando nada cambia (rela-sync), pero el
+     cliente se blindó igual (defensa en profundidad):
+       · THROTTLE real (leading + trailing, 1 refresh cada 3 s) en vez del
+         debounce de 400 ms: los eventos llegan espaciados ~500 ms ⇒ el
+         debounce NUNCA coalescía y cada evento recargaba todo.
+       · No se refresca con la pestaña oculta (document.hidden).
+       · No se refresca si el usuario no está en la tab Propiedades
+         (navigateTo ya carga los datos al entrar a la tab).
+       · Catch-up: si quedó pendiente, al volver a mirar la pestaña se
+         refresca una vez.
+     `window.currentSection` (y no la variable local) para que el bloque sea
+     evaluable en aislamiento por los tests.
+  */
+  const PROPERTIES_REFRESH_MS = 3000;
+  let _propertiesRefreshTimer = null;
+  let _propertiesRefreshLast = 0;
+  let _propertiesRefreshPending = false;
+
+  function runPropertiesRefresh() {
+    _propertiesRefreshLast = Date.now();
+    /* Si la pestaña está oculta o el usuario está en otra tab, NO se
+       recarga: queda pendiente y se recupera al volver. */
+    if (document.hidden || window.currentSection !== 'tab-propiedades') {
+      _propertiesRefreshPending = true;
+      return;
+    }
+    _propertiesRefreshPending = false;
+    if (window.__BH && typeof window.__BH.loadProperties === 'function') {
+      try { window.__BH.loadProperties(); } catch (e) { logError('realtime: no se pudo refrescar Propiedades:', e); }
+    }
+  }
+
+  function schedulePropertiesRefresh() {
+    if (_propertiesRefreshTimer) return; /* ya hay un trailing pendiente */
+    const wait = Math.max(0, PROPERTIES_REFRESH_MS - (Date.now() - _propertiesRefreshLast));
+    if (wait === 0) { runPropertiesRefresh(); return; } /* leading edge */
+    _propertiesRefreshTimer = setTimeout(() => {
+      _propertiesRefreshTimer = null;
+      runPropertiesRefresh();
+    }, wait);
+  }
+
+  /* Catch-up: al volver a mirar la pestaña (o al navegar a Propiedades) se
+     recupera el refresco pendiente UNA sola vez. */
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && _propertiesRefreshPending) {
+      _propertiesRefreshLast = 0; /* fuerza el leading edge */
+      schedulePropertiesRefresh();
+    }
+  });
+  /* PROPS-REFRESH:END */
+
   /* Realtime core: MOVIDA desde loadChatRedes (vivía oculta ahí — showApp no
      la veía y el canal solo existía al abrir Chat). Sus dependencias resuelven
      por window-globals (admin-agenda.js) o por el IIFE (_coreRealtimeChannel,
@@ -822,16 +885,18 @@ function esc(s) {
         }, 500);
       }
 
-      /* Refresh de la tabla de Propiedades con debounce: el sync de ML puede
-         tocar varias propiedades en rafaga y cada una re-renderiza la tabla. */
-      let _propertiesRefreshTimer = null;
+      /* Refresh de la tabla de Propiedades con THROTTLE real (ver el bloque
+         PROPS-REFRESH:START más arriba): 1 refresh cada 3 s como máximo, sin
+         recargar con la pestaña oculta y sólo si el usuario está en la tab
+         Propiedades. Antes era un debounce de 400 ms que NUNCA coalescía (los
+         eventos llegan espaciados ~500 ms) ⇒ 17 recargas COMPLETAS por
+         ráfaga. Se llama por el puente `window.__BH` (y no por la variable
+         local) para que el handler sea evaluable en aislamiento por los
+         tests del guard de ingesta. */
       function debouncedPropertiesRefresh() {
-        clearTimeout(_propertiesRefreshTimer);
-        _propertiesRefreshTimer = setTimeout(() => {
-          if (window.__BH && typeof window.__BH.loadProperties === 'function') {
-            try { window.__BH.loadProperties(); } catch (e) { logError('realtime: no se pudo refrescar Propiedades:', e); }
-          }
-        }, 400);
+        if (window.__BH && typeof window.__BH.schedulePropertiesRefresh === 'function') {
+          try { window.__BH.schedulePropertiesRefresh(); } catch (e) { logError('realtime: no se pudo refrescar Propiedades:', e); }
+        }
       }
 
       /* supabase-js v2 ya no acepta table: [array] en un solo .on() — la
@@ -5608,9 +5673,16 @@ async function mutate(table, fn) {
   async function loadNotifications() {
     if (!currentUser || !window.supabaseClient) return;
     try {
-      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const nowIso = new Date().toISOString();
-      const soonIso = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+      /* Timestamps redondeados al MINUTO (15/12/2026 — ingesta de logs).
+         Con milisegundos, cada llamada armaba una URL distinta ⇒ el
+         navegador no podía reutilizar el preflight CORS y cada refresh
+         disparaba 2 OPTIONS extra (medido: ~8.000 requests/día duplicados).
+         El redondeo es HACIA ABAJO: la ventana se agranda un poco, nunca se
+         recorta (no se pierde ninguna visita por un segundo de borde). */
+      const floorMinute = (ms) => new Date(Math.floor(ms / 60000) * 60000).toISOString();
+      const since = floorMinute(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const nowIso = floorMinute(Date.now());
+      const soonIso = floorMinute(Date.now() + 48 * 60 * 60 * 1000);
 
       const [leadsRes, visitsRes, tasRes, alertsRes] = await Promise.all([
         window.supabaseClient.from('leads').select('id, full_name, created_at').eq('stage', 'nuevo').gte('created_at', since).order('created_at', { ascending: false }).limit(5),
@@ -5809,6 +5881,7 @@ on(document, 'keydown', (e) => {
     setBtnLoading, restoreBtn,
     loadAgentSelect, loadPropertySelect, refreshOwnerSelect,
     updateSidebarBadges, scheduleBadgeRefresh, invalidateSearchCache, navigateTo, setupCoreRealtime, refreshNewTags, applyRoleVisibility, setContext: setTopbarContext,
+    schedulePropertiesRefresh,
     updateAgendaBadge, sendBrowserNotification, requestNotificationPermission,
     formatPrice, formatNumber, checkPasswordPwned, getAuthedClient,
     setKPI, updateUserInfo, OwnerSchema, PropertySchema, LeadSchema, VisitSchema, TasacionSchema, AgentSchema,

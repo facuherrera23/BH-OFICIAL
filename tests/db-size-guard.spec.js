@@ -10,9 +10,14 @@
 // migración 20261205000001:
 //   · bh_check_db_size(): alarma horaria de tamaño (≥400/460 MB → alerta
 //     en el panel de Supervisión, con auto-resolve).
-//   · bh_vacuum_full_mantenimiento(): VACUUM (FULL, ANALYZE) semanal —
-//     los crons de retención borran filas pero SIN VACUUM FULL el tamaño
-//     físico nunca baja (la causa silenciosa del incidente).
+//   · El VACUUM FULL semanal: **NO puede correr en pg_cron** (15/12/2026,
+//     medido: "VACUUM cannot run inside a transaction block" y "VACUUM
+//     cannot be executed from a function"; dblink tampoco sirve porque el
+//     rol postgres no es superuser). Vive en el CI: workflow
+//     db-maintenance.yml + scripts/db-vacuum-full.mjs (Management API,
+//     autocommit ⇒ VACUUM legal).
+//   · ANALYZE semanal en pg_cron (bh-db-analyze-weekly): mantiene las
+//     estadísticas del planner al día en las tablas grandes.
 //   · Purga semanal de cron.job_run_details >30 días (telemetría de
 //     pg_cron: 151k filas / 75 MB, nunca analizada ni purgada).
 const { test, expect } = require('@playwright/test');
@@ -22,13 +27,17 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const MIG = 'supabase/migrations/20261205000001_db_size_alarm_vacuum_crons.sql';
 const MIG2 = 'supabase/migrations/20261205000002_retention_tightening.sql';
+const MIG3 = 'supabase/migrations/20261215000001_vacuum_full_fuera_de_pg_cron.sql';
+const MIG4 = 'supabase/migrations/20261215000002_vacuum_targets_tamano_particiones.sql';
 
-const sql = fs.existsSync(path.join(ROOT, MIG))
-  ? fs.readFileSync(path.join(ROOT, MIG), 'utf8')
-  : '';
-const sql2 = fs.existsSync(path.join(ROOT, MIG2))
-  ? fs.readFileSync(path.join(ROOT, MIG2), 'utf8')
-  : '';
+const read = (p) =>
+  fs.existsSync(path.join(ROOT, p)) ? fs.readFileSync(path.join(ROOT, p), 'utf8') : '';
+const sql = read(MIG);
+const sql2 = read(MIG2);
+const sql3 = read(MIG3);
+const sql4 = read(MIG4);
+const script = read('scripts/db-vacuum-full.mjs');
+const workflow = read('.github/workflows/db-maintenance.yml');
 const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 
 test.describe('guard del incidente 05/12/2026 (disco lleno)', () => {
@@ -52,24 +61,54 @@ test.describe('guard del incidente 05/12/2026 (disco lleno)', () => {
     expect(sql).toContain('SELECT public.bh_check_db_size();');
   });
 
-  test('bh-vacuum-full-weekly: multi-statement que cubre telemetría + auditoría en cascada', () => {
-    /* Validado en Postgres 17 local (05/12/2026): el multi-statement corre
-       en el protocolo simple de pg_cron y VACUUM (FULL) sobre el PADRE
-       audit_log compacta TODAS sus particiones (6.9 MB de bloat → 16 kB). */
-    expect(sql).toMatch(/VACUUM \(FULL, ANALYZE\) cron\.job_run_details;/);
-    expect(sql).toMatch(/VACUUM \(FULL, ANALYZE\) public\.audit_log;/);
-    expect(sql).toMatch(/VACUUM \(FULL, ANALYZE\) public\.ml_webhook_events;/);
-    expect(sql).toMatch(/VACUUM \(FULL, ANALYZE\) public\.supervision_baselines;/);
-    expect(sql).toMatch(/VACUUM \(FULL, ANALYZE\) public\.ml_webhook_events_archive;/);
-    /* sin procedimientos: el multi-statement hace innecesario el CALL */
-    expect(sql).not.toMatch(/bh_vacuum_full_mantenimiento/);
-    expect(sql).not.toMatch(/CREATE OR REPLACE PROCEDURE/);
+  test('el VACUUM FULL quedó FUERA de pg_cron (medido el 15/12/2026)', () => {
+    /* La migración original (05/12) metía el VACUUM FULL en un cron: NUNCA
+       pudo correr (pg_cron corre cada job en una transacción). El rediseño
+       (15/12) lo da de baja y lo manda al CI. */
+    expect(sql3).toContain("jobname = 'bh-vacuum-full-weekly'");
+    expect(sql3).toContain('cron.unschedule(v_jobid)');
+    expect(sql3).toContain('VACUUM cannot run inside a transaction block');
+    expect(sql3).toContain('VACUUM cannot be executed from a function');
+    /* el cron nuevo es ANALYZE (que sí corre en transacción) */
+    expect(sql3).toContain("'bh-db-analyze-weekly'");
+    expect(sql3).toContain("'30 9 * * 0'");
+    expect(sql3).toContain('ANALYZE public.audit_log;');
   });
 
-  test('cron semanal de VACUUM FULL y de purga de telemetría pg_cron', () => {
-    expect(sql).toContain("'bh-vacuum-full-weekly'");
+  test('el VACUUM FULL real corre en el CI (Management API, autocommit)', () => {
+    expect(workflow).toContain("cron: '0 10 * * 0'");
+    expect(workflow).toContain('node scripts/db-vacuum-full.mjs');
+    expect(workflow).toContain('secrets.SUPABASE_ACCESS_TOKEN');
+    expect(workflow).toContain('secrets.SUPABASE_PROJECT_REF');
+    expect(script).toContain('/database/query');
+    expect(script).toContain('VACUUM (FULL, ANALYZE)');
+    expect(script).toContain('public.bh_vacuum_full_targets()');
+    /* una request por VACUUM: si se agruparan, el endpoint los correría
+       dentro de una transacción y el VACUUM sería rechazado */
+    expect(script).toContain('await sql(`VACUUM (FULL, ANALYZE) ${full};`);');
+  });
+
+  test('la lista de tablas del VACUUM FULL tiene los permisos de la casa', () => {
+    expect(sql3).toContain('CREATE OR REPLACE FUNCTION public.bh_vacuum_full_targets()');
+    expect(sql3).toContain('REVOKE ALL ON FUNCTION public.bh_vacuum_full_targets() FROM PUBLIC, anon, authenticated;');
+    expect(sql3).toContain('GRANT EXECUTE ON FUNCTION public.bh_vacuum_full_targets() TO service_role;');
+    expect(sql4).toContain('CREATE OR REPLACE FUNCTION public.bh_vacuum_full_targets()');
+    /* tamaño real de las particionadas (el padre no tiene storage propio) */
+    expect(sql4).toContain("c.relkind = 'p'");
+    expect(sql4).toContain('pg_inherits');
+  });
+
+  test('la alerta del cron imposible se cierra con la nota', () => {
+    expect(sql3).toContain("evidence ->> 'jobname' IN ('bh-vacuum-full-weekly', 'bh-vacuum-probe')");
+    expect(sql3).toContain("status = 'resolved'");
+  });
+
+  test('cron semanal de purga de telemetría pg_cron (antes del compactado)', () => {
     expect(sql).toContain("'bh-job-run-details-purge-weekly'");
     expect(sql).toMatch(/DELETE FROM cron\.job_run_details WHERE start_time < now\(\) - interval ''?30 days''?;/);
+    /* el rediseño lo mueve a las 09:00 UTC (antes del compactado del CI) */
+    expect(sql3).toContain("'bh-job-run-details-purge-weekly'");
+    expect(sql3).toContain("'0 9 * * 0'");
   });
 
   test('la purga de telemetría no toca datos de negocio', () => {
@@ -91,10 +130,12 @@ test.describe('guard del incidente 05/12/2026 (disco lleno)', () => {
 
   test('el README documenta la alarma y los nuevos crons', () => {
     expect(readme).toContain('bh-db-size-check-hourly');
-    expect(readme).toContain('bh-vacuum-full-weekly');
     expect(readme).toContain('bh-job-run-details-purge-weekly');
-    // Cifra real de crons activos medida contra producción (09/12/2026).
-    expect(readme).toContain('42 jobs');
+    expect(readme).toContain('bh-db-analyze-weekly');
+    expect(readme).toContain('db-maintenance.yml');
+    expect(readme).toContain('VACUUM cannot be executed from a function');
+    // Cifra real de crons activos medida contra producción (15/12/2026).
+    expect(readme).toContain('43 jobs');
   });
 
   test('migración 2: auditoría a 30 días (la palanca anti-recurrencia)', () => {

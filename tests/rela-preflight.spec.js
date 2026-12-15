@@ -279,7 +279,8 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     // 2026-12-01 (auditoría): y si la propiedad dejó de validar, ese motivo
     // es el que queda (validacionFallida) — la fila no vuelve a PUBLISHED
     // escondiendo el problema.
-    expect(syncSrc).toContain('...(remoto.online && !pendiente ? { last_error: validacionFallida } : {})');
+    expect(syncSrc).toContain('if (remoto.online && !pendiente) {');
+    expect(syncSrc).toContain("setIfChanged('last_error', validacionFallida, l.last_error);");
     expect(fnSrc).toContain("remoto.estado === 'ONLINE' && l.status !== 'UPDATE_PENDING' && l.status !== 'ERROR'");
   });
 
@@ -394,7 +395,8 @@ test.describe('RELA — resolución del aviso real (resolver)', () => {
     // aviso remoto (así las filas viejas se corrigen solas).
     expect(fnSrc).toContain('plan: payload.publicacion.tipoDePublicacion,');
     expect(syncSrc).toContain('const planRemoto = (aviso?.publicacion');
-    expect(syncSrc).toContain('...(planRemoto ? { plan: planRemoto } : {}),');
+    /* 15/12/2026: el plan se escribe sólo si cambió (UPDATE condicional). */
+    expect(syncSrc).toContain("if (planRemoto) setIfChanged('plan', planRemoto, l.plan);");
   });
 
   test('un aviso ONLINE nunca se pisa a BLOCKED (ni siquiera un UPDATE_PENDING)', () => {
@@ -536,8 +538,10 @@ test.describe('RELA — auto-push de UPDATE_PENDING en el cron', () => {
 
   test('3 fallos seguidos degradan a ERROR y el éxito rearma el contador', () => {
     expect(syncSrc).toMatch(/status: intentos >= AUTO_PUSH_MAX_ATTEMPTS \? 'ERROR' : 'UPDATE_PENDING'/);
-    // Al día (online y sin drift) → contador en 0.
-    expect(syncSrc).toContain("...(remoto.online && !pendiente ? { auto_push_attempts: 0 } : {}),");
+    // Al día (online y sin drift) → contador en 0 (UPDATE condicional:
+    // 15/12/2026 la fila ya no se escribe si nada cambió).
+    expect(syncSrc).toContain('if (remoto.online && !pendiente) {');
+    expect(syncSrc).toContain("setIfChanged('auto_push_attempts', 0, l.auto_push_attempts);");
     // El botón manual del panel también rearma (un arreglo a mano vuelve a
     // habilitar el auto-push).
     expect(fnSrc).toContain('update.auto_push_attempts = 0;');
@@ -613,7 +617,7 @@ test.describe('RELA — auditoría de seguridad y calidad (1/12)', () => {
     expect(syncSrc).toContain('let validacionFallida: string | null = null;');
     // El estado pendiente se conserva y el motivo queda visible.
     expect(syncSrc).toContain("if (l.status === 'UPDATE_PENDING') newStatus = 'UPDATE_PENDING';");
-    expect(syncSrc).toContain('last_error: validacionFallida');
+    expect(syncSrc).toContain("setIfChanged('last_error', validacionFallida, l.last_error);");
     // El motivo también sale en la respuesta de la corrida.
     expect(syncSrc).toContain('entry.validacion');
   });

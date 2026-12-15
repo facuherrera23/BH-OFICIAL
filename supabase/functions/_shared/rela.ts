@@ -36,6 +36,19 @@ export interface RelaEnvConfig {
 }
 
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000; // re-obtener 5 min antes de expirar
+
+/* CACHE DE TOKEN EN MEMORIA (15/12/2026 — ingesta de logs).
+   `getToken()` re-leía la tabla `rela_tokens` de la DB en CADA llamada a la
+   API de RELA (~50 por corrida × 144 corridas/día = 5.859 GET/24 h, cada uno
+   con su OPTIONS/preflight). Ahora el token vive en memoria:
+     · `_sharedToken` = cache a nivel de módulo (la instancia del isolate de
+       Deno se reutiliza entre invocaciones).
+     · `cachedToken`  = cache a nivel de instancia (dura toda la corrida).
+   La DB sólo se consulta cuando no hay token válido en memoria (arranque,
+   expiración o un 401 que fuerza refresh). El token sigue siendo el MISMO
+   que se guarda en `rela_tokens` (misma fila, mismo origen). */
+type CachedToken = { token: string; expiresAt: number };
+let _sharedToken: CachedToken | null = null;
 const RETRY_DELAYS_MS = [1000, 3000, 9000];
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 
@@ -55,6 +68,8 @@ export class RelaClient {
   private supabase: SupabaseClient;
   private cfg: RelaEnvConfig;
   private correlationId: string;
+  /* Token cacheado en memoria durante toda la corrida (ver `_sharedToken`). */
+  private cachedToken: CachedToken | null = null;
 
   constructor(supabase: SupabaseClient, cfg: RelaEnvConfig, correlationId?: string) {
     this.supabase = supabase;
@@ -72,14 +87,32 @@ export class RelaClient {
   }
 
   async getToken(forceRefresh = false): Promise<string> {
+    const now = Date.now();
     if (!forceRefresh) {
+      /* 1) Cache de instancia → 2) cache del isolate. Sin tocar la DB. */
+      const inst = this.cachedToken;
+      if (inst && inst.expiresAt - TOKEN_REFRESH_MARGIN_MS > now) return inst.token;
+      const shared = _sharedToken;
+      if (shared && shared.expiresAt - TOKEN_REFRESH_MARGIN_MS > now) {
+        this.cachedToken = shared;
+        return shared.token;
+      }
+      /* 3) La DB: una sola lectura por corrida (antes: una por llamada). */
       const { data } = await this.supabase
         .from('rela_tokens')
         .select('access_token, expires_at')
         .eq('id', true)
         .maybeSingle();
       if (data && new Date(data.expires_at).getTime() - TOKEN_REFRESH_MARGIN_MS > Date.now()) {
-        return data.access_token as string;
+        /* Token válido que ya estaba en la DB ⇒ se cachea en memoria y se
+           devuelve. La próxima llamada de la corrida NO vuelve a la DB. */
+        const cached: CachedToken = {
+          token: data.access_token as string,
+          expiresAt: new Date(data.expires_at).getTime(),
+        };
+        this.cachedToken = cached;
+        _sharedToken = cached;
+        return cached.token;
       }
     }
 
@@ -126,6 +159,11 @@ export class RelaClient {
       module: 'rela', action: 'token_obtained', correlationId: this.correlationId,
       durationMs: Date.now() - startedAt, expiresAt,
     }));
+    /* Se cachea el token nuevo (instancia + isolate): las ~50 llamadas
+       siguientes de la corrida no vuelven a la DB ni al login. */
+    const cached: CachedToken = { token: body.access_token as string, expiresAt: expiresAt.getTime() };
+    this.cachedToken = cached;
+    _sharedToken = cached;
     return body.access_token as string;
   }
 

@@ -62,24 +62,25 @@
 
 ## 🧭 Estado del sistema (verificado)
 
-> Cifras medidas **contra producción** el **09/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
+> Cifras medidas **contra producción** el **15/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
 > (conteo de archivos). Este bloque es la referencia única: el guard `tests/readme-freshness.spec.js`
 > falla si el README declara un número que ya no coincide con el repo.
 
 | Métrica | Valor real | Cómo se midió |
 |---|---|---|
-| Tablas en el esquema `public` | **93** (92 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
-| Tablas con RLS | **93 / 93** (100 %) | `relrowsecurity` |
-| Políticas RLS | **149** | `pg_policies` |
-| Tablas "club service_role" (RLS ON, 0 policies) | **22** | lista exacta abajo |
-| Funciones en `public` | **152** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
+| Tablas en el esquema `public` | **94** (93 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
+| Tablas con RLS | **94 / 94** (100 %) | `relrowsecurity` |
+| Políticas RLS | **157** | `pg_policies` |
+| Tablas "club service_role" (RLS ON, 0 policies) | **23** | lista exacta abajo |
+| Funciones en `public` | **194** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
 | Crons `pg_cron` | **43 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
+| Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **217** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **111** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler**) (+ 6 unitarios `node --test` + 18 harnesses browser) | `tests/` |
+| Migraciones SQL | **220** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **112** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
 | Suite E2E | **1.271 passed · 3 skipped · 0 failed** (1.274 tests, corrida completa del 10/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
@@ -412,7 +413,7 @@ BH-OFICIAL/
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
 ├── .well-known/                  # Archivos de verificación de dominio
-├── .github/workflows/            # CI (deploy.yml + ficha-generate.yml)
+├── .github/workflows/            # CI (deploy.yml + ficha-generate.yml + db-maintenance.yml)
 │
 └── *.md                          # README.md, AGENTS.md
 ```
@@ -422,6 +423,7 @@ BH-OFICIAL/
 | Script | Qué hace |
 |---|---|
 | `bump-busters.mjs` | Sube los `?v=N` de los assets con cambios en todos los HTML del root (`npm run bump`) |
+| `db-vacuum-full.mjs` | **VACUUM FULL semanal de la base** (lo invoca el workflow `db-maintenance.yml`): consulta `public.bh_vacuum_full_targets()` y compacta tabla por tabla vía la Management API (`/database/query`, autocommit ⇒ el VACUUM es legal fuera de Postgres) |
 | `generate-ficha.mjs` | Pipeline canónico de fichas: genera `fichas/<code>.html`, `propiedades.html`, `sitemap.xml` y los índices de `assets/data/`; reconcilia huérfanas |
 | `channel-privacy.mjs` | Regla **fail-closed** de privacidad del canal público |
 | `lavoz-mapping.mjs` | Mapeo formulario↔aviso de La Voz (puro, sin I/O, testeado en `tests/unit/`) |
@@ -1024,6 +1026,80 @@ Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después 
 - **Medición post-deploy**: el eco cortado debería llevar las ~60k requests/día del ciclo ML a ~0 ⇒ la ingesta
   debería bajar de ~150 MB/día a la franja de 20–40 MB/día. **Hay que verificar a las 24 h** (monitor v3:
   `aut_252c78da7001hpzQVOIdkRkZNH`) antes de declarar el resultado.
+
+### Mantenimiento físico: el VACUUM FULL **no puede** correr en `pg_cron` (15/12/2026)
+
+**Lo que pasó:** el cron `bh-vacuum-full-weekly` (creado el 05/12/2026) **nunca pudo correr** ⇒ cada domingo
+fallaba y abría una alerta `cron_failed` que nadie cerraba (una alarma que nunca se cierra enseña a ignorar
+las alarmas). Medido el 15/12/2026, con los tres caminos probados contra producción:
+
+| Camino | Resultado medido |
+|---|---|
+| `cron.schedule` con multi-statement `VACUUM` | ❌ `VACUUM cannot run inside a transaction block` (pg_cron corre cada job dentro de una transacción) |
+| `PROCEDURE` con `COMMIT` entre tablas | ❌ el `COMMIT` lo acepta pg_cron, pero el VACUUM dentro del procedimiento se rechaza: **`VACUUM cannot be executed from a function`** (Postgres exige que el VACUUM sea el comando de primer nivel de una sesión) |
+| `dblink` a la propia base | ❌ `password or GSSAPI delegated credentials required`: el rol `postgres` de Supabase **no es superuser** (`rolsuper=false`) |
+| **Management API `/database/query`** (autocommit) | ✅ **funciona** — `VACUUM (FULL, ANALYZE) public.audit_log` compactó **todas** sus particiones (la de Nov: 208 MB → 113 MB) y la base bajó de **913 MB a 775 MB** |
+
+**Diseño final (migraciones `20261215000001` + `20261215000002`):**
+
+- `bh-vacuum-full-weekly` **dado de baja** (`cron.unschedule`) y su alerta `cron_failed` **cerrada con la nota**
+  de por qué (migración `20261215000001`).
+- El **VACUUM FULL real** pasó al CI: `.github/workflows/db-maintenance.yml` (domingos **10:00 UTC** = 07:00 ART,
+  mínimo tráfico; también `workflow_dispatch` manual) → `scripts/db-vacuum-full.mjs`, que usa las credenciales
+  que **ya están** en el repo (`SUPABASE_ACCESS_TOKEN` + `SUPABASE_PROJECT_REF`) contra
+  `POST https://api.supabase.com/v1/projects/{ref}/database/query`.
+  Cada `VACUUM` va en **su propia request** (una sentencia VACUUM no puede ir dentro de una transacción) ⇒ el
+  endpoint corre en autocommit y el VACUUM es legal. La lista de tablas sale de la RPC
+  `public.bh_vacuum_full_targets()` (fuente de verdad única, `SECURITY DEFINER` con `search_path=''` y
+  `service_role` only); si la lista viene vacía el script **aborta sin tocar nada**. El VACUUM FULL sobre el
+  **padre** `audit_log` cascada a sus particiones.
+- `bh-job-run-details-purge-weekly` pasó a **domingos 09:00 UTC** (antes del compactado del CI, para que el
+  compactado viene después de la purga) y `bh-db-analyze-weekly` quedó en **domingos 09:30 UTC**
+  (`ANALYZE` de las 14 tablas grandes: `ANALYZE` **sí** corre dentro de una transacción y mantiene las
+  estadísticas del planner al día — la causa real del gasto de IO documentada en la sección de arriba:
+  tablas con `last_analyze IS NULL` ⇒ seq scans). En el `command` del cron va la lista **completa**
+  (regla dura: `cron.alter_job` reemplaza el command entero). **Verificado en producción el 15/12/2026**:
+  con el schedule de prueba `* * * * *` el job corrió **5 veces `succeeded`** (~8 s cada una) y actualizó
+  `last_analyze` en las tablas grandes ⇒ el cron no es un velocista que falla en silencio.
+- **Alerta de tamaño** (`bh_check_db_size`) sin cambios: umbrales del plan Pro (5.000 / 6.500 MB).
+
+> **Guard**: `tests/ingesta-logs-rela.spec.js` + `tests/db-size-guard.spec.js` fallan si alguien vuelve a meter
+> un `VACUUM` dentro de un cron de pg_cron, si desagenda el job nuevo o si el CI deja de usar las credenciales
+> del repo.
+
+### Reducción de la ingesta de logs: la tormenta de realtime de RELA (15/12/2026)
+
+**Medición de partida (24 h sobre `edge_logs`):** 115.849 eventos / ~40 MB, de los cuales **91.949 (79 %) eran del
+navegador**. La causa raíz **no** era el panel: el cron `rela-contacts-poll` (cada 10 min) corría `rela-sync`,
+que escribía las **25 filas** de `rela_listings` **siempre**, aunque nada cambiara (sólo `last_sync_at` +
+`remote_snapshot`) ⇒ **3.600 UPDATEs/día**. `rela_listings` está publicada en `supabase_realtime` ⇒ cada UPDATE
+emitía un evento, y el panel amplificaba cada evento en **~17 recargas COMPLETAS** de `loadProperties()`
+(7 queries + health + video-map). Medido: **17 GET `owners` en 9 segundos**, en los minutos :00 :10 :20 :30
+:40 :50 ⇒ **disparador del servidor**, no del navegador.
+
+**Los 3 fixes (aprobados por el dueño) — defensa en profundidad, de la raíz a la interfaz:**
+
+1. **Servidor (`supabase/functions/rela-sync/index.ts`) — no escribir si nada cambió.** La fila de
+   `rela_listings` se actualiza **sólo** si cambia un campo significativo: `codigo_aviso`, `id_aviso_navplat`,
+   `remote_status`, `plan`, `last_error`, `auto_push_attempts` o `status`. `last_sync_at` y `remote_snapshot`
+   pasan a ser **ruido** (el heartbeat global vive en `rela_config.last_sync_at`; `remote_snapshot` no lo lee
+   nadie). Los 2 UPDATE no-op secundarios (`omitido_fotos` y el `catch` de error) también son condicionales.
+   ⇒ **0 UPDATEs por corrida mientras el aviso no cambie** (la tabla dejó de ser un disparador de realtime).
+2. **Cliente (`assets/js/admin-app.js`) — throttle real en vez de debounce.** El debounce de 400 ms **nunca**
+   coalescía (los eventos llegan espaciados ~500 ms) ⇒ cada evento recargaba todo. Ahora: **1 refresh cada 3 s**
+   (leading + trailing, bloque `PROPS-REFRESH:START`), **no refresca con la pestaña oculta**
+   (`document.hidden`), **no refresca si el usuario no está en la tab Propiedades** (`navigateTo` ya carga al
+   entrar), y **hace catch-up una sola vez** al volver a mirar la pestaña. Además `loadNotifications()`
+   redondea sus timestamps **al minuto** (`floorMinute`) ⇒ mata los ~8.000 preflight duplicados/día (antes
+   armaba una URL nueva con milisegundos en cada refresh ⇒ OPTIONS nuevo).
+3. **Token de RELA cacheado en memoria (`supabase/functions/_shared/rela.ts`).** `_shared/rela.ts` releía
+   `rela_tokens` de la DB en **cada** llamada a la API de RELA (~50 por corrida × 144 = **5.859 GET/24 h**).
+   Ahora hay caché a nivel de módulo + por instancia, con margen de refresco ⇒ **1 lectura por corrida**.
+
+> **Guard**: `tests/ingesta-logs-rela.spec.js` (nuevo) falla si alguien vuelve a escribir la fila de
+> `rela_listings` sin cambios, deja el refresco sin throttle / con pestaña oculta, vuelve a los timestamps con
+> milisegundos o re-lee el token en cada llamada. `tests/rela-realtime.spec.js` cubre el comportamiento del
+> throttle (5 pedidos seguidos ⇒ 1 refresco inmediato + 1 trailing).
 
 ### Índices y límites (migración `20261117000001`)
 
@@ -3053,7 +3129,7 @@ listas tiene nombres zombie.
 | `zernio-webhook` | **OFF** (webhook externo) | Recibe webhooks de Zernio (HMAC timing-safe, dedup, persistencia) — **pendiente registrar** en el dashboard de Zernio |
 | `zernio-webhook-test` | **OFF** | Test de configuración del webhook de Zernio |
 
-### Crons activos verificados (09/12/2026, `pg_cron` — 42 jobs, todos activos)
+### Crons activos verificados (15/12/2026, `pg_cron` — 43 jobs, todos activos)
 
 | Grupo | Jobs |
 |---|---|
@@ -3065,7 +3141,7 @@ listas tiene nombres zombie.
 | **Supervisión** | `evaluate-supervision-rules` (`*/5`) · `supervision-anomalies-15min` (`*/15`) · `supervision-baselines-hourly` (`5 * * * *`) · `supervision-digest-weekly` (lunes 11:00 UTC) · `purge-supervision-daily` (06:00) · `bh-baselines-archive-daily` (04:15) · `bh-cron-health-15min` (`*/15`, guardián de crons) |
 | **RELA** | `rela-contacts-poll` (`*/10`, ingesta de consultas → CRM con SLA) · `rela-contacts-reconcile-daily` (03:25 UTC, ventana 30 d) |
 | **Exclusividad y comisiones** | `exclusive-expiry-alert-daily` (12:00) · `monthly-commission-liquidation` (día 1, 02:00 UTC) |
-| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) · `bh-db-size-check-hourly` (`40 * * * *`, alarma de tamaño ≥5.000/6.500 MB — calibrada para el **plan Pro**: disco de 8 GB con autoescalado al 90 % y read-only al 95 %) · `bh-vacuum-full-weekly` (domingos 09:00 UTC, `CALL bh_vacuum_full_mantenimiento()`) · `bh-job-run-details-purge-weekly` (domingos 09:30 UTC, telemetría pg_cron >30d) |
+| **Retención / Disk IO** | `bh-archive-retention-daily` (`15 */6 * * *`, lotes) · `bh-io-budget-check-hourly` (`30 * * * *`) · `bh-audit-log-partitions-daily` (`10 5 * * *`) · `purge-rate-limit-logs` (03:30) · `bh-db-size-check-hourly` (`40 * * * *`, alarma de tamaño ≥5.000/6.500 MB — calibrada para el **plan Pro**: disco de 8 GB con autoescalado al 90 % y read-only al 95 %) · `bh-job-run-details-purge-weekly` (domingos 09:00 UTC, telemetría pg_cron >30d — **antes del compactado**) · `bh-db-analyze-weekly` (domingos 09:30 UTC, `ANALYZE` de las tablas grandes — el VACUUM FULL real **no puede** correr en pg_cron: vive en el CI, ver abajo) |
 | **Captación** | `bh-captacion-health-hourly` (`20 * * * *`, alarma ML/RELA/web con auto-resolve) · `bh-captacion-reconciliacion-15min` (`*/15`, **heartbeat + reconciliación + ledger de intentos**) |
 | **Redes (comentarios)** | `social-comments-sweep-hourly` (`10 * * * *`, barrido FB/IG cuando Meta deja de entregar comentarios) |
 | **Backups** | `backup-snapshot-daily` (07:00 UTC → bucket privado `backups`, retención 30 días) |
@@ -3142,6 +3218,9 @@ listas tiene nombres zombie.
 | `20261209000003_captura_lavoz.sql` | Estado de La Voz (canal sin API) para el panel: RPC `bh_captacion_lavoz()` (avisos publicados/vencidos + leads de carga manual `source='lavoz'`) |
 | `20261209000004_cron_health_ultima_corrida.sql` | **Fix (09/12/2026)**: el guardián de crons miraba la corrida **en vuelo** (`start_time = NULL`, `status = 'connecting'`) en vez de la última corrida **completa** → las alertas `cron_failed` de los jobs rápidos (`ml-sync-every-5-min`, `zernio-sync-every-2-min`) NUNCA se auto-resolvían. Fix: `ORDER BY r.start_time DESC NULLS LAST` + `r.start_time IS NOT NULL` |
 | `20261209000007_visitas_no_show_revierte_etapa.sql` | **Visitas (10/12/2026)**: la reversa de etapa dispara también con `no_show` ("No fui") y no con sólo `cancelada`; `count_pending_visits_for_lead` cuenta `en_curso` como visita viva; reconciliación de los leads en `visita_agendada` sin visitas vivas (traza `visita_stage_revert`) |
+| `20261215000001_vacuum_full_fuera_de_pg_cron.sql` | **Mantenimiento físico fuera de pg_cron (15/12/2026)**: da de baja `bh-vacuum-full-weekly` (el VACUUM no puede correr en una transacción: *"VACUUM cannot run inside a transaction block"* y *"VACUUM cannot be executed from a function"*), cierra su alerta `cron_failed`, mueve la purga de telemetría a domingos 09:00 UTC, crea `bh-db-analyze-weekly` (09:30 UTC, `ANALYZE` de las tablas grandes) y expone `public.bh_vacuum_full_targets()` (lista de tablas para el VACUUM FULL del CI) |
+| `20261215000002_vacuum_targets_tamano_particiones.sql` | La lista de targets del VACUUM FULL calcula el tamaño real de las tablas **particionadas** (suma de sus particiones) en vez de "0 bytes" del padre |
+| `20261215000003_analyze_supervision_anomalies.sql` | El cron `bh-db-analyze-weekly` suma `supervision_anomalies` (la última tabla grande con estadísticas viejas) y queda con el horario definitivo **domingos 09:30 UTC** — **verificado en producción**: 5 corridas `succeeded` con el schedule de prueba `* * * * *` (~8 s cada una) |
 
 > ⚠️ **Drift conocido (auditoría 2026-10-15)**: la publicación realtime de `lead_properties`, `lead_tasks`, `lead_activities` y `owner_tasks` se aplicó directo en producción vía MCP **sin archivo de migración** (el cambio está activo y verificado en `supabase_realtime`, pero no es reproducible desde el repo). Pendiente: crear la migración equivalente para que un rebuild desde cero quede idéntico.
 

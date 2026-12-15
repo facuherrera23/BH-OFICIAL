@@ -22,6 +22,12 @@ type ListingRow = {
   id: string; property_id: string; codigo_aviso: string;
   status: string; payload_hash: string | null;
   auto_push_attempts: number | null;
+  /* Campos que se COMPARAN para decidir si la fila cambió de verdad
+     (15/12/2026): si nada significativo cambia, la fila NO se escribe. */
+  id_aviso_navplat: number | null;
+  remote_status: string | null;
+  plan: string | null;
+  last_error: string | null;
 };
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -158,7 +164,7 @@ Deno.serve(async (req: Request) => {
   if (!cfgRow.dry_run) {
     const { data: rows } = await supabase
       .from('rela_listings')
-      .select('id, property_id, codigo_aviso, status, payload_hash, auto_push_attempts')
+      .select('id, property_id, codigo_aviso, status, payload_hash, auto_push_attempts, id_aviso_navplat, remote_status, plan, last_error')
       .in('status', ['PUBLISHED', 'UPDATE_PENDING', 'ERROR']);
     listings = (rows ?? []) as ListingRow[];
   }
@@ -312,32 +318,58 @@ Deno.serve(async (req: Request) => {
          "SIMPLE" (información incorrecta para el dueño). */
       const planRemoto = (aviso?.publicacion as { tipoDePublicacion?: string } | undefined)?.tipoDePublicacion;
 
-      await supabase.from('rela_listings').update({
-        codigo_aviso: remoto.codigo,
-        id_aviso_navplat: remoto.idAviso ?? (aviso?.idAviso as number) ?? null,
-        remote_status: remoteStatus,
-        remote_snapshot: aviso,
-        last_sync_at: new Date().toISOString(),
-        ...(planRemoto ? { plan: planRemoto } : {}),
-        // Si el aviso está ONLINE y NO hay drift, se borra el `last_error`
-        // viejo: si no, el panel muestra "ERR-0500..." en avisos que están
-        // publicados (el error venía del GET por nuestro código, que RELA
-        // responde 500 cuando el aviso real tiene otro código).
-        // OJO: se limpia con `remoto.online` y NO con `newStatus ===
-        // 'PUBLISHED'`: un aviso online con el payload desactualizado queda
-        // UPDATE_PENDING y su error viejo también hay que borrarlo.
-        // Con drift NO se limpia: el error de una republicación fallida es
-        // justo lo que hay que ver en el panel (el aviso sigue online, pero
-        // su contenido NO es el del CRM → hay que reintentar).
-        // Y si la propiedad dejó de validar, ese motivo ES el error que hay
-        // que ver (no se limpia: validacionFallida no es null).
-        ...(remoto.online && !pendiente ? { last_error: validacionFallida } : {}),
+      /* UPDATE SOLO SI CAMBIÓ ALGO (15/12/2026 — ingesta de logs).
+         Antes esta fila se escribía SIEMPRE (`last_sync_at` + `remote_snapshot`),
+         aunque no hubiera cambiado nada: 25 UPDATEs por corrida × 144
+         corridas/día = 3.600 escrituras/día. `rela_listings` está publicada en
+         `supabase_realtime` ⇒ cada UPDATE emitía un evento que el panel
+         amplificaba en ~17 recargas COMPLETAS de loadProperties() por ráfaga
+         (≈92k requests/día del navegador = el 79% de edge_logs).
+         Ahora sólo se escribe si cambia un campo SIGNIFICATIVO (estado,
+         código remoto, plan, error o contador de auto-push).
+         · `last_sync_at` por fila es ruido: el heartbeat GLOBAL vive en
+           `rela_config.last_sync_at` (se actualiza siempre, al final de la
+           corrida) y es el que muestra el panel ("Última sync").
+         · `remote_snapshot` es un espejo de depuración que nadie lee en el
+           panel (grep: sólo escrituras) ⇒ se refresca junto con el cambio
+           real, no en cada corrida. */
+      const patch: Record<string, unknown> = {};
+      const norm = (v: unknown) => (v === undefined ? null : v);
+      const setIfChanged = (col: string, value: unknown, current: unknown) => {
+        if (norm(value) !== norm(current)) patch[col] = value;
+      };
+      setIfChanged('codigo_aviso', remoto.codigo, l.codigo_aviso);
+      setIfChanged('id_aviso_navplat', remoto.idAviso ?? (aviso?.idAviso as number) ?? null, l.id_aviso_navplat);
+      setIfChanged('remote_status', remoteStatus, l.remote_status);
+      if (planRemoto) setIfChanged('plan', planRemoto, l.plan);
+      // Si el aviso está ONLINE y NO hay drift, se borra el `last_error`
+      // viejo: si no, el panel muestra "ERR-0500..." en avisos que están
+      // publicados (el error venía del GET por nuestro código, que RELA
+      // responde 500 cuando el aviso real tiene otro código).
+      // OJO: se limpia con `remoto.online` y NO con `newStatus ===
+      // 'PUBLISHED'`: un aviso online con el payload desactualizado queda
+      // UPDATE_PENDING y su error viejo también hay que borrarlo.
+      // Con drift NO se limpia: el error de una republicación fallida es
+      // justo lo que hay que ver en el panel (el aviso sigue online, pero
+      // su contenido NO es el del CRM → hay que reintentar).
+      // Y si la propiedad dejó de validar, ese motivo ES el error que hay
+      // que ver (no se limpia: validacionFallida no es null).
+      if (remoto.online && !pendiente) {
+        setIfChanged('last_error', validacionFallida, l.last_error);
         // El contador del auto-push se rearma cuando el aviso está al día
         // (online y sin drift): un episodio de fallos viejo no debe bloquear
         // el próximo cambio real.
-        ...(remoto.online && !pendiente ? { auto_push_attempts: 0 } : {}),
-        ...(newStatus ? { status: newStatus } : {}),
-      }).eq('id', l.id);
+        setIfChanged('auto_push_attempts', 0, l.auto_push_attempts);
+      }
+      if (newStatus) setIfChanged('status', newStatus, l.status);
+      if (Object.keys(patch).length > 0) {
+        patch.remote_snapshot = aviso;
+        patch.last_sync_at = new Date().toISOString();
+        await supabase.from('rela_listings').update(patch).eq('id', l.id);
+        entry.updated = true;
+      } else {
+        entry.updated = false;
+      }
 
       /* AUTO-PUSH (2026-12-01): el aviso online con drift se reenvía SOLO
          desde acá. `pendiente` ya implica: aviso ONLINE, gestionado por el
@@ -380,9 +412,13 @@ Deno.serve(async (req: Request) => {
                transitorio: falta cargar fotos en el CRM). Queda
                UPDATE_PENDING con el motivo en last_error. */
             const mensaje = `Auto-push omitido: el aviso en RELA tiene ${fotosRemotas} fotos y la propiedad ${fotosCrm}. Actualizarlo eliminaría fotos: cargá las fotos en el CRM o actualizá a mano desde el panel.`;
-            await supabase.from('rela_listings').update({
-              last_error: mensaje, last_sync_at: new Date().toISOString(),
-            }).eq('id', l.id);
+            /* Sólo se escribe si el motivo es NUEVO: el mismo mensaje cada
+               corrida era otro UPDATE no-op (otra ráfaga de realtime). */
+            if (l.last_error !== mensaje) {
+              await supabase.from('rela_listings').update({
+                last_error: mensaje, last_sync_at: new Date().toISOString(),
+              }).eq('id', l.id);
+            }
             entry.autopush = 'omitido_fotos';
             autopush.push({ codigo_aviso: remoto.codigo, resultado: 'omitido_fotos', fotos_remotas: fotosRemotas, fotos_crm: fotosCrm });
           } else {
@@ -469,7 +505,10 @@ Deno.serve(async (req: Request) => {
       }
     } catch (err) {
       entry.error = (err as Error).message;
-      await supabase.from('rela_listings').update({ last_error: (err as Error).message }).eq('id', l.id);
+      /* Sólo se escribe si el error es NUEVO (mismo motivo ⇒ no-op). */
+      if (l.last_error !== (err as Error).message) {
+        await supabase.from('rela_listings').update({ last_error: (err as Error).message }).eq('id', l.id);
+      }
     }
     results.push(entry);
   }

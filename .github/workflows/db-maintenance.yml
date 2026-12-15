@@ -1,0 +1,38 @@
+name: DB Maintenance
+
+# Mantenimiento físico de la base (VACUUM FULL semanal).
+#
+# POR QUÉ NO ES UN CRON DE POSTGRES: pg_cron ejecuta cada job DENTRO de una
+# transacción y VACUUM está prohibido ahí ("VACUUM cannot run inside a
+# transaction block"). Tampoco funciona con un PROCEDURE con COMMIT
+# ("VACUUM cannot be executed from a function") ni por dblink (el rol
+# postgres de Supabase no es superuser). El VACUUM tiene que correr como
+# comando de primer nivel de una sesión: el endpoint /database/query de la
+# Management API lo ejecuta en autocommit (verificado el 15/12/2026).
+#
+# Los crons de retención BORRAN filas pero sin compactar, pg_database_size no
+# baja (la causa silenciosa del incidente de disco del 05/12/2026).
+# Domingos 10:00 UTC = 07:00 ART (mínimo tráfico).
+
+on:
+  schedule:
+    - cron: '0 10 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vacuum-full:
+    name: VACUUM FULL semanal
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: VACUUM FULL (fuera de transacción: /database/query corre en autocommit)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: node scripts/db-vacuum-full.mjs

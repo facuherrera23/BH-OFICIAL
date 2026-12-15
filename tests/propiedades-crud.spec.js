@@ -639,6 +639,12 @@ test.describe('Propiedades: realtime', () => {
       window.supabaseClient = clientPrevio;
 
       if (!handler) return { error: 'no se registro el handler' };
+      /* 15/12/2026: el refresco de la tabla pasa por un THROTTLE que vive en
+         admin-app.js (este harness carga sólo el módulo de Propiedades).
+         Acá se stubea el puente: lo que se prueba en este test es que el
+         handler de realtime PIDA el refresco (y no inserte filas fantasma);
+         el comportamiento del throttle se cubre en tests/rela-realtime.spec.js. */
+      window.__BH.schedulePropertiesRefresh = function () { window.__BH.loadProperties(); };
       handler({ table: 'properties', eventType: 'INSERT', new: { id: 'x', title: 'y' }, old: {} });
       return { stubs: window.__CORE_STUBS.slice() };
     }, REALTIME_CODE);

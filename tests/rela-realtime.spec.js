@@ -79,6 +79,80 @@ test.describe('RELA realtime — guards estáticos', () => {
   });
 });
 
+/* ------------------------------------------------------------
+   THROTTLE DEL REFRESCO DE PROPIEDADES (15/12/2026)
+   El bloque PROPS-REFRESH:START se evalúa en aislamiento para
+   comprobar la coalescencia real (la que el debounce de 400 ms no
+   lograba: los eventos llegan espaciados ~500 ms).
+   ------------------------------------------------------------ */
+const PROPS_START = '/* PROPS-REFRESH:START';
+const PROPS_END = '/* PROPS-REFRESH:END';
+
+test.describe('throttle del refresco de Propiedades (defensa en profundidad)', () => {
+  test('el bloque del throttle existe en admin-app.js', () => {
+    expect(APP_SRC).toContain(PROPS_START);
+    expect(APP_SRC).toContain(PROPS_END);
+    expect(APP_SRC).toContain('const PROPERTIES_REFRESH_MS = 3000;');
+    /* el debounce viejo de 400 ms fue reemplazado */
+    expect(APP_SRC).not.toMatch(/_propertiesRefreshTimer\s*=\s*setTimeout\([^)]*400/);
+  });
+
+  test('el handler pide el refresco por el puente (no lo ejecuta directo)', () => {
+    expect(REALTIME_CODE).toContain('window.__BH.schedulePropertiesRefresh');
+  });
+
+  test('coalesce: 5 pedidos seguidos ⇒ 1 refresco inmediato + 1 trailing', async ({ page }) => {
+    const r = await page.evaluate((block) => {
+      window.logError = window.logError || function () {};
+      window.__BH = { loadProperties: function () { window.__CALLS = (window.__CALLS || 0) + 1; } };
+      window.currentSection = 'tab-propiedades';
+      window.__CALLS = 0;
+      const api = new Function(block + '\nreturn { schedulePropertiesRefresh };')();
+      for (let i = 0; i < 5; i++) api.schedulePropertiesRefresh();
+      return { calls: window.__CALLS };
+    }, APP_SRC.slice(APP_SRC.indexOf(PROPS_START), APP_SRC.indexOf(PROPS_END)));
+    /* Leading edge: 1 sola recarga inmediata (no 5) */
+    expect(r.calls).toBe(1);
+    await page.waitForTimeout(3200);
+    const after = await page.evaluate(() => window.__CALLS);
+    /* Trailing: a los 3 s una recarga más (y ninguna más) */
+    expect(after).toBe(2);
+  });
+
+  test('no refresca si el usuario no está en la tab Propiedades', async ({ page }) => {
+    const r = await page.evaluate((block) => {
+      window.logError = window.logError || function () {};
+      window.__BH = { loadProperties: function () { window.__CALLS2 = (window.__CALLS2 || 0) + 1; } };
+      window.currentSection = 'tab-leads';
+      window.__CALLS2 = 0;
+      const api = new Function(block + '\nreturn { schedulePropertiesRefresh };')();
+      api.schedulePropertiesRefresh();
+      return { calls: window.__CALLS2 };
+    }, APP_SRC.slice(APP_SRC.indexOf(PROPS_START), APP_SRC.indexOf(PROPS_END)));
+    expect(r.calls).toBe(0);
+  });
+
+  test('no refresca con la pestaña oculta y recupera al volver (catch-up)', async ({ page }) => {
+    await page.evaluate((block) => {
+      window.logError = window.logError || function () {};
+      window.__BH = { loadProperties: function () { window.__CALLS3 = (window.__CALLS3 || 0) + 1; } };
+      window.currentSection = 'tab-propiedades';
+      window.__CALLS3 = 0;
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      window.__api = new Function(block + '\nreturn { schedulePropertiesRefresh };')();
+      window.__api.schedulePropertiesRefresh();
+    }, APP_SRC.slice(APP_SRC.indexOf(PROPS_START), APP_SRC.indexOf(PROPS_END)));
+    const oculto = await page.evaluate(() => window.__CALLS3);
+    expect(oculto).toBe(0);
+    const visible = await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      return window.__CALLS3;
+    });
+    expect(visible).toBe(1);
+  });
+});
+
 test.describe('RELA realtime — handler real', () => {
   test('un cambio en rela_listings dispara los tres refrescos (sin tocar filas del CRM)', async ({ page }) => {
     const res = await page.evaluate((code) => {
@@ -103,7 +177,14 @@ test.describe('RELA realtime — handler real', () => {
       window.removeTasacionRow = stub('removeTasacionRow');
       window.scheduleBadgeRefresh = stub('scheduleBadgeRefresh');
       window.handleRealtimeStatus = function () {};
-      window.__BH = { loadProperties: stub('loadProperties') };
+      /* El refresco de Propiedades pasa por el THROTTLE (bloque
+         PROPS-REFRESH:START): el handler pide el refresco, no lo ejecuta.
+         El throttle vive en el IIFE y se expone por window.__BH. */
+      window.schedulePropertiesRefresh = stub('schedulePropertiesRefresh');
+      window.__BH = {
+        loadProperties: stub('loadProperties'),
+        schedulePropertiesRefresh: window.schedulePropertiesRefresh,
+      };
       window.adminApp = { refreshRelaPanel: stub('refreshRelaPanel') };
 
       let handler = null;
@@ -127,7 +208,7 @@ test.describe('RELA realtime — handler real', () => {
     await page.waitForTimeout(900);
     const stubs = await page.evaluate(() => window.__CORE_STUBS.slice());
     expect(stubs).toContain('refreshRelaPanel');
-    expect(stubs).toContain('loadProperties');
+    expect(stubs).toContain('schedulePropertiesRefresh');
     expect(stubs).toContain('scheduleBadgeRefresh');
     expect(stubs).not.toContain('upsertPropertyRow');
   });
