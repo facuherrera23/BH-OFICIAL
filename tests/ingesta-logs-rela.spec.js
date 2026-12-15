@@ -204,6 +204,22 @@ test.describe('VACUUM FULL fuera de pg_cron (rediseño 15/12/2026)', () => {
     expect(WORKFLOW).toContain('secrets.SUPABASE_PROJECT_REF');
   });
 
+  test('el YAML del workflow es parseable (el 15/12 lo deployed roto)', () => {
+    /* BUG REAL: `name: VACUUM FULL (fuera de transaccion: /database/query …)`
+       tiene un ": " SIN comillas ⇒ YAML inválido ⇒ GitHub no parsea el
+       workflow, lo registra con trigger `push` por defecto y lo falla SIN
+       jobs ("This run likely failed because of a workflow file issue").
+       El workflow se desplegaba roto y nadie lo veía (el VACUUM FULL del
+       domingo no iba a correr nunca).
+       REGLA: todo valor con ": " va entre comillas. */
+    const malas = WORKFLOW.split('\n')
+      .map((l, i) => ({ n: i + 1, l }))
+      .filter(({ l }) => /^\s*-\?\s*(name|run|uses|env):\s+[^'"|>#].*:\s/.test(l));
+    expect(malas.map((m) => `${m.n}: ${m.l.trim()}`)).toEqual([]);
+    /* y el nombre del step va entre comillas (el caso exacto del bug) */
+    expect(WORKFLOW).toContain("name: 'VACUUM FULL (fuera de transaccion:");
+  });
+
   test('el script consulta la lista y compacta tabla por tabla (una request por VACUUM)', () => {
     expect(SCRIPT).toContain('public.bh_vacuum_full_targets()');
     expect(SCRIPT).toContain('VACUUM (FULL, ANALYZE)');
