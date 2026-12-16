@@ -269,7 +269,10 @@
      `lead_followup_overdue` traen en `evidence` el lead, el agente y la fecha
      de vencimiento: se trasladan a `lead_tasks` (misma tabla que usa el CRM).
      El ID de la alerta queda como marca en `description` para no duplicar
-     aunque el usuario haga doble clic antes de que recargue la lista. */
+     aunque el usuario haga doble clic antes de que recargue la lista.
+     16/12/2026 — Si el lead YA tiene una gestión viva, NO se crea una
+     segunda tarea (era la doble gestión del dueño: "tengo que ingresar a
+     dos gestiones a darle completado"). La alerta se apoya en la tarea real. */
   async function alertToTask(alert) {
     var ev = (alert && alert.evidence && typeof alert.evidence === 'object') ? alert.evidence : {};
     var leadId = ev.lead_id || null;
@@ -277,7 +280,48 @@
     var marca = '[alert:' + alert.id + ']';
     var prev = await db().from('lead_tasks').select('id').eq('lead_id', leadId).like('description', '%' + marca + '%').limit(1);
     if (prev.error) throw prev.error;
-    if (prev.data && prev.data.length) return prev.data[0].id;
+    if (prev.data && prev.data.length) return { taskId: prev.data[0].id, yaCubierta: false };
+
+    /* Follow-up vencido: si el lead tiene una gestión viva, ésa es la gestión
+       (no se duplica). Sólo se crea la tarea si el lead no tiene ninguna. */
+    if (alert.alert_type === 'lead_followup_overdue') {
+      var viva = await db().from('lead_tasks').select('id, title, due_at')
+        .eq('lead_id', leadId)
+        .in('status', ['pendiente', 'en_progreso'])
+        .not('due_at', 'is', null)
+        .order('due_at', { ascending: true })
+        .limit(1);
+      if (viva.error) throw viva.error;
+      if (viva.data && viva.data.length) {
+        var existente = viva.data[0];
+        try {
+          await db().from('supervision_alerts').update({
+            status: 'assigned',
+            assigned_at: new Date().toISOString(),
+            notes: 'Cubierto por la tarea ' + existente.id + ' — la gestión sigue en la tarea del lead (no se duplica)'
+          }).eq('id', alert.id);
+        } catch (_) { /* best-effort */ }
+        return { taskId: existente.id, yaCubierta: true, titulo: existente.title || '' };
+      }
+    }
+
+    /* Tarea escalada (vencida hace >7 días): la tarea que originó la alerta
+       suele seguir viva —crear otra igual es la misma doble gestión. Sólo se
+       crea si la original ya no existe. */
+    if (alert.alert_type === 'task_overdue_escalated' && ev.task_id) {
+      var esc = await db().from('lead_tasks').select('id, title, status').eq('id', ev.task_id).maybeSingle();
+      if (esc.error) throw esc.error;
+      if (esc.data && esc.data.status !== 'completada' && esc.data.status !== 'cancelada') {
+        try {
+          await db().from('supervision_alerts').update({
+            status: 'assigned',
+            assigned_at: new Date().toISOString(),
+            notes: 'Cubierto por la tarea ' + esc.data.id + ' — la gestión sigue en la tarea original (no se duplica)'
+          }).eq('id', alert.id);
+        } catch (_) { /* best-effort */ }
+        return { taskId: esc.data.id, yaCubierta: true, titulo: esc.data.title || '' };
+      }
+    }
 
     var due = ev.due_at && !isNaN(Date.parse(ev.due_at)) ? new Date(ev.due_at).toISOString() : null;
     var uid = await currentUid();
@@ -307,7 +351,7 @@
         notes: 'Convertida en tarea ' + (taskId || '')
       }).eq('id', alert.id);
     } catch (_) { /* la tarea es lo importante */ }
-    return taskId || true;
+    return { taskId: taskId || true, yaCubierta: false };
   }
 
   async function fetchEntityHistory(entityLabel) {
@@ -1772,8 +1816,14 @@
         if (!alerta) return;
         taskBtn.disabled = true;
         taskBtn.style.opacity = '0.5';
-        alertToTask(alerta).then(function() {
-          if (window.__BH && window.__BH.showToast) window.__BH.showToast('Tarea creada en el CRM desde la alerta.', 'success');
+        alertToTask(alerta).then(function(res) {
+          /* 16/12/2026 — Si el lead ya tenía una gestión viva, NO se crea una
+             segunda: la alerta se apoya en la tarea real (una sola gestión). */
+          var yaCubierta = !!(res && res.yaCubierta);
+          var msg = yaCubierta
+            ? 'El lead ya tiene una tarea pendiente: «' + String((res && res.titulo) || '').substring(0, 80) + '». No se creó otra.'
+            : 'Tarea creada en el CRM desde la alerta.';
+          if (window.__BH && window.__BH.showToast) window.__BH.showToast(msg, yaCubierta ? 'info' : 'success');
           loadAlerts();
           refreshAlertsBadge();
           if (window.BH_CRM && window.BH_CRM.refresh) window.BH_CRM.refresh();

@@ -194,6 +194,45 @@ test.describe('CRM — el panel del lead abre (guard de ReferenceError)', () => 
     expect(errores).toEqual([]);
   });
 
+  test('SEGUIMIENTO: el follow-up vencido cancelado NO aparece en el feed del lead', async ({ page }) => {
+    // 16/12/2026 — El dueño: "tengo que ingresar a dos gestiones a darle
+    // completado" (Stefano). La causa: el cron `crm-operacion-proactiva`
+    // creaba una tarea auto-generada "Follow-up vencido: <nombre>" que
+    // DUPLICABA la gestión real del lead. Ahora esas tareas se cancelan y
+    // no se muestran: el lead queda con UNA sola gestión (la real, que ya
+    // aparece en rojo como vencida).
+    const errores = await boot(page);
+    await page.evaluate(() => {
+      window.BH_CRM.open('22222222-2222-2222-2222-222222222222');
+    });
+    await page.waitForFunction(() => {
+      const p = document.getElementById('crmSidePanel');
+      return !!p && p.innerHTML.indexOf('Lead Con Sugerencias') !== -1;
+    }, { timeout: 10000 });
+    await page.click('#crmSidePanel [data-crm-tab="tasks"]');
+    await page.waitForTimeout(200);
+
+    const estado = await page.evaluate(() => {
+      const p = document.getElementById('crmSidePanel');
+      const feed = p.querySelector('#crmTab-tasks .crm-timeline--seguimiento');
+      return {
+        texto: feed ? feed.textContent : '',
+        tareas: feed ? feed.querySelectorAll('.crm-tl-task').length : 0,
+        titulos: feed ? Array.from(feed.querySelectorAll('.crm-tl-task-head strong')).map((e) => e.textContent.trim()) : [],
+        badge: (p.querySelector('#crmSegTareasBadge') || {}).textContent || ''
+      };
+    });
+
+    // La tarea real sigue visible…
+    expect(estado.titulos).toEqual(['Llamar a seguir']);
+    expect(estado.texto).toContain('Llamar a seguir');
+    // …y el follow-up vencido cancelado NO (ni como tarea ni como texto).
+    expect(estado.texto).not.toContain('Follow-up vencido');
+    expect(estado.tareas).toBe(1);
+    expect(estado.badge).toContain('1 tarea abierta');
+    expect(errores).toEqual([]);
+  });
+
   test('guard estático: todo identificador asignado está declarado en su scope', async () => {
     // Análisis real de scopes con acorn (el parser de V8, incluido en Node).
     // Detecta la clase de bug del 2026-11-27 en TODOS los assets/js, no sólo

@@ -104,7 +104,10 @@ test.describe('Operación diaria — alertas de supervisión', () => {
     expect(sup).toContain('sup-alert-task');
     expect(sup).toContain('var taskBtn = ev.target.closest(\'.sup-alert-task\')');
     // Sin onclick inline (CSP) y con feedback visible.
-    expect(sup).toContain("window.__BH.showToast('Tarea creada en el CRM desde la alerta.'");
+    // 16/12/2026 — el toast es condicional: si el lead YA tiene una gestión
+    // viva, no se crea otra tarea y se avisa por qué (una sola gestión).
+    expect(sup).toContain("'Tarea creada en el CRM desde la alerta.'");
+    expect(sup).toContain('window.__BH.showToast(msg,');
   });
 });
 

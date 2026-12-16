@@ -131,7 +131,18 @@
       }
     ],
     lead_tasks: [
-      { id: 'tarea-1', lead_id: '22222222-2222-2222-2222-222222222222', title: 'Llamar a seguir', status: 'pendiente', due_at: '2026-11-27T12:00:00Z' }
+      { id: 'tarea-1', lead_id: '22222222-2222-2222-2222-222222222222', title: 'Llamar a seguir', status: 'pendiente', due_at: '2026-11-27T12:00:00Z' },
+      /* 16/12/2026 — El "follow-up vencido" auto-generado (marca [alert:<id>])
+         ya cancelado NO debe aparecer en el feed del lead: duplicaba la
+         gestión real y el dueño tenía que completar dos veces. */
+      {
+        id: 'tarea-follow-vencido', lead_id: '22222222-2222-2222-2222-222222222222',
+        title: 'Follow-up vencido: Lead Con Sugerencias',
+        description: '[alert:11111111-2222-3333-4444-555555555555] El seguimiento de Lead Con Sugerencias venció el 25/11/2026 10:00.',
+        status: 'cancelada', due_at: '2026-11-25T13:00:00Z',
+        completed_at: '2026-12-16T10:00:00Z',
+        completed_note: 'Follow-up vencido duplicado: cancelado para no duplicar la gestión del lead (16/12/2026).'
+      }
     ],
     owners: [], owner_tasks: [], visit_surveys: [], lead_offers: [],
     /* RPC de sola lectura que alimenta "Mi día" y la bandeja de siguiente

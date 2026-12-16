@@ -6910,6 +6910,17 @@ function showEditTaskModal(task, leadId, panel) {
    LÍNEA DE TIEMPO UNIFICADA -- actividades + visitas + tareas
    "Lo que está pasando" en un solo feed cronológico.
    ============================================================ */
+
+/* 16/12/2026 — El "follow-up vencido" auto-generado (tarea con la marca
+   `[alert:<id>]`) duplicaba la gestión real del lead: el dueño tenía que
+   completar DOS veces el mismo lead. Ahora se cancela (status='cancelada')
+   y NO se muestra en el lead: queda la tarea real del agente, que ya
+   aparece en rojo como vencida. Las tareas canceladas a mano siguen
+   visibles (son historial del agente). */
+function esTareaFollowVencidoCancelada(t) {
+  return !!(t && t.status === 'cancelada' && typeof t.description === 'string' && t.description.indexOf('[alert:') !== -1);
+}
+
 function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx, dateRange) {
   var taskStatusLbl = (window.CrmTasks && window.CrmTasks.statusLabels) || { pendiente: 'Pendiente', en_progreso: 'En progreso', completada: 'Completada', cancelada: 'Cancelada' };
   var taskPrioLbl = (window.CrmTasks && window.CrmTasks.priorityLabels) || { baja: 'Baja', media: 'Media', alta: 'Alta', urgente: 'Urgente' };
@@ -6976,6 +6987,9 @@ function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx, dateRange) {
     });
   });
   (tasks || []).forEach(function (t) {
+    /* 16/12/2026 — Los follows vencidos cancelados no van al feed (ver
+       `esTareaFollowVencidoCancelada`): el lead queda con UNA sola gestión. */
+    if (esTareaFollowVencidoCancelada(t)) return;
     /* P1-6: una tarea suspendida (lead en espera) no se overdue ni se pospone:
        está colgada a propósito hasta que el lead vuelva. */
     var suspendido = t.status === 'en_espera';

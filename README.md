@@ -79,9 +79,9 @@
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **220** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **113** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
-| Suite E2E | **1.402 passed · 3 skipped · 0 failed** (1.405 tests, corrida completa del 16/12/2026) | `npm test` |
+| Migraciones SQL | **221** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **114** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
+| Suite E2E | **1.411 passed · 3 skipped · 0 failed** (1.414 tests, corrida completa del 16/12/2026) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -207,7 +207,7 @@
 | **Chat** | Zernio (WhatsApp, Instagram, Facebook, Web) |
 | **Medición** | Cloudflare Web Analytics (beacon) + **first-party** sin cookies (`page_events`) + GA4/Clarity sólo con consentimiento `'all'` |
 | **Deploy** | Cloudflare Pages (estático) + Supabase Edge Functions |
-| **Testing** | Playwright (E2E, 107 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
+| **Testing** | Playwright (E2E, 114 specs) + `node --test` (unitarios) + harnesses de browser con cliente Supabase falso |
 | **CI/CD** | GitHub Actions (`deploy.yml` + `ficha-generate.yml`) |
 
 ---
@@ -406,9 +406,9 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 214 migraciones SQL versionadas
+│   └── migrations/               # 221 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (108 specs + 6 unitarios + 17 harnesses browser)
+├── tests/                        # Suite E2E Playwright (114 specs + 8 unitarios + 18 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -1140,6 +1140,30 @@ pestaña abierta puede seguir con el código viejo hasta que se recargue o pase 
 ⇒ La **medición final de 24 h completa** la hace la automation `aut_27b50af26001uuuDfaoyfiK5CN` el 16/12 a
 las 16:45 ART (ventana completa con los 3 fixes vivos); sus números reales se anotan en el changelog de este
 README. El **monitor diario recalibrado** es la v5 (`aut_27c55a54a0011YrerxDj2OSn6o`).
+
+**📉 MEDICIÓN POST-DEPLOY DE 24 h COMPLETOS (16/12/2026, ventana con los 3 fixes vivos):**
+
+| | línea base 15/12 (24 h) | **post-deploy (24 h)** | Δ |
+|---|---|---|---|
+| eventos totales | 115.849 | **50.822** | **−56 %** |
+| MB de mensajes | ~40 MB | **11,6 MB** | **−28,4 MB** |
+
+Desglose por fuente (24 h): `edge_logs` **35.760 ev / 10,20 MB** · `function_logs` **7.446 ev / 0,93 MB** ·
+`postgres_logs` **5.370 ev / 0,26 MB** · `function_edge_logs` **1.740 ev / 0,13 MB** · `auth_audit_logs`
+**98 ev / 0,05 MB** · `auth_logs` **121 ev / 0,04 MB**.
+
+**RELA — escrito por el cron (medido en producción el 16/12):** desde el deploy del `rela-sync` (15/12
+**19:36:45 UTC**) se escribieron **2 filas** de `rela_listings` (de 47 totales: 16/12 07:40 y 16/12 15:10) ⇒
+**2 escrituras en 24 h**, contra las **25 por corrida** (≈3.600/día) del código viejo. `max(last_sync_at)` =
+16/12 15:10:10 y **46 de 47 filas conservan su `last_sync_at` original** ⇒ la tabla dejó de ser un disparador de
+realtime. El **heartbeat global** (`rela_config.last_sync_at`) **sí avanza**: 16/12 **19:50:12** ⇒ la corrida
+corre, pero **no escribe**. Las 2 escrituras son avisos que **cambiaron de verdad** (no ruido).
+
+**¿La ingesta bajó? Sí — y no viene de otro producer** (búsqueda de producers alternativas en las 24 h previas):
+`ml_webhook_events` **0 eventos** (el eco autoalimentado no volvió; antes ~6.394 `items`/día) · `ml_sync_queue`
+**0 jobs** en 24 h y **0 pendientes** (0 propiedades en cola) · `rate_limit_logs` **517 filas/24 h** (el único
+registro que sigue creciendo, pero es de ruido bajo y controlable, no un disparador de realtime). El panel
+servido en producción ya trae el `admin-app.js?v=809+` con el throttle ⇒ **no hace falta tocar nada más**.
 
 ### Índices y límites (migración `20261117000001`)
 
@@ -2398,6 +2422,62 @@ El módulo se contradecía según **dónde** se cerraba una visita. Hoy hay **un
 Chromium contra un cliente Supabase falso — `tests/helpers/encuesta-desde-lead-harness.html`: visita `en_curso` → cierra +
 manda, visita `completada` → manda sin preguntar, sin visita → explica y no manda). El fake `fake-postgrest.js` ahora
 distingue `maybeSingle()` de `single()` (como PostgREST: `maybeSingle` no da error con 0 filas).
+
+### ⚡ 16/12/2026 — el follow vencido **no duplica** la gestión del lead (una sola cosa por lead)
+
+> Pedido del empleador: *"acordate de sacarle al lead, que se cargue un follow de vencimiento o que se cargue como
+> nota, sin fecha gestion, porque sino tengo que ingresar a dos gestiones a darle completado, ej. Stefano, tengo más
+> actividades de cosas vencidas que de gestiones"*.
+
+**Causa raíz (medida en producción, sólo lectura):** el cron `crm-operacion-proactiva` (`30 14 * * *` = 11:30 ART)
+llama a `crm_alertas_a_tareas()`, que convertía **cada** alerta `lead_followup_overdue` en una tarea **NUEVA** de
+`lead_tasks` titulada *"Follow-up vencido: <nombre>"* — **aunque el lead ya tuviera su tarea real**. Medición:
+**47 tareas auto-generadas** (34 completadas + 13 pendientes + 0 canceladas); de las **13 pendientes**, **10 duplicaban**
+otra gestión viva (1 lead duplicado 2 veces), **2 leads no tenían ninguna otra gestión** y **1 estaba cubierta**.
+Además, la RPC `crm_queue_followup_alerts()` abría la alerta aunque el lead tuviera una tarea vencida ⇒ el bucle se
+alimentaba solo. Caso medido (**Stefano**, `f9002cfa…`, RELA, `visita_realizada`): 15 actividades, 1 visita
+completada, la nota *"Follow-up vencido: stefano"* y su tarea real *"Ver si su cliente mantiene interes o rechazar"*
+⇒ **dos gestiones para el mismo lead**.
+
+**Decisión del dueño** (elegida explícitamente): (1) las 13 follows pendientes → **cancelarlas y sacarlas del lead**
+(UPDATE reversible, **0 borrados**); (2) los leads **sin ninguna otra gestión** → que el follow quede como **nota sin
+fecha de gestión**; (3) las **34 notas viejas** `"Follow-up vencido: …"` (el registro de lo que hizo el agente) →
+**dejarlas**.
+
+**Fix (3 capas, migración `20261216000001_follow_vencido_unico.sql` — aplicada en producción ANTES del push):**
+
+1. **`crm_queue_followup_alerts()`** deja de abrir alerta si el lead **ya tiene una tarea vencida** (`not exists` sobre
+   `lead_tasks` con `due_at <= now()`), y resuelve las alertas cuyo lead ya no necesita seguimiento (terminal, `en_espera`
+   o `next_followup_at` al día).
+2. **`crm_alertas_a_tareas()`** **ya NO inserta en `lead_tasks`**: si el lead tiene una gestión viva, la alerta **se apoya
+   en ella** (`status='assigned'` + `notes='Cubierto por la tarea …'`) y recalcula `next_followup_at` con la tarea real;
+   si **no** tiene ninguna, el follow vencido queda como **nota** (`lead_activities`, `activity_type='note'`,
+   `title='Seguimiento vencido'`, texto *"… Queda como nota, sin fecha de gestión."*), el lead sale de la cola
+   (`next_followup_at = NULL`) y la alerta se resuelve. Es **idempotente** (no duplica la nota).
+3. **Limpieza de lo que quedó vivo** (UPDATE, **0 DELETE / 0 TRUNCATE / 0 DROP**): cancela las follows auto pendientes
+   (`status='cancelada'` + `completed_note` explicativo), crea **1 nota por lead sin otra gestión**, recalcula
+   `next_followup_at` con la gestión real y deja traza en `audit_log` (`action='lead_follow_vencido_limpieza'`).
+   Las dos RPCs siguen `SECURITY DEFINER` con `search_path=''` + `REVOKE PUBLIC/anon/authenticated` + `GRANT service_role`
+   (verificado: anon ✗ · authenticated ✗ · service_role ✓).
+
+**Cliente (2 fixes, para que no vuelva a pasar):** `admin-crm.js` (`buildUnifiedTimeline`) **no muestra** las follows
+vencidas ya canceladas (helper `esTareaFollowVencidoCancelada`: `status='cancelada'` + marca `[alert:`) ⇒ las tareas
+**canceladas a mano** siguen visibles (son historial del agente); `admin-supervision.js` (`alertToTask`) **no crea una
+segunda gestión** al convertir una alerta: si el lead ya tiene una tarea viva, la alerta se apoya en ella y el toast
+explica *"El lead ya tiene una tarea pendiente… No se creó otra."* (idem para `task_overdue_escalated`, que tiene el
+mismo bug).
+
+**Verificado en producción (16/12/2026):** **13 follows canceladas** · **0 follows vivas** · **4 notas "Seguimiento
+vencido"** (3 de la limpieza + 1 de la corrida de verificación) · **0 alertas `lead_followup_overdue` abiertas**
+(211 resueltas) · las **34 notas viejas conservadas** · traza `audit_log.action='lead_follow_vencido_limpieza'` con
+`{"tareas_canceladas":13,"notas_creadas":3}` · advisor **sin cambios** (anon-SECDEF 18 · `search_path_mutable` 0 ·
+club RLS 23) · la corrida de la RPC en vivo procesó la alerta abierta sin crear ninguna tarea.
+
+**Guards**: `tests/follow-vencido-unico.spec.js` (8 tests: la RPC **no** inserta tareas, la nota sin fecha de gestión,
+la cola no pide lo que la tarea ya dice, limpieza **sin DELETE** + con traza, permisos, el filtrado del feed y el
+no-duplicado de Supervisión) + test **conductual** en `tests/crm-lead-panel.spec.js` (el feed real en Chromium con el
+`admin-crm.js` REAL: con una follow cancelada mockeada, la tarea real sigue visible y el feed **no** contiene
+"Follow-up vencido").
 
 ---
 
@@ -3671,6 +3751,9 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-16 | — | **CRM: el follow-up vencido deja de duplicar la gestión del lead (una sola cosa por lead)** (pedido textual: *"acordate de sacarle al lead, que se cargue un follow de vencimiento o que se cargue como nota, sin fecha gestion, porque sino tengo que ingresar a dos gestiones a darle completado, ej. stefano, tengo más actividades de cosas vencidas que de gestiones"*). **Diagnóstico (medido en producción, sólo lectura)**: el cron `crm-operacion-proactiva` (11:30 ART) → `crm_alertas_a_tareas()` convertía **cada** alerta `lead_followup_overdue` en una tarea **NUEVA** "Follow-up vencido: \<nombre\>" — **aunque el lead ya tuviera su tarea real** ⇒ **47 tareas auto-generadas** (34 completadas + 13 pendientes), de las cuales **10 de las 13 pendientes duplicaban** otra gestión viva (1 lead duplicado 2 veces, 2 leads sin ninguna otra gestión); `crm_queue_followup_alerts()` además abría la alerta aunque el lead tuviera una tarea vencida ⇒ el bucle se alimentaba solo. Caso medido (**Stefano**, `f9002cfa…`, RELA): 15 actividades, 1 visita completada, la nota "Follow-up vencido: stefano" **y** su tarea real ⇒ **dos gestiones para el mismo lead**. **Decisión del dueño**: (1) las 13 follows pendientes → **cancelarlas y sacarlas del lead** (UPDATE reversible, **0 borrados**); (2) los leads **sin otra gestión** → el follow queda como **nota sin fecha de gestión**; (3) las **34 notas viejas** "Follow-up vencido: …" (el registro de lo que hizo el agente) → **se dejan**. **Fix (3 capas, migración `20261216000001_follow_vencido_unico.sql` aplicada en producción ANTES del push)**: (a) `crm_queue_followup_alerts()` **no abre alerta** si el lead ya tiene una tarea vencida y resuelve las de leads terminales / `en_espera` / al día; (b) `crm_alertas_a_tareas()` **ya NO inserta en `lead_tasks`** — con gestión viva la alerta **se apoya en ella** (`status='assigned'` + `notes='Cubierto por la tarea …'` + `next_followup_at` recalculado con la tarea real) y sin gestión inserta **1 nota idempotente** ("Seguimiento vencido" · *"… Queda como nota, sin fecha de gestión."*) + `next_followup_at = NULL` + alerta resuelta; (c) **limpieza reversible** (UPDATE, **0 DELETE/TRUNCATE/DROP**): 13 follows canceladas con `completed_note` explicativo, 1 nota por lead sin otra gestión, recálculo de `next_followup_at` y traza `audit_log.action='lead_follow_vencido_limpieza'`. Las 2 RPCs siguen `SECURITY DEFINER` + `search_path=''` + `REVOKE PUBLIC/anon/authenticated` + `GRANT service_role` (verificado: anon ✗ · authenticated ✗ · service_role ✓). **Cliente**: `admin-crm.js` (`buildUnifiedTimeline`) **no muestra** las follows vencidas canceladas (helper `esTareaFollowVencidoCancelada`: `status='cancelada'` + marca `[alert:`) ⇒ las canceladas a mano siguen visibles; `admin-supervision.js` (`alertToTask`) **no crea una segunda gestión** (si el lead tiene tarea viva, la alerta se apoya en ella y el toast lo explica) —idem `task_overdue_escalated`, que tenía el mismo bug—. **Verificado en producción**: 13 follows canceladas · 0 vivas · 4 notas · 0 alertas `lead_followup_overdue` abiertas (211 resueltas) · 34 notas viejas conservadas · advisor sin cambios (18/0/23). **Guards**: `tests/follow-vencido-unico.spec.js` (8 estáticos) + test **conductual** en `tests/crm-lead-panel.spec.js` (feed real en Chromium). |
+| 2026-12-16 | — | **Ingesta de logs: MEDICIÓN POST-DEPLOY de 24 h completos — la tormenta de realtime de RELA está cortada (−56 %)**. Con los 3 fixes vivos (servidor `rela-sync` no escribe si nada cambió · throttle real en `admin-app.js` · token de RELA cacheado), la ventana de **24 h** da **50.822 eventos / 11,6 MB** de mensajes contra la línea base del 15/12 (115.849 ev / ~40 MB) ⇒ **−56 % de eventos y −28,4 MB**. Fuentes: `edge_logs` 35.760 ev / 10,20 MB · `function_logs` 7.446 ev / 0,93 MB · `postgres_logs` 5.370 ev / 0,26 MB · `function_edge_logs` 1.740 ev / 0,13 MB · `auth_audit_logs` 98 ev / 0,05 MB · `auth_logs` 121 ev / 0,04 MB. **RELA escrito desde el deploy** (15/12 19:36:45 UTC): **2 filas** de 47 (16/12 07:40 y 15:10) ⇒ **2 escrituras/24 h** contra las **25 por corrida** (≈3.600/día) del código viejo; `max(last_sync_at)` = 16/12 15:10:10 y **46 de 47 filas conservan su `last_sync_at`** ⇒ la tabla dejó de disparar realtime. El **heartbeat global** (`rela_config.last_sync_at`) avanza: 16/12 19:50:12 ⇒ la corrida corre pero no escribe. **No hay otro producer**: `ml_webhook_events` **0 eventos/24 h** (el eco autoalimentado no volvió), `ml_sync_queue` **0 jobs/24 h y 0 pendientes**, `rate_limit_logs` **517 filas/24 h** (ruido bajo y controlable, no es realtime) ⇒ **la ingesta bajó de verdad**. Monitor diario v5 (`aut_27c55a54a0011YrerxDj2OSn6o`): piso 35 MB/día · aviso >70 · alerta >120. |
+
 | 2026-12-13 | — | **Portal del Propietario ronda 6: se elimina el comparador de propiedades** (pedido del dueño: *"sabes que quiero quitar y recién lo veo el botón para comparar propiedades de este módulo… no lo veo útil en el módulo de portal de propietarios"*). El comparador venía del catálogo público (donde comparar 2 propiedades sí tiene sentido) y en el portal del propietario no aporta nada (el dueño tiene 1 o 2 propiedades y la card expandida ya muestra el detalle completo). Se borra **la función completa**: check circular de cada card (`.cmp-check`), barra flotante de selección (`.compare-bar` con "0/2 seleccionadas" / "Comparar" / "Limpiar"), modal de comparación lado a lado (`showCompareModal` + `.compare-table`) y su CSS muerto (`.compare-bar*`, `.compare-table*`, `.cmp-check*`, `.cmp-go`, `.cmp-clear`, `.compare-close:hover`, `@keyframes bar-up`). ⚠️ El modal de **Consultas** reusaba `.compare-modal` / `.compare-modal-inner` ⇒ **renombrados a `.portal-modal` / `.portal-modal-inner`** (CSS, JS y guards actualizados; el modal de Consultas queda intacto y con nombres propios). `propCardHtml` ya no emite el botón de selección (expandir, lightbox, enlaces a portales y prefetch quedan igual). **Sin cambios de datos ni de RPCs, sin migraciones.** Verificado con Playwright (token Z9FV3): en "Mis Propiedades" → 0 checks, 0 barra, 0 overflow, 0 errores; el modal de Consultas abre con el overlay renombrado (`portal-modal`, fondo `rgba(0,0,0,0.85)`) y lista las consultas. Guard: test "comparar propiedades: eliminado del portal" (exige que no quede rastro de `compareSelection` / `toggleCompare` / `updateCompareBar` / `showCompareModal` / `.cmp-*` / `.compare-*`). |
 | 2026-12-13 | — | **Portal del Propietario ronda 5: rediseño COMPLETO del tab Exclusividad** (pedido del dueño: *"no agregues nada a 'mis propiedades' ahora, sigamos con el apartado de 'exclusividad' quiero que lo mejores totalmente que quede a la altura de los otros 2 apartados"*). Diagnóstico: el tab era **una columna larga de 1.840px** (a 1440px) con un banner de 689px, **3 cajas de countdown** (meses/días/horas), **DOS grids con los MISMOS números** y la timeline suelta al final. Rediseño (mismo contenido, mejor jerarquía, **sin tocar datos ni RPCs**): (1) **hero con UN número grande** (54px) de días restantes — o "días desde que venció" si ya venció, ámbar si faltan ≤30; (2) **KPIs con la variación vs. el período anterior INTEGRADA en cada tarjeta** (+100% con flecha y color) → se elimina el segundo grid que repetía las cifras; (3) **participación en el portfolio con barras y %** (adiós los dos "100%" sueltos); (4) **hitos verticales con estado** (adiós los chips); (5) **2 columnas** (Qué incluye + Eventos | Portfolio + Honorarios + Hitos), 1 columna a ≤980px; (6) **barra de acciones** (WhatsApp · Copiar resumen · Descargar resumen) e impresión a 1 columna sin la barra; (7) **banda de renovación** ámbar/roja para `por_vencer`/`vencida` con CTA "Quiero renovar"; (8) **empty state** con hero, 3 beneficios y CTA "Consultar por exclusividad". **CSS muerto eliminado** (`.excl-banner`, `.excl-countdown*`, `.excl-deltas/.excl-delta*`, `.excl-share-card`, `.excl-stats-grid`, `.excl-semaforo/.sem-*`, `.hitos-row/.hito-chip*`, `.excl-renew-note`, wrapper `.excl-contract`); todo el CSS nuevo en **un bloque único "RONDA 5" al final del 2º `<style>`** (1 sola definición por selector). Verificado con Playwright (token Z9FV3 + exclusividad simulada interceptando la RPC): los 3 estados (activa/por_vencer/vencida) y el empty state real, 0 overflow y 0 errores en 1440/1280/900/360px, 2 columnas a 1440/1280. Guard: describe "ronda 5" (6 tests, uno de ellos **balance de llaves CSS**). **Sin migraciones.** Suite: **1.348 passed · 3 skipped · 0 failed** + 94 unitarios. |
 | 2026-12-13 | — | **Portal del Propietario ronda 4.5: la card de "Mis Propiedades" se abre A TODO el ancho** (reporte del dueño: *"no me gusta cómo se abre; me gustaría que se vea todo a lo ancho… así se ve toda la información de la propiedad"*). La card era un ítem del grid de 330px ⇒ al expandirse el detalle quedaba en una tira angosta de texto minúsculo. Fix: la expandida ocupa **todas las columnas** (`grid-column: 1 / -1`), el header pasa a **fila** (foto 380px + título/precio más grandes) y el detalle se arma en **2 columnas** (`.prop-detail-main` = características/consultas/descripción/calidad/video/actividad · `.prop-detail-side` = galería/alquiler/Compartir/Ver en mapa) — mismo contenido, reordenado. Al expandir **scrollea** al detalle con el offset real del header sticky + barra de tabs (respeta `prefers-reduced-motion`). ≤900px: detalle a 1 columna; ≤640px: header a columna con foto completa. Verificado con Playwright: card abierta = ancho completo de la lista (1192px a 1440px), 2 columnas (620+496), 13 características, 6 fotos, con 4 cards la abierta ocupa la fila entera y las otras 3 quedan de 385px, 0 overflow y 0 errores en 1440/1280/900/360px. Guard: describe "ronda 4.5" (4 tests). **Sin migraciones.** |
