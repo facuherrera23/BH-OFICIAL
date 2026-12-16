@@ -989,6 +989,12 @@ Las tablas de log se **archivan** (tabla `*_archive` espejo) y recién después 
   explícita de 24 h, reporta **MB + eventos + top de fuentes** y **nunca dice "OK" si no midió** (si el parse
   falla o dan 0 eventos → avisa que no pudo medir). Umbrales: **>120 MB/día** = alerta (proyección de ciclo
   >3,6 GB sobre la cuota Pro de 20 GB); **>40 MB/día** = ritmo de free (por si el plan vuelve a degradarse).
+- **Monitor vigente (v5, 16/12/2026): `aut_27c55a54a0011YrerxDj2OSn6o`** (la v4 `aut_25d6c797…` quedó pausada).
+  **Recalibrado con la línea base nueva** post-fix de RELA: piso **35 MB/día con metadata** (el normal medido),
+  aviso desde **70 MB/día** (2× el normal) y **alerta desde 120 MB/día** (se mantiene: 3,4× de margen). Además
+  mide **navegador vs servidor** en `edge_logs` (el indicador de la tormenta de realtime) y **verifica que
+  `rela_listings` no se escriba** (si vuelve a escribir >5 filas en 24 h ⇒ el fix se revirtió y vuelve la
+  tormenta). Regla intacta: **nunca dice "OK" si no midió**.
 - **No es una tormenta de errores**: de los 122k eventos de `edge_logs`, 91k son 200, 15k 204 y 14k 201; sólo
   ~1,7k son 4xx/5xx (988 × 503, 381 × 401, 219 × 500). Es **volumen legítimo** del crono.
 - **Productores (24 h; `edge_logs` = 79 % de los bytes)**: `GET ml_webhook_events` 16.203 (4,22 MB) ·
@@ -1116,14 +1122,24 @@ emitía un evento, y el panel amplificaba cada evento en **~17 recargas COMPLETA
 de las 20:00, `rela_tokens.seq_scan` subió **+1** (antes: ~50 lecturas por corrida) ⇒ el token quedó cacheado
 en memoria. El `admin-app.js` servido en producción (`?v=809`) ya trae el bloque `PROPS-REFRESH` con el throttle
 y el `floorMinute`.
-⇒ **La medición final de 24 h de la ingesta (la que compara contra 115.849 eventos / 40 MB) la hace la
-automation `aut_27b50af26001uuuDfaoyfiK5CN` el 16/12 a las 16:45 ART** (ventana completa con los 3 fixes
-vivos); sus números reales se anotan en el changelog de este README.
 
-> **⚠️ Para que el fix del cliente surta efecto, el navegador tiene que recargar el panel** (el `admin.html`
-> viejo en una pestaña abierta sigue corriendo el código anterior): el `admin-app.js` se sirve con
-> `cache-control: max-age=14400` (4 h) ⇒ una pestaña abierta puede seguir con el JS viejo hasta que se
-> recargue o pase el TTL.
+**Medición del efecto (dos ventanas de 5,3 h, una justo antes del deploy y otra justo después — `query_logs`):**
+
+| | pre-deploy | post-deploy | proyección 24 h |
+|---|---|---|---|
+| eventos totales | 30.659 | **9.505** (−69 %) | 138.833 → **43.042** |
+| MB de mensajes | 9,47 | **1,95** (−79 %) | 42,9 → **8,8 MB/día** |
+| `edge_logs` del **navegador** | 21.750 | **2.817** (−87 %) | ~98k → **~12,8k/día** |
+| `edge_logs` del **servidor** (ML + rate-limit) | 5.200 | **3.245** (−38 %) | ~23,5k → **~14,7k/día** |
+
+⇒ **la tormenta de realtime de RELA está cortada**: el navegador pasó de ~98k a ~13k requests/día. Lo que queda
+del navegador es uso real del panel (`audit_log` 808, `supervision_alerts` 431, `crm_envios` 420, `visits` 347
+en 5,3 h) y lo del servidor es la máquina de sync de ML + el registro de rate-limit.
+⚠️ El **navegador tiene que recargar el panel** para tomar el JS nuevo (`cache-control: max-age=14400` ⇒ una
+pestaña abierta puede seguir con el código viejo hasta que se recargue o pase el TTL).
+⇒ La **medición final de 24 h completa** la hace la automation `aut_27b50af26001uuuDfaoyfiK5CN` el 16/12 a
+las 16:45 ART (ventana completa con los 3 fixes vivos); sus números reales se anotan en el changelog de este
+README. El **monitor diario recalibrado** es la v5 (`aut_27c55a54a0011YrerxDj2OSn6o`).
 
 ### Índices y límites (migración `20261117000001`)
 
