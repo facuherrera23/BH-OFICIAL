@@ -102,7 +102,7 @@
 
   function makeQuery(table, rows, log, opts, store) {
     var filters = [];
-    var head = false, countMode = false, singleMode = false;
+    var head = false, countMode = false, singleMode = false, maybeMode = false;
     var orderCol = null, orderAsc = true, limitN = null, rangeFrom = null, rangeTo = null;
     var op = null, payload = null;
     /* select() DESPUES de una mutacion (.update(...).select('id')) pide las
@@ -135,8 +135,8 @@
       order: function (col, o) { orderCol = col; orderAsc = !o || o.ascending !== false; return q; },
       range: function (from, to) { rangeFrom = from; rangeTo = to; return q; },
       limit: function (n) { limitN = n; return q; },
-      maybeSingle: function () { singleMode = true; return q; },
-      single: function () { singleMode = true; return q; },
+      maybeSingle: function () { singleMode = true; maybeMode = true; return q; },
+      single: function () { singleMode = true; maybeMode = false; return q; },
       then: function (resolve, reject) {
         if (op) {
           if (log) log.push({ op: op, table: table, payload: payload, filters: filters.slice() });
@@ -205,6 +205,14 @@
         var data = head ? [] : out;
         if (singleMode) {
           if (!total) {
+            /* PostgREST: .single() con 0 filas es ERROR; .maybeSingle() NO
+               (devuelve data:null, error:null). El fake las distingue desde
+               el 16/12/2026 (lo que rompía el flujo de encuesta en el
+               harness: ensureSurveyToken usa maybeSingle para "no hay
+               encuesta todavía"). */
+            if (maybeMode) {
+              return Promise.resolve({ data: null, error: null, count: 0 }).then(resolve, reject);
+            }
             return Promise.resolve({ data: null, error: { message: 'No rows found' }, count: 0 }).then(resolve, reject);
           }
           data = data[0];

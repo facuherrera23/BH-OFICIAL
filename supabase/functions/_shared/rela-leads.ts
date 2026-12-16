@@ -188,7 +188,14 @@ async function mergeRelaEventIntoLead(
     await supabase.from('leads').update(patch).eq('id', leadId);
   }
 
-  if (opts.propertyId && opts.propertyId !== lead.property_id) {
+  /* La fila en `lead_properties` es lo que usa el PANEL del lead (pestaña
+     Propiedades, botón "Encuesta", link a la ficha). Antes sólo se insertaba
+     cuando la propiedad era DISTINTA de `leads.property_id` ⇒ en el caso
+     normal (la misma propiedad) NUNCA se vinculaba: 37 de los 42 leads con
+     property_id quedaron sin fila (ML 22/22, RELA 14/18) y el panel decía
+     "Sin propiedades vinculadas" (bug real medido el 16/12/2026).
+     Ahora se vincula siempre que no exista la fila. */
+  if (opts.propertyId) {
     const { data: link } = await supabase
       .from('lead_properties')
       .select('lead_id, property_id')
@@ -275,6 +282,20 @@ export async function ingestRelaContact(
     .select('id')
     .single();
   if (error) throw error;
+  /* La propiedad consultada queda VINCULADA al lead (fila en lead_properties):
+     el panel del lead la lee de ahí (pestaña Propiedades, botón "Encuesta",
+     link a la ficha). Antes sólo se guardaba en `leads.property_id` ⇒ el
+     panel decía "Sin propiedades vinculadas" (bug real medido el 16/12/2026).
+     Best-effort: si falla, el lead ya está creado y el merge lo reintenta. */
+  if (propertyId) {
+    try {
+      await supabase.from('lead_properties').insert({
+        lead_id: String(lead.id),
+        property_id: propertyId,
+        created_at: new Date().toISOString(),
+      });
+    } catch (e) { /* vinculación best-effort */ }
+  }
   /* SLA: el lead RELA nace con tarea "Primer contacto" (120 min) y
      next_followup_at. Igual que ML/web/redes. Best-effort (no lanza). */
   await ensureFirstContactTask(supabase, String(lead.id), {

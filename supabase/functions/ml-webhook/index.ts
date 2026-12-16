@@ -459,9 +459,14 @@ async function mergeMlEventIntoLead(
         }
     }
 
-    /* Propiedad adicional: la misma persona consultó otra publicación — queda
-       vinculada al MISMO lead (no se crea otra fila en la tabla leads). */
-    if (opts.propertyId && opts.propertyId !== lead.property_id) {
+    /* La propiedad queda VINCULADA al lead (fila en lead_properties): es lo
+       que lee el PANEL del lead (pestaña Propiedades, botón "Encuesta", link
+       a la ficha). Antes sólo se insertaba cuando la propiedad era DISTINTA
+       de `leads.property_id` ⇒ en el caso normal (la misma) nunca se
+       vinculaba: los 22 leads ML con property_id quedaron sin fila y el
+       panel decía "Sin propiedades vinculadas" (bug real medido el
+       16/12/2026). Ahora se vincula siempre que no exista la fila. */
+    if (opts.propertyId) {
         const { data: link } = await supabase
             .from('lead_properties')
             .select('lead_id, property_id')
@@ -796,6 +801,21 @@ async function handleVisLeads(payload: MlWebhookPayload): Promise<void> {
         if (!created.data?.id) throw new Error('lead_create vis: sin id devuelto');
         const createdId = created.data.id;
         newLead = { id: createdId };
+        /* La publicación consultada queda VINCULADA al lead (fila en
+           lead_properties): el panel del lead la lee de ahí (pestaña
+           Propiedades, botón "Encuesta", link a la ficha). Antes sólo se
+           guardaba en `leads.property_id` ⇒ "Sin propiedades vinculadas"
+           (bug real medido el 16/12/2026). Best-effort: el lead ya está
+           creado y el merge lo reintenta. */
+        if (propertyId) {
+            try {
+                await supabase.from('lead_properties').insert({
+                    lead_id: createdId,
+                    property_id: propertyId,
+                    created_at: new Date().toISOString(),
+                });
+            } catch (_) { /* vinculación best-effort */ }
+        }
         /* SLA de primer contacto (2026-11-02): el lead ML nace con PLAZO — una
            tarea en la Agenda (vence en 2 h) + next_followup_at, que es lo que
            enciende el badge "tareas vencidas" y el cron de alertas. Sin

@@ -178,8 +178,11 @@ test.describe('Operación diaria — encuesta post-visita automática (28/11)', 
     expect(fn).toContain('popup.location.replace(url)');
     expect(fn).toContain('Pegalo en el chat del lead');
     expect((fn.match(/popup\.close\(\)/g) || []).length).toBe(4); // finalizada, sin WhatsApp, error y SIN VISITA COMPLETADA (1/12)
-    // El botón manual NO pide apertura temprana (no hay doble pestaña).
-    expect(crm).toContain('sendSurveyForProperty(lead, propId, propTitle, panel);');
+    // 16/12/2026: el botón manual del lead ahora abre la pestaña ANTES de los
+    // awaits (popup blocker) y reutiliza esa misma ventana para el link.
+    expect(crm).toContain('async function encuestaDesdeLead(');
+    expect(crm).toContain('sendSurveyForProperty(lead, propId, propTitle, panel, true, popup)');
+    expect(crm).toContain('if (openEarly && !popup) {');
   });
 
   test('el cron cierra el ciclo de las encuestas que nadie respondió', () => {

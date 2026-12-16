@@ -1,0 +1,185 @@
+<!-- Harness para el flujo "Encuesta desde el lead" (admin-crm.js REAL).
+ *
+ * Contexto (16/12/2026, pedido del empleador): "No estoy pudiendo mandar una
+ * encuesta a un cliente, Lucrecia es el lead, la casa es la de calle Tolosa".
+ *
+ * Reproduce el DOM mínimo que renderSide() necesita y corre el módulo REAL
+ * de admin-crm.js contra un cliente Supabase falso (NO toca la base real).
+ *
+ * Fixtures (3 leads):
+ *   · L-ENCUESTA  → visita 'en_curso' (el caso real de Lucrecia: la visita
+ *                    quedó abierta ⇒ antes el botón tiraba un toast de error
+ *                    y NO ofrecía ninguna acción).
+ *   · L-CERRADA   → visita 'completada' (el caso normal: se manda directo).
+ *   · L-SINVISITA → sin visitas (tiene que explicar qué hacer, no fallar).
+ *
+ * Stubs: window.showConfirmDialog (registra y confirma) y window.open
+ * (registra la apertura y las redirecciones → popup blocker).
+ -->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Harness — encuesta desde el lead</title>
+</head>
+<body>
+<section class="tab-module" id="tab-leads">
+  <div class="crm-kpis">
+    <div class="crm-kpi"><span class="crm-kpi-label">Total</span><span class="crm-kpi-value" id="crmKpiTotal">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Nuevos</span><span class="crm-kpi-value" id="crmKpiNuevo">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Ganados</span><span class="crm-kpi-value" id="crmKpiGanado">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Perdidos</span><span class="crm-kpi-value" id="crmKpiPerdido">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Vencidas</span><span class="crm-kpi-value" id="crmKpiVenc">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Próximas 24h</span><span class="crm-kpi-value" id="crmKpiSoon">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Tareas pendientes</span><span class="crm-kpi-value" id="crmKpiPend">0</span></div>
+    <div class="crm-kpi"><span class="crm-kpi-label">Propiedades</span><span class="crm-kpi-value" id="crmKpiProp">0</span></div>
+  </div>
+
+  <div class="crm-filters">
+    <input type="search" id="crmSearch" />
+    <select id="crmStatusFilter"></select>
+    <select id="crmOriginFilter"></select>
+    <select id="crmTipoOperacionFilter"></select>
+    <select id="crmAgentFilter"></select>
+    <span id="crmFollowupWrap"></span>
+    <span id="crmMlUntouchedWrap"></span>
+    <select id="crmOwnerAgentFilter"></select>
+    <select id="crmOwnerExclFilter"></select>
+    <select id="crmOwnerTaskFilter"></select>
+    <select id="crmOwnerStatusFilter">
+      <option value="activos">Estado: activos</option>
+      <option value="inactivos">Estado: desactivados</option>
+      <option value="todos">Estado: todos</option>
+    </select>
+  </div>
+
+  <div id="crmOwnerAlerts" style="display:none;"></div>
+  <div id="crmDupHint" style="display:none;"></div>
+  <div id="crmLeadList"></div>
+  <div class="crm-side-panel" id="crmSidePanel"></div>
+</section>
+
+<div id="dashMiDiaBody"></div>
+
+<p id="crmSubtitle"></p>
+<button id="crmModeToggle"></button>
+<button id="crmTrashToggle"></button>
+<div id="toastMsg" style="display:none;"><span id="toastText"></span></div>
+
+<script src="fake-postgrest.js"></script>
+<script>
+  window.__HARNESS_LOG = [];
+  window.__DIALOGS = [];
+  window.__OPENS = [];
+  window.__REDIRECTS = [];
+  window.__CLOSES = 0;
+
+  window.__FAKE_PG.install({
+    agents: [
+      { id: 'agente-1', full_name: 'Danilo Arbo', email: 'danilo@test.com', role: 'broker', status: 'activo', deleted_at: null }
+    ],
+    leads: [
+      {
+        /* Caso real: visita 'en_curso' → el botón tiene que ofrecer cerrarla. */
+        id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        full_name: 'Lucrecia', email: 'lucrecia@test.com', phone: '3516744170',
+        whatsapp: '3516744170', stage: 'visita_agendada', source: 'rela_zonaprop',
+        assigned_to: 'agente-1', last_contacted_at: null, next_followup_at: null,
+        created_at: '2026-12-08T12:00:00Z', deleted_at: null,
+        property_id: 'prop-1', lead_score: 50, notes: '', ml_lead_id: null
+      },
+      {
+        /* Caso normal: visita completada → se manda directo, sin preguntar. */
+        id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        full_name: 'Cliente Con Visita', email: 'cerrada@test.com', phone: '3515550003',
+        whatsapp: '3515550003', stage: 'visita_realizada', source: 'manual',
+        assigned_to: 'agente-1', last_contacted_at: null, next_followup_at: null,
+        created_at: '2026-12-01T12:00:00Z', deleted_at: null,
+        property_id: 'prop-1', lead_score: 50, notes: '', ml_lead_id: null
+      },
+      {
+        /* Sin visitas: el flujo tiene que explicar qué hacer (no fallar). */
+        id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        full_name: 'Cliente Sin Visita', email: 'sinvisita@test.com', phone: '3515550004',
+        whatsapp: '3515550004', stage: 'calificado', source: 'ml',
+        assigned_to: 'agente-1', last_contacted_at: null, next_followup_at: null,
+        created_at: '2026-12-01T12:00:00Z', deleted_at: null,
+        property_id: 'prop-1', lead_score: 50, notes: '', ml_lead_id: null
+      }
+    ],
+    properties: [
+      {
+        id: 'prop-1', title: 'Casa 2 dormitorios, garaje y patio', property_code: 'DA-P0023',
+        zone: 'Tolosa', property_type: 'casa', rooms: 2,
+        price_usd: 85000, price_currency: 'USD', status: 'venta',
+        is_published: true, deleted_at: null, image_urls: []
+      }
+    ],
+    /* La vinculación que la ingesta RELA/ML NO creaba (bug 16/12/2026):
+       sin esta fila el panel decía "Sin propiedades vinculadas". */
+    lead_properties: [
+      { lead_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', property_id: 'prop-1', created_at: '2026-12-15T00:00:00Z' },
+      { lead_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', property_id: 'prop-1', created_at: '2026-12-15T00:00:00Z' },
+      { lead_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc', property_id: 'prop-1', created_at: '2026-12-15T00:00:00Z' }
+    ],
+    visits: [
+      {
+        id: 'visit-en-curso', lead_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        property_id: 'prop-1', visit_date: '2026-12-14T21:00:00Z',
+        status: 'en_curso', client_name: 'Lucrecia', client_phone: '3516744170',
+        client_email: 'lucrecia@test.com', notes: '', agent_id: 'agente-1',
+        created_by: 'agente-1', deleted_at: null, check_in: '2026-12-15T15:30:00Z', check_out: null
+      },
+      {
+        id: 'visit-completada', lead_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        property_id: 'prop-1', visit_date: '2026-12-10T15:00:00Z',
+        status: 'completada', client_name: 'Cliente Con Visita', client_phone: '3515550003',
+        client_email: 'cerrada@test.com', notes: '', agent_id: 'agente-1',
+        created_by: 'agente-1', deleted_at: null, check_in: '2026-12-10T15:00:00Z', check_out: '2026-12-10T16:00:00Z'
+      }
+    ],
+    visit_surveys: [],
+    lead_activities: [],
+    lead_tasks: [],
+    owners: [], owner_tasks: [], lead_offers: [],
+    __rpc: {}
+  }, window.__HARNESS_LOG, { mutate: true });
+
+  window.currentProfile = { role: 'super_admin', full_name: 'Harness' };
+  window.adminApp = {
+    setOwnerStatus: function () { return Promise.resolve(true); },
+    editOwner: function () { return Promise.resolve(true); },
+    deleteOwner: function () { return Promise.resolve(true); },
+    restoreOwner: function () { return Promise.resolve(true); },
+    navigateTo: function () {}
+  };
+  window.__BH = {
+    logError: function () {},
+    setContext: function () {},
+    showToast: function () {},
+    showConfirmDialog: function () { return Promise.resolve(true); }
+  };
+
+  /* El diálogo del panel: se registra lo que se pregunta y se confirma. */
+  window.showConfirmDialog = function (opts) {
+    window.__DIALOGS.push(opts || {});
+    return Promise.resolve(true);
+  };
+
+  /* El popup: se registra la apertura y la redirección final (wa.me). */
+  window.open = function (url) {
+    window.__OPENS.push(url);
+    return {
+      location: {
+        replace: function (u) { window.__REDIRECTS.push(u); }
+      },
+      close: function () { window.__CLOSES++; }
+    };
+  };
+</script>
+<script src="../../assets/js/admin-crm.js"></script>
+<script>
+  window.__HARNESS_READY = true;
+</script>
+</body>
+</html>

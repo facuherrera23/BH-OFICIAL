@@ -80,8 +80,8 @@
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
 | Migraciones SQL | **220** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **112** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
-| Suite E2E | **1.271 passed · 3 skipped · 0 failed** (1.274 tests, corrida completa del 10/12/2026) | `npm test` |
+| Specs Playwright | **113** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
+| Suite E2E | **1.402 passed · 3 skipped · 0 failed** (1.405 tests, corrida completa del 16/12/2026) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -2267,8 +2267,8 @@ flowchart LR
 
 | Dónde | Comportamiento |
 |---|---|
-| Lead → **Contacto** | 1 propiedad: envía directo · varias: te lleva a la tab Propiedades · 0: deshabilitado |
-| Lead → **tab Propiedades** | Botón por propiedad + chip de estado (Enviada / ✓ Respondida) + 👁 Ver respuestas + 🔄 Reiniciar |
+| Lead → **Contacto** | 1 propiedad: envía directo · varias: abre el selector con el **estado de visita** de cada una (completada / abierta / sin visita) · 0: deshabilitado |
+| Lead → **tab Propiedades** | Botón por propiedad + chip de estado (Enviada / ✓ Respondida) + 👁 Ver respuestas + 🔄 Reiniciar. Con visita **abierta** el botón también aparece: el flujo la cierra y manda la encuesta en el mismo clic |
 | **Agenda → check-out** y Lead → Completar visita | Diálogo "¿Le mandás la encuesta?" en el momento natural |
 | Envío | Copia el link + abre `wa.me` con mensaje pre-armado; sin WhatsApp solo copia. Log en `lead_activities` |
 
@@ -2357,6 +2357,47 @@ El módulo se contradecía según **dónde** se cerraba una visita. Hoy hay **un
    pestaña vía `sendSurveyForProperty(..., popupPre)`.
 
 **Guard**: `tests/visitas-flujo-unico.spec.js` (16 tests: estáticos + conductuales sobre la función real).
+
+### ⚡ 16/12/2026 — la encuesta se manda **desde el lead** en 1 clic
+
+> Pedido del empleador: *"No estoy pudiendo mandar una encuesta a un cliente, Lucrecia es el lead, la casa es la de
+> calle Tolosa"* — la mandaba a mano. Diagnóstico medido en producción (lead `81cb4817…`, DA-P0023 "Casa 2 dormitorios,
+> garaje y patio"): **3 capas, todas reales**.
+
+| # | Capa | Qué pasaba |
+|---|---|---|
+| 1 | **El botón era un callejón sin salida** | Con la visita abierta (`en_curso`, la única de todo el sistema), el botón "Encuesta" tiraba un toast de error y **no ofrecía ninguna acción** (el "Fui" vive en la pestaña "Seguimiento") ⇒ el agente mandaba la encuesta a mano |
+| 2 | **Popup blocker + toast engañoso** | La pestaña de WhatsApp se abría **después** de 2-3 `await` (Chrome la bloqueaba) y el toast decía **siempre** "el navegador bloqueó la pestaña" (`opened = !!popup` ⇒ `false`), aunque la ventana se hubiera abierto bien |
+| 3 | **La propiedad no estaba vinculada** | La ingesta RELA/ML guardaba `leads.property_id` pero **no** creaba la fila en `lead_properties` (que es lo que lee el panel) ⇒ **37 de 42 leads** con `property_id` quedaron sin fila (ML 22/22, RELA 14/18, gvamax 1/1) ⇒ "Sin propiedades vinculadas", sin link a la ficha y sin botón de encuesta |
+
+**Fix (3 capas, sin tocar la regla del dueño):**
+
+1. **`encuestaDesdeLead()`** (helper único en `admin-crm.js`): con visita `completada` → se manda directo; con visita
+   **abierta** (`en_curso`/`confirmada`/`pendiente`, la más reciente) → diálogo del panel *"¿La marcamos como realizada y
+   mandamos la encuesta?"* → cierra la visita con la acción `fui` **delegando en `trasCerrarVisita()`** (el camino único de
+   cierre: la etapa la mueve la DB, la negociación se pregunta con el diálogo y después se manda la encuesta) → **1 clic**.
+   Sin ninguna visita → mensaje claro ("agendá y realizá la visita antes de enviar la encuesta").
+   Los 3 puntos de entrada (Contacto, botón por propiedad, selector de varias) usan el mismo helper.
+2. **La pestaña de WhatsApp se abre en el PRIMER clic** (síncrono, antes de cualquier `await`) y se **reutiliza** por todo
+   el camino (`popupPre` → `trasCerrarVisita` → `sendSurveyForProperty`): una sola pestaña, sin doble tab. El toast ahora
+   refleja el resultado real de `window.open`.
+3. **La vinculación**: `_shared/rela-leads.ts` y `ml-webhook/index.ts` crean la fila en `lead_properties` al crear el lead
+   y el merge la inserta **siempre que no exista** (antes la condición invertida `opts.propertyId !== lead.property_id`
+   hacía que en el caso normal —la misma propiedad— **nunca** se vinculara). Además el panel cuenta la propiedad **directa**
+   del lead (`leads.property_id`) como vinculada y la trae con `property_code`/precio (el fallback viejo usaba `.single()`
+   ⇒ con 0 filas cerraba el panel).
+
+**La regla NO se toca**: la encuesta **sigue exigiendo** una visita `completada` del mismo (lead, propiedad) — el trigger
+`trg_visit_surveys_completed_visit` de la DB es la ley. Lo que cambia es que el botón **resuelve el paso que faltaba**.
+
+**Backfill en producción** (16/12/2026, aditivo, **0 borrados**): **39 filas** en `lead_properties`
+(`ON CONFLICT DO NOTHING` sobre la PK `(lead_id, property_id)`) → quedan **0** leads con `property_id` sin vincular
+(ML 22 · RELA 16 · gvamax 1); traza en `audit_log` (`action='lead_properties_backfill'`, id `9fc19445…`).
+
+**Guard**: `tests/encuesta-desde-el-lead.spec.js` (14 tests: estáticos + **conductuales** con el `admin-crm.js` REAL en
+Chromium contra un cliente Supabase falso — `tests/helpers/encuesta-desde-lead-harness.html`: visita `en_curso` → cierra +
+manda, visita `completada` → manda sin preguntar, sin visita → explica y no manda). El fake `fake-postgrest.js` ahora
+distingue `maybeSingle()` de `single()` (como PostgREST: `maybeSingle` no da error con 0 filas).
 
 ---
 

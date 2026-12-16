@@ -67,7 +67,7 @@ test.describe('Visitas — la etapa la manda la DB, no el JS', () => {
     expect(fn.length).toBeGreaterThan(200);
     expect(fn).not.toMatch(/from\('leads'\)\s*\.update\(\{\s*stage:/);
     expect(fn).not.toContain("stage: 'visita_realizada'");
-    expect(fn).toContain('trasCerrarVisita(v.lead_id, visitId, null)');
+    expect(fn).toContain('trasCerrarVisita(v.lead_id, visitId, null, popupPre || null)');
   });
 
   test('la etapa de una visita completada la mueve el trigger de la DB', () => {

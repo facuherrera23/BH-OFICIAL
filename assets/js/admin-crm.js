@@ -1864,25 +1864,24 @@ function bindContactActions(panel, lead, firstProp, props, visits) {
     });
   }
   /* Encuesta de visita (HOJA DE VISITA): desde Contacto, con 1 propiedad enviá directo;
-     con varias muestra un modal selector para elegir cuál enviar sin quitar propiedades. */
+     con varias muestra un modal selector para elegir cuál enviar sin quitar propiedades.
+     16/12/2026: el botón RESUELVE el paso que faltaba. Antes, si la visita no
+     estaba cerrada, tiraba un toast de error y NO ofrecía ninguna acción (el
+     "Fui" vive en la pestaña "Seguimiento") → callejón sin salida: el agente
+     tenía que mandar la encuesta a mano. Ahora, si hay una visita abierta de
+     esa propiedad, el propio botón ofrece cerrarla (el MISMO camino único de
+     cierre, `trasCerrarVisita`) y mandar la encuesta en el mismo clic. */
   var surveyBtn = panel.querySelector('#crmSurveyBtn');
   if (surveyBtn) {
     surveyBtn.addEventListener('click', function () {
-      if (!props || !props.length) return;
-      /* 1/12 (pedido del dueño): sólo se puede encuestar propiedades con
-         visita COMPLETADA — misma regla que aplica el funnel en
-         sendSurveyForProperty. El picker ya no ofrece las no visitadas. */
-      var visitadas = (props || []).filter(function (p) {
-        return (visits || []).some(function (v) { return v.property_id === p.property_id && v.status === 'completada'; });
-      });
-      if (!visitadas.length) {
-        toast('Ninguna propiedad vinculada tiene visita completada: cerrá una visita ("Fui") antes de encuestar.', 'error');
+      if (!props || !props.length) {
+        toast('Este lead no tiene propiedades vinculadas: vinculá la que se visitó antes de enviar la encuesta.', 'error');
         return;
       }
-      if (visitadas.length === 1) {
-        sendSurveyForProperty(lead, visitadas[0].property_id, visitadas[0].property_title, panel);
+      if (props.length === 1) {
+        encuestaDesdeLead(lead, props[0], panel, visits);
       } else {
-        showSurveyPropertyPicker(lead, visitadas, panel);
+        showSurveyPropertyPicker(lead, props, panel, visits);
       }
     });
   }
@@ -2012,8 +2011,12 @@ async function handoffLead(leadId, agentId, nota) {
 }
 
 /* Modal selector de propiedad para encuesta cuando el lead tiene varias vinculadas.
-   Cada propiedad muestra su estado de encuesta y un botón para enviarla directamente. */
-function showSurveyPropertyPicker(lead, props, panel) {
+   16/12/2026: ya no muestra SÓLO las visitadas — muestra TODAS las vinculadas
+   con su estado de visita (completada / abierta / sin visita) para que el
+   agente no tenga que adivinar cuál era. El botón de cada una va al MISMO
+   flujo (`encuestaDesdeLead`): si la visita está abierta, se cierra y se
+   manda la encuesta en el mismo clic. */
+function showSurveyPropertyPicker(lead, props, panel, visits) {
   /* Cerrar si ya hay uno abierto */
   var old = document.querySelector('.survey-picker-overlay');
   if (old) old.remove();
@@ -2026,16 +2029,24 @@ function showSurveyPropertyPicker(lead, props, panel) {
     '<div class="survey-picker-header">' +
       '<span class="survey-picker-icon"><i class="fas fa-clipboard-list"></i></span>' +
       '<div><h3 class="survey-picker-title">Enviar Encuesta</h3>' +
-      '<p class="survey-picker-subtitle">Elegí la propiedad que visitaste</p></div>' +
+      '<p class="survey-picker-subtitle">Elegí la propiedad de la visita</p></div>' +
     '</div>' +
     '<div class="survey-picker-body">' +
       props.map(function (p) {
+        var completada = (visits || []).some(function (v) { return v.property_id === p.property_id && v.status === 'completada'; });
+        var abierta = !!visitaAbiertaDe(visits, p.property_id);
+        var estado = completada
+          ? '<span style="font-size:10px;color:#00c878;">✓ visita completada</span>'
+          : abierta
+            ? '<span style="font-size:10px;color:#FFB800;">visita sin cerrar → se cierra y se manda</span>'
+            : '<span style="font-size:10px;color:var(--text-dim);">sin visita</span>';
         return '<div class="survey-picker-item" data-prop-id="' + esc(p.property_id) + '" data-prop-title="' + esc(p.property_title || '') + '">' +
           '<div class="survey-picker-info">' +
             '<span class="survey-picker-prop-title">' + esc(p.property_title || 'Propiedad') + '</span>' +
+            '<div>' + estado + '</div>' +
           '</div>' +
-          '<button type="button" class="survey-picker-send-btn" data-survey-picker-send="' + esc(p.property_id) + '" data-survey-picker-title="' + esc(p.property_title || '') + '">' +
-            '<i class="fab fa-whatsapp"></i> Enviar' +
+          '<button type="button" class="survey-picker-send-btn" data-survey-picker-send="' + esc(p.property_id) + '" data-survey-picker-title="' + esc(p.property_title || '') + '"' + (completada || abierta ? '' : ' title="Sin visita de esta propiedad: agendá y realizá la visita antes de enviar la encuesta"') + '>' +
+            '<i class="fab fa-whatsapp"></i> ' + (completada ? 'Enviar' : abierta ? 'Cerrar y enviar' : 'Enviar') +
           '</button>' +
         '</div>';
       }).join('') +
@@ -2057,8 +2068,9 @@ function showSurveyPropertyPicker(lead, props, panel) {
       e.stopPropagation();
       var propId = this.dataset.surveyPickerSend;
       var propTitle = this.dataset.surveyPickerTitle;
+      var prop = { property_id: propId, property_title: propTitle };
       close();
-      sendSurveyForProperty(lead, propId, propTitle, panel);
+      encuestaDesdeLead(lead, prop, panel, visits);
     });
   });
 }
@@ -2128,6 +2140,88 @@ async function visitaCompletada(leadId, propId) {
   } catch (_) { return null; }
 }
 
+/* Visita SIN cerrar de una propiedad: la más reciente entre 'en_curso',
+   'confirmada' y 'pendiente'. Es la que el botón "Encuesta" del lead ofrece
+   cerrar para poder mandar la encuesta (16/12/2026). Puro: trabaja sobre el
+   array de visitas que el panel ya cargó. */
+function visitaAbiertaDe(visits, propId) {
+  var cand = (visits || []).filter(function (v) {
+    return v && v.property_id === propId && (v.status === 'en_curso' || v.status === 'confirmada' || v.status === 'pendiente');
+  });
+  if (!cand.length) return null;
+  cand.sort(function (a, b) {
+    return new Date(b.visit_date || 0).getTime() - new Date(a.visit_date || 0).getTime();
+  });
+  return cand[0];
+}
+
+/* ── ENCUESTA DESDE EL LEAD (16/12/2026): 1 clic y listo ───────────────────
+   El flujo que pidió el empleador: abrir el lead → "Encuesta" → se abre
+   WhatsApp con el link. Antes el botón tiraba un toast de error cuando la
+   visita no estaba cerrada y NO ofrecía ninguna acción (el "Fui" vive en la
+   pestaña "Seguimiento") → el agente tenía que mandar la encuesta a mano.
+   Ahora el botón resuelve el paso que falta:
+     · visita completada → se manda la encuesta (como siempre);
+     · visita abierta    → se ofrece cerrarla (el MISMO camino único de
+       cierre: `trasCerrarVisita` → negociación + encuesta) y se manda en el
+       mismo clic;
+     · sin visita        → mensaje claro (hay que agendar y visitar).
+   La regla del dueño NO se toca: la encuesta se genera recién con la visita
+   `completada` (el trigger de la DB `trg_visit_surveys_completed_visit` sigue
+   siendo la ley). */
+async function encuestaDesdeLead(lead, prop, panel, visits) {
+  if (!lead || !prop || !prop.property_id) return;
+  var propId = prop.property_id;
+  var propTitle = prop.property_title || '';
+  /* La pestaña del WhatsApp se abre en el PRIMER clic (síncrono, antes de
+     cualquier await): el popup blocker de Chrome mata las ventanas abiertas
+     después de una interacción o de un await. Se reutiliza por todo el
+     camino (visita completada → encuesta, o visita abierta → cerrar + enviar)
+     y se cierra sola si al final no se usa. */
+  var popup = null;
+  try { popup = window.open('about:blank', '_blank'); } catch (_) { popup = null; }
+  try {
+    /* 1) Ya hay visita completada de esta propiedad → se manda directo. */
+    var completada = (visits || []).some(function (v) { return v && v.property_id === propId && v.status === 'completada'; });
+    if (completada) {
+      await sendSurveyForProperty(lead, propId, propTitle, panel, true, popup);
+      return;
+    }
+    /* 2) No hay visita completada: si hay una visita ABIERTA, se ofrece cerrarla
+       y mandar la encuesta en el mismo clic. */
+    var abierta = visitaAbiertaDe(visits, propId);
+    if (abierta) {
+      var ok = typeof window.showConfirmDialog === 'function'
+        ? await window.showConfirmDialog({
+            title: 'Cerrar la visita y enviar la encuesta',
+            message: 'La visita del ' + fmtDateTime(abierta.visit_date) + (propTitle ? ' a ' + propTitle : '') + ' todavía no está cerrada.\n\n¿La marcamos como realizada y mandamos la encuesta?',
+            icon: 'fas fa-flag-checkered',
+            confirmText: 'Marcar "Fui" y enviar'
+          })
+        : confirm('¿Marcar la visita como realizada y enviar la encuesta?');
+      if (!ok) { if (popup) { try { popup.close(); } catch (_) {} } return; }
+      /* El MISMO camino único de cierre (negociación + encuesta): se le pasa
+         la pestaña ya abierta para que no abra una segunda. */
+      try {
+        await cerrarVisitaRapido(abierta.id, 'fui', popup);
+        /* El panel se refresca para que la visita figure "Completada" y la
+           encuesta "Enviada" (cerrarVisitaRapido no refresca por sí solo). */
+        if (lead.id) { closeDetailPanel(); openDetailPanel(lead.id); await loadLeads(); }
+      } catch (e) {
+        if (popup) { try { popup.close(); } catch (_) {} }
+        toast('Error al cerrar la visita: ' + e.message, 'error');
+      }
+      return;
+    }
+    /* 3) No hay ninguna visita de esta propiedad → hay que agendar y visitar. */
+    if (popup) { try { popup.close(); } catch (_) {} }
+    toast('No hay visita de esta propiedad: agendá y realizá la visita antes de enviar la encuesta.', 'error');
+  } catch (e) {
+    if (popup) { try { popup.close(); } catch (_) {} }
+    toast('Error al enviar la encuesta: ' + (e && e.message ? e.message : e), 'error');
+  }
+}
+
 async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly, popupPre) {
   /* 28/11/2026: en el envío automático abrimos la pestaña ANTES de cualquier
      await. Chrome mantiene la "transient user activation" ~5 s desde el clic
@@ -2145,12 +2239,17 @@ async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly, 
        visitó la propiedad. Sin visita COMPLETADA (enum visit_status) de esta
        propiedad para este lead, no se crea ni se envía nada. Si la consulta
        falla (null) no bloqueamos por UX: el trigger de la DB aplica la misma
-       regla igual (migración 20261201000003). */
+       regla igual (migración 20261201000003).
+       16/12/2026: si la encuesta YA existe (reenvío) NO hace falta la visita:
+       la creó una visita completada y el trigger corre sólo en el INSERT. */
     var visio = await visitaCompletada(lead.id, propId);
     if (visio === false) {
-      if (popup) { try { popup.close(); } catch (_) {} }
-      toast('Esta propiedad no tiene visita completada para este lead: cerrá la visita ("Fui") antes de enviar la encuesta.', 'error');
-      return;
+      var yaExiste = await db().from('visit_surveys').select('token').eq('lead_id', lead.id).eq('property_id', propId).is('archived_at', null).maybeSingle();
+      if (!yaExiste.data) {
+        if (popup) { try { popup.close(); } catch (_) {} }
+        toast('Esta propiedad no tiene visita completada para este lead: cerrá la visita ("Fui") antes de enviar la encuesta.', 'error');
+        return;
+      }
     }
     var s = await ensureSurveyToken(lead.id, propId);
     if (s.finalized) {
@@ -2165,14 +2264,18 @@ async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly, 
     try { await navigator.clipboard.writeText(link); } catch (_) {}
     if (wa) {
       var url = 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text);
-      var opened = !!popup;
+      /* 16/12/2026: `opened` se calculaba como `!!popup`, así que cuando el
+         envío venía SIN pestaña previa (botón del lead) el toast decía
+         SIEMPRE "el navegador bloqueó la pestaña", aunque la ventana se
+         hubiera abierto bien. Ahora se mira el resultado real de window.open. */
+      var opened = false;
       if (popup) {
         /* Sin `noopener` en la apertura temprana para poder navegarla. La URL
            es nuestra (wa.me + teléfono saneado + texto codificado), no HTML
            del lead. Si el navegador ya la redirigió, caemos al open normal. */
-        try { popup.location.replace(url); } catch (_) { opened = false; window.open(url, '_blank', 'noopener'); }
+        try { popup.location.replace(url); opened = true; } catch (_) { opened = false; try { opened = !!window.open(url, '_blank', 'noopener'); } catch (_) { opened = false; } }
       } else {
-        window.open(url, '_blank', 'noopener');
+        try { opened = !!window.open(url, '_blank', 'noopener'); } catch (_) { opened = false; }
       }
       toast(opened
         ? 'Link de encuesta copiado. Abriendo WhatsApp…'
@@ -2239,7 +2342,7 @@ function surveyAnswersText(a) {
 }
 
 /* Archiva la encuesta respondida para poder generar una nueva (segunda visita). */
-async function resetSurveyForProperty(lead, propId, panel) {
+async function resetSurveyForProperty(lead, propId, panel, visits) {
   var ok = typeof window.showConfirmDialog === 'function'
     ? await window.showConfirmDialog({ title: 'Reiniciar encuesta', message: 'La respuesta actual queda archivada (el propietario la sigue viendo en su portal) y el próximo “Encuesta” genera un link nuevo.', icon: 'fas fa-rotate-left', confirmText: 'Reiniciar' })
     : confirm('Archivar la encuesta actual y generar una nueva?');
@@ -2253,14 +2356,34 @@ async function resetSurveyForProperty(lead, propId, panel) {
     if (btn) btn.remove();
     /* 1/12: la encuesta NUEVA necesita SU propia visita completada (segunda
        visita). Si todavía no existe, se muestra el chip "Sin visita" en vez
-       de un botón que va a fallar. Mismo helper que el funnel. */
+       de un botón que va a fallar. Mismo helper que el funnel.
+       16/12/2026: si hay una visita ABIERTA, en vez del chip se deja el
+       botón: el flujo `encuestaDesdeLead` ofrece cerrarla y mandar en el
+       mismo clic (así el reinicio no deja al agente en un callejón). */
     var visio = await visitaCompletada(lead.id, propId);
     var sbtn = panel.querySelector('[data-survey-action="send"][data-prop-id="' + propId + '"]');
     if (visio === false) {
       if (sbtn) sbtn.remove();
+      var abierta = visitaAbiertaDe(visits, propId);
       var badge2 = panel.querySelector('[data-survey-badge="' + propId + '"]');
       var item2 = badge2 ? badge2.closest('.crm-prop-item') : null;
       if (item2 && !item2.querySelector('[data-survey-sin-visita]')) {
+        if (abierta) {
+          var nb2 = document.createElement('button');
+          nb2.type = 'button';
+          nb2.className = 'btn-action';
+          nb2.setAttribute('data-survey-action', 'send');
+          nb2.setAttribute('data-prop-id', propId);
+          nb2.setAttribute('data-prop-title', item2.querySelector('span').textContent || '');
+          nb2.style.cssText = 'color:#25d366; border-color:rgba(37,211,102,0.35);';
+          nb2.innerHTML = '<i class="fab fa-whatsapp"></i> Encuesta';
+          item2.insertBefore(nb2, item2.querySelector('[data-action="removeProp"]'));
+          nb2.addEventListener('click', function () {
+            encuestaDesdeLead(lead, { property_id: this.dataset.propId, property_title: this.dataset.propTitle }, panel, visits);
+          });
+          toast('Encuesta archivada. Al mandar la nueva se cierra la visita pendiente.', 'success');
+          return;
+        }
         var chip = document.createElement('span');
         chip.setAttribute('data-survey-sin-visita', propId);
         chip.title = 'Sin visita completada de esta propiedad para este lead: cerrá la segunda visita (Fui) y recién ahí se puede enviar la encuesta.';
@@ -2285,7 +2408,9 @@ async function resetSurveyForProperty(lead, propId, panel) {
         nb.style.cssText = 'color:#25d366; border-color:rgba(37,211,102,0.35);';
         nb.innerHTML = '<i class="fab fa-whatsapp"></i> Encuesta';
         item.insertBefore(nb, item.querySelector('[data-action="removeProp"]'));
-        nb.addEventListener('click', function () { sendSurveyForProperty(lead, this.dataset.propId, this.dataset.propTitle, panel); });
+        nb.addEventListener('click', function () {
+          encuestaDesdeLead(lead, { property_id: this.dataset.propId, property_title: this.dataset.propTitle }, panel, visits);
+        });
       }
     } else {
       sbtn2.innerHTML = '<i class="fab fa-whatsapp"></i> Encuesta';
@@ -2295,7 +2420,7 @@ async function resetSurveyForProperty(lead, propId, panel) {
   } catch (e) { toast('Error al reiniciar: ' + e.message, 'error'); }
 }
 
-function bindSurveyActions(panel, lead, surveys) {
+function bindSurveyActions(panel, lead, surveys, visits) {
   var active = {};
   (surveys || []).forEach(function (s) { if (!s.archived_at) active[s.property_id] = s; });
   panel.querySelectorAll('[data-survey-action]').forEach(function (b) {
@@ -2303,8 +2428,13 @@ function bindSurveyActions(panel, lead, surveys) {
       e.stopPropagation();
       var act = this.dataset.surveyAction;
       var propId = this.dataset.propId;
-      if (act === 'send') sendSurveyForProperty(lead, propId, this.dataset.propTitle, panel);
-      else if (act === 'reset') resetSurveyForProperty(lead, propId, panel);
+      if (act === 'send') {
+        /* 16/12/2026: el botón de la propiedad usa el MISMO flujo que el
+           botón "Encuesta" de Contacto (que resuelve el paso de cerrar la
+           visita si falta). */
+        encuestaDesdeLead(lead, { property_id: propId, property_title: this.dataset.propTitle }, panel, visits);
+      }
+      else if (act === 'reset') resetSurveyForProperty(lead, propId, panel, visits);
       else if (act === 'view') {
         var s = active[propId];
         var text = s ? surveyAnswersText(s.answers) : 'Sin respuestas registradas.';
@@ -2697,11 +2827,26 @@ function openDetailPanel(id) {
       var linkedIds = props.map(function(p) { return p.property_id; });
       if (lead.property_id) linkedIds.push(lead.property_id);
       var matches = computePropertyMatches(lead, allProps, linkedIds);
-      if (!props.length && lead.property_id) {
-        /* fallback a property_id directo */
-        return db().from('properties').select('id, title').eq('id', lead.property_id).single()
+      /* 16/12/2026: la propiedad DIRECTA del lead (leads.property_id) cuenta
+         como vinculada aunque falte la fila en lead_properties — la ingesta
+         RELA/ML no la creaba (bug corregido + backfill) y el panel decía
+         "Sin propiedades vinculadas". Además el fallback viejo traía la
+         propiedad sin property_code ni precio (no había link a la ficha) y
+         usaba .single() (con 0 filas => error => se cerraba el panel). */
+      if (lead.property_id && !props.some(function (p) { return p.property_id === lead.property_id; })) {
+        return db().from('properties')
+          .select('id, title, property_code, price_usd, price_currency')
+          .eq('id', lead.property_id).maybeSingle()
           .then(function (pr) {
-            if (pr.data) props = [{ property_id: pr.data.id, property_title: pr.data.title }];
+            if (pr.data) {
+              props = [{
+                property_id: pr.data.id,
+                property_title: pr.data.title,
+                property_code: pr.data.property_code || null,
+                price_usd: pr.data.price_usd,
+                price_currency: pr.data.price_currency || null
+              }].concat(props);
+            }
             renderSide(panel, lead, activities, props, visits, tasks, surveys, matches, offers); return null;
           });
       }
@@ -2866,10 +3011,17 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
           /* 1/12 (pedido del dueño): sin visita COMPLETADA de esta propiedad no
              se ofrece "Encuesta" (sólo se ve "Reenviar" si ya existía una
              encuesta activa). La regla dura igual la aplica el funnel
-             (sendSurveyForProperty) y el trigger de la DB. */
+             (sendSurveyForProperty) y el trigger de la DB.
+             16/12/2026: si hay una visita ABIERTA de esta propiedad también
+             se muestra el botón: el flujo resuelve el paso que falta (la
+             cierra y manda la encuesta en el mismo clic). */
           var visitoEsta = (visits || []).some(function (v) { return v.property_id === p.property_id && v.status === 'completada'; });
-          if (visitoEsta || sv) {
-            svBtn += '<button type="button" class="btn-action" data-survey-action="send" data-prop-id="' + esc(p.property_id) + '" data-prop-title="' + esc(p.property_title || '') + '" title="' + (svResend ? 'Reenviar encuesta por WhatsApp' : 'Enviar encuesta de visita por WhatsApp') + '" style="color:#25d366; border-color:rgba(37,211,102,0.35);"><i class="fab fa-whatsapp"></i>' + (svResend ? ' Reenviar' : ' Encuesta') + '</button>';
+          var abiertaEsta = !!visitaAbiertaDe(visits, p.property_id);
+          if (visitoEsta || sv || abiertaEsta) {
+            var svTitle = svResend ? 'Reenviar encuesta por WhatsApp'
+              : (visitoEsta ? 'Enviar encuesta de visita por WhatsApp'
+                : 'Cerrar la visita pendiente y enviar la encuesta por WhatsApp');
+            svBtn += '<button type="button" class="btn-action" data-survey-action="send" data-prop-id="' + esc(p.property_id) + '" data-prop-title="' + esc(p.property_title || '') + '" title="' + svTitle + '" style="color:#25d366; border-color:rgba(37,211,102,0.35);"><i class="fab fa-whatsapp"></i>' + (svResend ? ' Reenviar' : ' Encuesta') + '</button>';
           } else {
             /* En vez de desaparecer sin explicación: chip tenue con el motivo. */
             svBtn += '<span title="Sin visita completada de esta propiedad para este lead: cerrá la visita (Fui) y recién ahí se puede enviar la encuesta." style="font-size:10px;color:var(--text-dim);display:inline-flex;align-items:center;gap:4px;opacity:.65;white-space:nowrap;"><i class="fas fa-clipboard-list" style="opacity:.6;"></i> Sin visita</span>';
@@ -2945,7 +3097,7 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
     });
   });
   bindContactActions(panel, lead, (props && props[0]) || null, props, visits);
-  bindSurveyActions(panel, lead, surveys);
+  bindSurveyActions(panel, lead, surveys, visits);
   bindLeadTaskForm(panel, lead);
   bindAgendaActions(panel, lead.id);
   bindTlTaskActions(panel, lead.id);
@@ -5671,8 +5823,10 @@ async function updateVisitStatus(visitId, newStatus, leadId, panel, cancelReason
                      no, la visita reprogramada nunca recibía aviso).
    ============================================================ */
 
-/* Cierre rápido: 'fui' | 'no_show'. */
-async function cerrarVisitaRapido(visitId, accion) {
+/* Cierre rápido: 'fui' | 'no_show'.
+   `popupPre` (opcional): pestaña ya abierta por el llamador (flujo "Encuesta"
+   desde el lead) — se reutiliza en vez de abrir otra. */
+async function cerrarVisitaRapido(visitId, accion, popupPre) {
   var vr = await db().from('visits')
     .select('id, lead_id, client_name, visit_date, status, agent_id, property_id, confirmed_at')
     .eq('id', visitId).maybeSingle();
@@ -5715,7 +5869,7 @@ async function cerrarVisitaRapido(visitId, accion) {
   toast(accion === 'fui' ? 'Visita marcada como realizada.' : 'Visita marcada como no asistió.', 'success');
   if (accion === 'fui' && v.lead_id) {
     /* 2026-12-09: un ÚNICO camino de cierre (negociación + encuesta). */
-    try { await trasCerrarVisita(v.lead_id, visitId, null); } catch (_) {}
+    try { await trasCerrarVisita(v.lead_id, visitId, null, popupPre || null); } catch (_) {}
   }
   return v;
 }
@@ -5740,14 +5894,18 @@ async function cerrarVisitaRapido(visitId, accion) {
    La etapa del lead la manda la DB: el JS ya NO hace `update({stage})` al
    cerrar — antes lo pisaba a la fuerza y bajaba de 'negociacion' a
    'visita_realizada' al marcar "Fui" en una visita vieja. */
-async function trasCerrarVisita(leadId, visitId, panel) {
+async function trasCerrarVisita(leadId, visitId, panel, popupPre) {
   if (!leadId) return;
   /* La pestaña del WhatsApp de la encuesta se abre ANTES de cualquier await y
      ANTES del diálogo de negociación: el popup blocker mata las ventanas
      abiertas después de una interacción del usuario (mismo patrón de wa-handoff
-     y de la encuesta post-visita). Si al final no se usa, se cierra. */
-  var popup = null;
-  try { popup = window.open('about:blank', '_blank'); } catch (_) { popup = null; }
+     y de la encuesta post-visita). Si al final no se usa, se cierra.
+     `popupPre` (opcional): si el llamador ya la abrió (flujo "Encuesta" desde
+     el lead), se reutiliza esa en vez de abrir otra. */
+  var popup = popupPre || null;
+  if (!popup) {
+    try { popup = window.open('about:blank', '_blank'); } catch (_) { popup = null; }
+  }
   try {
     var lr = await db().from('leads').select('id, stage, full_name').eq('id', leadId).maybeSingle();
     if (lr.error || !lr.data) { if (popup) { try { popup.close(); } catch (_) {} } return; }

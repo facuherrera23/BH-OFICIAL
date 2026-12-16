@@ -317,7 +317,7 @@ test.describe('CRM — la encuesta requiere visita completada', () => {
     expect(crmSrc).toContain('async function refreshTimelineInPanel(leadId, panel) { return refreshSeguimiento(leadId, panel); }');
   });
 
-  test('el botón "Encuesta" por propiedad sólo se muestra con visita completada (o encuesta activa)', () => {
+  test('el botón "Encuesta" por_property se ofrece con visita completada, con encuesta activa O con visita abierta', () => {
     // El render del botón lleva data-prop-id; el selector de updateSurveyChip no.
     const i = crmSrc.indexOf('data-survey-action="send" data-prop-id=');
     expect(i, 'el render del botón Encuesta existe').toBeGreaterThan(-1);
@@ -325,16 +325,25 @@ test.describe('CRM — la encuesta requiere visita completada', () => {
     expect(bloque).toContain("v.status === 'completada'");
     // Reenviar sigue disponible si ya existía una encuesta activa (sv).
     expect(bloque).toContain('visitoEsta || sv');
+    // 16/12/2026: también con una visita ABIERTA (el botón resuelve el paso
+    // que faltaba: cerrarla y mandar la encuesta en el mismo clic).
+    expect(bloque).toContain('abiertaEsta');
     // Y sin visita no desaparece sin explicación: chip tenue "Sin visita".
     expect(crmSrc.slice(i, i + 800)).toContain('Sin visita');
   });
 
-  test('el picker de Contacto no ofrece propiedades sin visita completada', () => {
+  test('el picker de Contacto muestra TODAS las vinculadas con su estado de visita', () => {
+    // Antes el picker sólo offered las visitadas y el handler tiraba un toast
+    // de error sin ofrecer acción ("Ninguna propiedad vinculada tiene visita
+    // completada…") → el agente no tenía salida desde el lead (16/12/2026).
     expect(crmSrc).toContain('function bindContactActions(panel, lead, firstProp, props, visits)');
-    const i = crmSrc.indexOf('var visitadas = (props || []).filter');
-    expect(i, 'el handler de crmSurveyBtn filtra por visita completada').toBeGreaterThan(-1);
-    expect(crmSrc.slice(i, i + 400)).toContain("v.status === 'completada'");
-    expect(crmSrc).toContain('Ninguna propiedad vinculada tiene visita completada');
+    expect(crmSrc).not.toContain('var visitadas = (props || []).filter');
+    expect(crmSrc).not.toContain('Ninguna propiedad vinculada tiene visita completada');
+    expect(crmSrc).toContain('showSurveyPropertyPicker(lead, props, panel, visits)');
+    // El picker muestra el estado de cada propiedad (completada / abierta / sin visita).
+    expect(crmSrc).toContain('visita completada');
+    expect(crmSrc).toContain('visita sin cerrar');
+    expect(crmSrc).toContain('sin visita');
   });
 
   test('la DB aplica la regla igual (trigger BEFORE INSERT en la migración)', () => {
