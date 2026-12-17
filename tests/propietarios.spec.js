@@ -169,13 +169,22 @@ test.describe('Portal del Propietario — ronda 2 (2026-12-12): simplificar SIN 
     expect(js).toContain("$('extrasSlot') || $('welcomeSlot')");
   });
 
-  test('tareas del propietario: visibles y completables (portal_complete_task deja de estar muerto)', async ({ request }) => {
+  test('pendientes de tu parte: ELIMINADOS del portal (ronda 7 — decisión del empleador 17/12)', async ({ request }) => {
     const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
     const html = await (await request.get('/portal-propietario.html')).text();
-    expect(html).toContain('id="tasksSlot"');
-    expect(js).toContain('Pendientes de tu parte');
-    expect(js).toContain("supabase.rpc('portal_complete_task'");
-    expect(js).toContain("status !== 'completada'");
+    // El bloque "Pendientes de tu parte" (owner_tasks) NO se renderiza más:
+    // el empleador lo sacó del Inicio porque el contenido interno puede ser
+    // indebido y "trae problemas".
+    const htmlSinComentarios = html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(htmlSinComentarios).not.toContain('tasksSlot');
+    expect(htmlSinComentarios).not.toContain('Pendientes de tu parte');
+    expect(htmlSinComentarios).not.toContain('.task-check');
+    expect(htmlSinComentarios).not.toContain('#tasksSection');
+    expect(js).not.toContain('Pendientes de tu parte');
+    expect(js).not.toContain('renderTasks');
+    expect(js).not.toContain("supabase.rpc('portal_complete_task'");
+    // La RPC sigue viva en la DB (no se borra nada): si el dueño cambia de
+    // idea se reactiva la UI. Lo que no vuelve es el render.
   });
 
   test('nota al asesor: portal_send_note wired (el CSS .note-card/.note-form por fin se usa)', async ({ request }) => {
@@ -432,7 +441,7 @@ test.describe('Portal del Propietario — rediseño total (ronda 4, 2026-12-12):
     const html = await (await request.get('/portal-propietario.html')).text();
     const count = (name) => (html.match(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{', 'g')) || []).length;
     for (const name of ['.module-section', '.val-row', '.prop-card-detail-actions', '.prop-map-link',
-      '.excl-urgency', '.note-card', '.task-check', '.access-log', '.util-card', '.act-copy-btn']) {
+      '.excl-urgency', '.note-card', '.access-log', '.util-card', '.act-copy-btn']) {
       expect(count(name), name).toBe(1);
     }
     // el :root viejo duplicado (byte a byte) se removió: queda original + rediseño
@@ -456,10 +465,12 @@ test.describe('Portal del Propietario — ronda 4.1 (2026-12-13): reparaciones d
     expect(html).toContain('.mini-kpi { display: none !important; }');
   });
 
-  test('"Pendientes" y "Tu asesor" dejan de quedar pegadas (margin-bottom real)', async ({ request }) => {
+  test('"Pendientes" y "Tu asesor" ya no quedan pegadas: el bloque de pendientes no existe (ronda 7)', async ({ request }) => {
     const html = await (await request.get('/portal-propietario.html')).text();
-    // #tasksSection es el div que arma renderTasks: no tenía NINGÚN margen
-    expect(html).toContain('#tasksSection { margin-bottom: 24px; }');
+    const htmlSinComentarios = html.replace(/\/\*[\s\S]*?\*\//g, '');
+    // #tasksSection se eliminó junto con el bloque "Pendientes de tu parte"
+    // (ronda 7, 17/12/2026): ya no hay dos secciones pegadas.
+    expect(htmlSinComentarios).not.toContain('#tasksSection');
     // el margin-bottom de .module-section va en su definición BASE (no duplicada)
     const base = html.slice(html.indexOf('.module-section {'), html.indexOf('.module-section {') + 400);
     expect(base).toContain('margin-bottom: 24px;');
@@ -717,5 +728,64 @@ test.describe('Portal del Propietario — ronda 5 (2026-12-13): rediseño COMPLE
       expect(depth, `bloque <style> ${bi + 1}: llaves sin cerrar`).toBe(0);
       expect(min, `bloque <style> ${bi + 1}: llave cerrada de más`).toBe(0);
     }
+  });
+});
+
+test.describe('Portal del Propietario — ronda 7 (2026-12-17): KPI de portales real + "Pendientes" fuera', () => {
+  // BUG reportado por el empleador (17/12/2026): el KPI "PORTALES DONDE ESTÁ
+  // PUBLICADA" mostraba 1 con una propiedad publicada en 4 portales (nuestro
+  // sitio + Mercado Libre + ZonaProp + La Voz). Causa raíz: contaba
+  // PROPIEDADES (props.filter(isOnPortal).length), no portales.
+  test('el KPI cuenta PORTALES (canales), no propiedades', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    expect(js).not.toContain('var nPortales = props.filter(isOnPortal).length;');
+    expect(js).toContain('function portalesPublicados()');
+    expect(js).toContain("out.push('sitio')");
+    expect(js).toContain("out.push('ml')");
+    expect(js).toContain("out.push('lavoz')");
+    expect(js).toContain("out.push('rela')");
+    // El resumen se arma en una FUNCIÓN: los links de La Voz/ZonaProp llegan
+    // por RPC después del primer render (con un string fijo quedaría en 2).
+    expect(js).toContain('function buildSummaryHtml()');
+    expect(js).not.toContain('var summaryHtml =');
+    expect(js).toContain('val: chs.length');
+    // Y el KPI se refresca en el sitio al llegar los links (sin perder la
+    // card que el dueño tiene expandida).
+    expect(js).toContain('function refreshPortalesKpi()');
+    expect(js).toContain('try { refreshPortalesKpi(); } catch (_) {}');
+    // ML sólo cuenta si el item está vivo (nunca un cerrado).
+    expect(js).toContain("p.ml_status !== 'closed'");
+  });
+
+  test('conductual: 1 propiedad publicada en los 4 portales → el KPI cuenta 4', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const start = js.indexOf('var PORTAL_CANALES');
+    const end = js.indexOf('/* ── Barra de resumen', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const code = js.slice(start, end);
+    const props = [{ id: 'p1', is_published: true, ml_item_id: 'MLA2130894001', ml_status: 'active' }];
+    const count = (links, ps) => new Function('props', 'PortalLinks', code + '\nreturn portalesPublicados();')(ps || props, links);
+    // Caso real de producción: sitio + ML + La Voz + ZonaProp → 4 portales.
+    const full = count({ lavoz: { p1: 'https://lavoz/x' }, rela: { p1: '60591820' } });
+    expect(full).toEqual(['sitio', 'ml', 'lavoz', 'rela']);
+    expect(full.length).toBe(4);
+    // Antes de que lleguen los links: sólo sitio + ML (y se refresca después).
+    expect(count({ lavoz: {}, rela: {} })).toEqual(['sitio', 'ml']);
+    // ML cerrado no cuenta como portal.
+    expect(count({ lavoz: {}, rela: {} }, [{ id: 'p1', is_published: false, ml_item_id: 'MLA1', ml_status: 'closed' }])).toEqual([]);
+  });
+
+  test('"Pendientes de tu parte": fuera del Inicio (contenido interno que puede ser indebido)', async ({ request }) => {
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const htmlSinComentarios = html.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(htmlSinComentarios).not.toContain('tasksSlot');
+    expect(htmlSinComentarios).not.toContain('Pendientes de tu parte');
+    expect(htmlSinComentarios).not.toContain('.task-check');
+    expect(htmlSinComentarios).not.toContain('#tasksSection');
+    expect(js).not.toContain('renderTasks');
+    expect(js).not.toContain("supabase.rpc('portal_complete_task'");
+    // La RPC y los datos NO se borran (reversible): sólo se dejó de mostrar.
   });
 });

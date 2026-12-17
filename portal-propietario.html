@@ -1814,21 +1814,6 @@
     .note-card i { color: var(--gold); margin-top: 2px; }
     .note-text { color: var(--text); }
     .note-date { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
-    .task-card {
-      display: flex; gap: 10px; align-items: flex-start; padding: 12px 0;
-      border-bottom: 1px solid var(--border);
-    }
-    .task-card:last-child { border-bottom: none; }
-    .task-card.done { opacity: 0.5; }
-    .task-check {
-      width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border);
-      background: none; color: var(--text-muted); font-size: 14px; cursor: pointer;
-      transition: all 0.2s; flex-shrink: 0;
-    }
-    .task-check.done { background: var(--green); border-color: var(--green); color: #06090d; }
-    .task-desc { font-size: 13px; color: var(--text); }
-    .task-due { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
-    .task-result { font-size: 11px; color: var(--green); margin-top: 4px; font-style: italic; }
     .note-form textarea {
       width: 100%; padding: 12px 16px; border-radius: 10px;
       border: 1px solid var(--border-accent); background: var(--bg-card);
@@ -2283,7 +2268,7 @@
     body.theme-light { background: #eef0f3 !important; }
     body.theme-light .portal-header { background: #eef0f3; }
     body.theme-light .prop-card, .theme-light .stat-card, .theme-light .module-section,
-    .theme-light .visit-card-next, .theme-light .visit-card-past, .theme-light .task-card,
+    .theme-light .visit-card-next, .theme-light .visit-card-past,
     .theme-light .note-card, .theme-light .excl-hero, .theme-light .fin-card,
     .theme-light .portal-more, .theme-light .survey-prop { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
     body.theme-light .consultas-close { background: rgba(0,0,0,0.04); }
@@ -2447,12 +2432,14 @@
             header, sin volverla transparente) + mini-KPI debajo de la barra (76px header
            + ~65px de píldoras = 141 → 152px) y oculta en mobile.
        (b) "Pendientes de tu parte" y "Tu asesor asignado" quedaban
-           PEGADAS: #tasksSection (el div que arma renderTasks) no tiene
+           PEGADAS: #tasksSection (el div que armaba renderTasks) no tenía
            NINGÚN margen y la broker-card sólo margin-bottom → entre
            ellas no había nada. (El margin-bottom de .module-section se
-           agregó en su definición base, no como regla duplicada.) */
+           agregó en su definición base, no como regla duplicada.)
+       ── RONDA 7 (17/12/2026): el bloque "Pendientes de tu parte" se
+       ELIMINÓ del portal por pedido del empleador (contenido interno que
+       puede ser indebido) ⇒ la regla #tasksSection y el CSS .task-* muerto. */
     .mini-kpi { top: 152px; background: rgba(14,19,26,0.98); }
-    #tasksSection { margin-bottom: 24px; }
     @media (max-width: 640px) {
       /* en mobile la mini-KPI es redundante con las cards y tapa contenido */
       .mini-kpi { display: none !important; }
@@ -2999,7 +2986,6 @@
         <div id="quickActionsSlot" style="margin-bottom:24px;"></div>
 
         <div id="nextVisitSlot"></div>
-        <div id="tasksSlot"></div>
         <div id="brokerSlot"></div>
         <div id="exclInicioSlot"></div>
 
@@ -3028,7 +3014,7 @@
   <script src="assets/js/config.js?v=7"></script>
   <script src="assets/js/utils.js?v=4"></script>
   <script src="assets/vendor/supabase-js.umd.js?v=1"></script>
-  <script src="assets/js/pages/portal-propietario-page.js?v=38"></script>
+  <script src="assets/js/pages/portal-propietario-page.js?v=39"></script>
 
 <!-- Footer legal — Ley 25.326 -->
 <footer style="margin-top:60px;padding:20px;text-align:center;border-top:1px solid rgba(255,255,255,0.06);font-size:11px;color:#8E9BAE;line-height:1.6;">

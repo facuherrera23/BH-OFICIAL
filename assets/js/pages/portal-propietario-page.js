@@ -265,7 +265,6 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       try { renderPropiedades(d, props); } catch (e) { console.error('[portal] propiedades:', e); }
       try { renderExclusividad(d, owner, props); } catch (e) { console.error('[portal] exclusividad:', e); }
       try { renderVisitasExtras(d, owner); } catch (e) { console.error('[portal] visitas extras:', e); }
-      try { renderTasks(); } catch (e) { console.error('[portal] tareas:', e); }
       try { renderEncuestas(); } catch (e) { console.error('[portal] encuestas:', e); }
       /* LIQUIDACIONES: deshabilitado por solicitud del dueño (2026-11-16) — la edge function y RPC siguen existiendo por si se reactiva */
       // try { renderLiquidaciones(); } catch (e) { console.error('[portal] liquidaciones:', e); }
@@ -732,65 +731,6 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
         });
       });
     }
-    /* ── Pedidos del estudio (owner_tasks) — 2026-12-12 ──
-       portal_get_extra_data los trae desde siempre y existía
-       portal_complete_task (anon, con validación de token) sin UI: 17/26
-       propietarios tenían pendientes invisibles (auditoría H-4). El CSS
-       (.task-card / .task-check) ya estaba diseñado — se reutiliza. */
-    function renderTasks() {
-      var slot = $('tasksSlot');
-      if (!slot) return;
-      var old = document.getElementById('tasksSection');
-      if (old) old.remove();
-      var ex = EXTRA_DATA || {};
-      var open = (ex.tasks || []).filter(function(t){ return t && t.status !== 'completada'; });
-      if (!open.length) return;
-      var items = open.map(function(t) {
-        var overdue = !!t.due_date && new Date(t.due_date) < new Date(new Date().toDateString());
-        var dueTxt = t.due_date ? (overdue ? 'Vencía el ' + fmtDate(t.due_date) : 'Para el ' + fmtDate(t.due_date)) : '';
-        return '<div class="task-card" data-task-id="' + esc(t.id) + '">' +
-          '<button type="button" class="task-check" data-task-done="' + esc(t.id) + '" title="Marcar como hecho" aria-label="Marcar como hecho"><i class="fas fa-check"></i></button>' +
-          '<div>' +
-            '<div class="task-desc">' + esc(t.description || 'Pedido del estudio') + '</div>' +
-            (dueTxt ? '<div class="task-due"' + (overdue ? ' style="color:var(--red);font-weight:600;"' : '') + '>' + esc(dueTxt) + '</div>' : '') +
-          '</div>' +
-        '</div>';
-      }).join('');
-      var div = document.createElement('div');
-      div.id = 'tasksSection';
-      div.innerHTML =
-        '<div class="section-title"><i class="fas fa-clipboard-list"></i> Pendientes de tu parte <span class="pm-count">' + fmtNum(open.length) + '</span></div>' +
-        '<p style="color:var(--text-muted);font-size:12px;margin:0 0 10px;">Lo que tu asesor necesita de vos. Tocá el círculo y queda marcado al instante.</p>' +
-        '<div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:6px 16px;">' + items + '</div>';
-      slot.appendChild(div);
-      div.querySelectorAll('[data-task-done]').forEach(function(btn){
-        btn.addEventListener('click', async function(){
-          var id = btn.getAttribute('data-task-done') || '';
-          btn.disabled = true;
-          try {
-            var r = await supabase.rpc('portal_complete_task', { p_token: token, p_task_id: id });
-            if (r && r.data && r.data.ok) {
-              btn.classList.add('done');
-              var row = div.querySelector('[data-task-id="' + id + '"]');
-              if (row) row.classList.add('done');
-              portalToast('¡Listo! Tu asesor ya lo ve marcado.');
-              setTimeout(function(){
-                row = div.querySelector('[data-task-id="' + id + '"]');
-                if (row) row.remove();
-                if (!div.querySelector('.task-card')) slot.innerHTML = '';
-              }, 1200);
-            } else {
-              btn.disabled = false;
-              portalToast('No se pudo marcar. Probá de nuevo más tarde.');
-            }
-          } catch (_) {
-            btn.disabled = false;
-            portalToast('No se pudo marcar. Probá de nuevo más tarde.');
-          }
-        });
-      });
-    }
-
     /* Notas ya enviadas (owner_timeline_entries type=nota_propietario):
        la lista vive dentro de la sección del asesor y se llena cuando
        EXTRA_DATA resuelve (viaja en paralelo). */
@@ -806,7 +746,6 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
     document.addEventListener('bh:portalExtra', function () {
       if (CURRENT_DATA) {
         renderVisitasExtras(CURRENT_DATA, CURRENT_DATA.owner);
-        renderTasks();
         renderNotesList();
         renderRonda5(CURRENT_DATA, CURRENT_DATA.owner, CURRENT_DATA.properties || []);
       }
@@ -1548,6 +1487,9 @@ function renderLiquidaciones() {
           }
         } catch (e) { console.warn('[portal] links de portales:', e); }
         if (got) {
+          /* El KPI de portales ya puede contar los 4 canales (La Voz y ZonaProp
+             llegan en este RPC; sitio y ML vienen en el payload principal). */
+          try { refreshPortalesKpi(); } catch (_) {}
           /* No re-renderizar si el propietario ya abrió una tarjeta (perdería
              el detalle abierto por una carrera de red). */
           try {
@@ -1581,29 +1523,76 @@ function renderLiquidaciones() {
         return;
       }
 
+      /* ── Canales de publicación (portales) ──
+         El KPI cuenta PORTALES (canales) donde hay al menos una propiedad
+         publicada, NO cuántas propiedades: nuestro sitio + Mercado Libre +
+         La Voz + ZonaProp (máx. 4). Antes contaba props.filter(isOnPortal)
+         → una propiedad publicada en los 4 portales mostraba "1" (bug
+         reportado por el empleador el 17/12/2026). */
+      var PORTAL_CANALES = [
+        { key:'sitio', label:'Nuestro sitio' },
+        { key:'ml', label:'Mercado Libre' },
+        { key:'lavoz', label:'La Voz' },
+        { key:'rela', label:'ZonaProp' }
+      ];
+      function portalesPublicados() {
+        var out = [];
+        if (props.some(function(p){ return p.is_published === true; })) out.push('sitio');
+        if (props.some(function(p){ return !!(p.ml_item_id && p.ml_status !== 'closed'); })) out.push('ml');
+        if (props.some(function(p){ return !!(PortalLinks.lavoz && PortalLinks.lavoz[p.id]); })) out.push('lavoz');
+        if (props.some(function(p){ return !!(PortalLinks.rela && PortalLinks.rela[p.id]); })) out.push('rela');
+        return out;
+      }
+      function portalesTexto(chs) {
+        var names = chs.map(function(k){
+          for (var i = 0; i < PORTAL_CANALES.length; i++) {
+            if (PORTAL_CANALES[i].key === k) return PORTAL_CANALES[i].label;
+          }
+          return k;
+        });
+        return names.length ? names.join(', ') : 'ninguno todavía';
+      }
+
       /* ── Barra de resumen del portfolio (clickeable) ── */
       var nVenta = props.filter(function(p){ return p.status === 'venta'; }).length;
       var nAlquiler = props.filter(function(p){ return p.status === 'alquiler'; }).length;
-      var nPortales = props.filter(isOnPortal).length;
       var totalLeads = props.reduce(function(a,p){ return a + (p.leads_total || 0); }, 0);
       var totalVisitas = props.reduce(function(a,p){ return a + (p.visits_total || 0); }, 0);
       var proxVisitas = props.reduce(function(a,p){ return a + (p.visits_next || 0); }, 0);
-      var summaryCards = [
-        { key:'all', icon:'fas fa-home', label:'Propiedades', val: props.length, tip:'Ver todas las propiedades' },
-        { key:'venta', icon:'fas fa-tag', label:'En venta', val: nVenta, tip:'Filtrar propiedades en venta' },
-        { key:'alquiler', icon:'fas fa-key', label:'En alquiler', val: nAlquiler, tip:'Filtrar propiedades en alquiler' },
-        { key:'portales', icon:'fas fa-link', label:'Portales donde está publicada', val: nPortales, tip:'Ver propiedades publicadas en portales' },
-        { key:'consultas', icon:'fas fa-users', label:'Consultas', val: totalLeads, tip:'Ver el resumen de consultas' },
-        { key:'visitas', icon:'fas fa-calendar-check', label:'Visitas', val: totalVisitas, tip:'Ver las visitas en Inicio' },
-        { key:'proximas', icon:'fas fa-arrow-right', label:'Próximas', val: proxVisitas, tip:'Ver las próximas visitas en Inicio' }
-      ];
-      var summaryHtml = '<div class="prop-summary">' +
-        summaryCards.map(function(c){
-          return '<button type="button" class="prop-summary-item" data-summary="' + c.key + '" title="' + esc(c.tip || '') + '">' +
-            '<i class="' + c.icon + '"></i><div class="ps-num">' + fmtNum(c.val) + '</div><div class="ps-label">' + esc(c.label) + '</div>' +
-          '</button>';
-        }).join('') +
-      '</div>';
+      /* El resumen se ARMA en una función (no es un string fijo): el conteo de
+         portales depende de los links de La Voz / ZonaProp, que llegan por
+         RPC después del primer render. Con un string fijo el KPI quedaría en
+         2 (sitio + ML) para siempre. */
+      function buildSummaryHtml() {
+        var chs = portalesPublicados();
+        var summaryCards = [
+          { key:'all', icon:'fas fa-home', label:'Propiedades', val: props.length, tip:'Ver todas las propiedades' },
+          { key:'venta', icon:'fas fa-tag', label:'En venta', val: nVenta, tip:'Filtrar propiedades en venta' },
+          { key:'alquiler', icon:'fas fa-key', label:'En alquiler', val: nAlquiler, tip:'Filtrar propiedades en alquiler' },
+          { key:'portales', icon:'fas fa-link', label:'Portales donde está publicada', val: chs.length, tip:'Publicada en: ' + portalesTexto(chs) },
+          { key:'consultas', icon:'fas fa-users', label:'Consultas', val: totalLeads, tip:'Ver el resumen de consultas' },
+          { key:'visitas', icon:'fas fa-calendar-check', label:'Visitas', val: totalVisitas, tip:'Ver las visitas en Inicio' },
+          { key:'proximas', icon:'fas fa-arrow-right', label:'Próximas', val: proxVisitas, tip:'Ver las próximas visitas en Inicio' }
+        ];
+        return '<div class="prop-summary">' +
+          summaryCards.map(function(c){
+            return '<button type="button" class="prop-summary-item" data-summary="' + c.key + '" title="' + esc(c.tip || '') + '">' +
+              '<i class="' + c.icon + '"></i><div class="ps-num">' + fmtNum(c.val) + '</div><div class="ps-label">' + esc(c.label) + '</div>' +
+            '</button>';
+          }).join('') +
+        '</div>';
+      }
+      /* Actualiza SÓLO el número del KPI de portales cuando llegan los links
+         (La Voz / ZonaProp): no re-renderiza la lista, así no se pierde la
+         card que el dueño tiene expandida. */
+      function refreshPortalesKpi() {
+        var btn = document.querySelector('#propList .prop-summary-item[data-summary="portales"]');
+        if (!btn) return;
+        var chs = portalesPublicados();
+        var num = btn.querySelector('.ps-num');
+        if (num) num.textContent = fmtNum(chs.length);
+        btn.setAttribute('title', 'Publicada en: ' + portalesTexto(chs));
+      }
 
       /* ── Filtros por estado ── */
       var filters = [
@@ -1691,7 +1680,7 @@ function renderLiquidaciones() {
       }
 
       function renderList(list) {
-        $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml : '') + list.map(propCardHtml).join('');
+        $('propList').innerHTML = buildSummaryHtml() + (toolsOn ? filtersHtml : '') + list.map(propCardHtml).join('');
         bindPropEvents(list);
       }
 
@@ -1992,7 +1981,7 @@ function renderLiquidaciones() {
           ? '<div class="prop-count-hint">Mostrando ' + fmtNum(filtered.length) + ' de ' + fmtNum(props.length) + '</div>'
           : '';
         if (!filtered.length) {
-          $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
+          $('propList').innerHTML = buildSummaryHtml() + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
             '<div class="empty-msg" style="margin-top:16px;"><i class="fas fa-filter"></i><h3>Sin resultados</h3><p>No hay propiedades que coincidan con tu búsqueda.</p></div>' +
             (!toolsOn ? '<div style="text-align:center;margin-top:12px;"><button type="button" class="prop-filter" id="propResetBtn"><i class="fas fa-rotate-left"></i> Ver todas las propiedades</button></div>' : '');
           bindFilterButtons(); sortBinds();
@@ -2001,7 +1990,7 @@ function renderLiquidaciones() {
           return;
         }
         if (listView === 'table') {
-          $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
+          $('propList').innerHTML = buildSummaryHtml() + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
             propTableHtml(filtered);
           bindFilterButtons(); sortBinds();
           document.querySelectorAll('.prop-table-row').forEach(function (row) {
@@ -2018,7 +2007,7 @@ function renderLiquidaciones() {
           return;
         }
         var cardsHtml = filtered.map(propCardHtml).join('');
-        $('propList').innerHTML = summaryHtml + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
+        $('propList').innerHTML = buildSummaryHtml() + (toolsOn ? filtersHtml + sortHtml + searchHtml() : '') + countBar +
           '<div class="prop-list">' + cardsHtml + '</div>';
         bindPropEvents(filtered); sortBinds();
         if (keepFocus) {
