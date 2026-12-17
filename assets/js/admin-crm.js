@@ -3064,7 +3064,7 @@ function renderSide(panel, lead, activities, props, visits, tasks, surveys, prop
         '<button type="button" class="crm-tab-btn crm-tab-btn--seg" data-crm-tab="tasks"><i class="fas fa-stream"></i> Seguimiento<span class="crm-tab-badge" id="crmTabSegBadge"' + (tareasAbiertas > 0 ? '' : ' style="display:none;"') + '>' + tareasAbiertas + '</span></button>' +
         '<button type="button" class="crm-tab-btn" data-crm-tab="props">Propiedades</button>' +
       '</div>' +
-      sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits, tasks, props, suggestHtml, offerHtml, (activities || []).length) +
+      sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits, tasks, props, suggestHtml, offerHtml, contarActividadesVisibles(activities)) +
       '<div class="crm-side-save"><button class="btn-luxury-action" id="crmSideSaveBtn" style="width:100%;">Guardar cambios</button></div>' +
     '</div>' +
     '</div>';
@@ -5565,8 +5565,12 @@ async function openDuplicados() {
 
 /* markLeadContacted se publica porque admin-crm-tasks.js (que carga ANTES
    que este archivo) lo necesita al completar una tarea: es el punto único
-   que registra contacto, cierra la tarea de SLA y recalcula el followup. */
-window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
+   que registra contacto, cierra la tarea de SLA y recalcula el followup.
+   17/12/2026: también se publica `syncLeadFollowup` — el formulario rápido
+   de tareas de admin-crm-tasks.js crea tareas y debe recalcular
+   `leads.next_followup_at` (si no, el lead queda fuera de la cola de
+   seguimientos: caso medido con el lead "Lucrecia"). */
+window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
 
 /* --- Generación de token portal desde CRM (en modo propietarios) --- */
 (function () {
@@ -6780,8 +6784,11 @@ function updateSegBadges(panel, tasks, acts) {
   var abiertas = (tasks || []).filter(function (t) { return t.status === 'pendiente' || t.status === 'en_progreso'; }).length;
   var tb = panel.querySelector('#crmSegTareasBadge');
   if (tb) tb.textContent = abiertas + (abiertas === 1 ? ' tarea abierta' : ' tareas abiertas');
+  /* 17/12/2026 — el contador de registros cuenta lo QUE SE VE: las notas de
+     escalado automático quedan en la base pero no en el feed. */
+  var visibles = contarActividadesVisibles(acts);
   var hb = panel.querySelector('#crmSegHistBadge');
-  if (hb) hb.textContent = (acts || []).length + ((acts || []).length === 1 ? ' registro' : ' registros');
+  if (hb) hb.textContent = visibles + (visibles === 1 ? ' registro' : ' registros');
   var tab = panel.querySelector('#crmTabSegBadge');
   if (tab) {
     tab.textContent = String(abiertas);
@@ -6921,6 +6928,22 @@ function esTareaFollowVencidoCancelada(t) {
   return !!(t && t.status === 'cancelada' && typeof t.description === 'string' && t.description.indexOf('[alert:') !== -1);
 }
 
+/* 17/12/2026 — La nota "Tarea escalada automáticamente" es el eco del
+   escalado (>7 días) en el timeline del lead: medido, 24 notas en 14 leads
+   (justo las "actividades de cosas vencidas" que pidió quitar el empleador).
+   La nota NO se borra (queda en la base como historial): sólo se oculta del
+   feed. La alerta de Supervisión + el chip "escaladas" de Mi día siguen
+   dando la visibilidad de lo que hay que atender. */
+function esNotaEscaladaAutomatica(a) {
+  return !!(a && a.title === 'Tarea escalada automáticamente');
+}
+
+/* Cuántas actividades se VEEN en el feed (las notas de escalado quedan en la
+   base pero no se muestran). */
+function contarActividadesVisibles(activities) {
+  return (activities || []).filter(function (a) { return !esNotaEscaladaAutomatica(a); }).length;
+}
+
 function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx, dateRange) {
   var taskStatusLbl = (window.CrmTasks && window.CrmTasks.statusLabels) || { pendiente: 'Pendiente', en_progreso: 'En progreso', completada: 'Completada', cancelada: 'Cancelada' };
   var taskPrioLbl = (window.CrmTasks && window.CrmTasks.priorityLabels) || { baja: 'Baja', media: 'Media', alta: 'Alta', urgente: 'Urgente' };
@@ -6941,6 +6964,10 @@ function buildUnifiedTimeline(activities, visits, tasks, leadIdCtx, dateRange) {
   (activities || []).forEach(function (a) {
     /* las visitas ya se renderizan desde la tabla visits; la actividad 'visit' (Visita agendada) duplicaría cada visita */
     if (a.activity_type === 'visit') return;
+    /* 17/12/2026 — el eco del escalado (>7d) no va al feed: el timeline del
+       lead muestra la gestión, no el ruido de lo que venció (ver
+       `esNotaEscaladaAutomatica`). */
+    if (esNotaEscaladaAutomatica(a)) return;
     items.push({
       _ts: a.created_at,
       html: '<div class="crm-interaction">' +

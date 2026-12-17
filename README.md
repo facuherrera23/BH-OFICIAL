@@ -79,7 +79,7 @@
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **221** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **222** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **114** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
 | Suite E2E | **1.411 passed · 3 skipped · 0 failed** (1.414 tests, corrida completa del 16/12/2026) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
@@ -1270,7 +1270,7 @@ Un solo campo en el alta: **tipo de cliente**; la **operación se deriva** de é
 > (probaron la escritura real sin dejar datos) y los permisos verificados con
 > `has_function_privilege` (anon ✗ · authenticated ✓ · service_role ✓).
 
-1. **Mi bandeja** (`mi_bandeja(p_user_id)` + `get_sidebar_badge_counts` v4): "lo que hay que atender HOY" en un solo lugar — seguimientos vencidos, tareas vencidas, visitas próximas, leads sin agente y consultas sin tocar — con WhatsApp pre-cargado y acciones de 1 clic (marcar contactado, completar tarea, asignármelo). El badge del botón y el `total` de la RPC son el MISMO número (guard en `tests/mi-bandeja.spec.js`). Botón en el CRM: `#crmBandejaBtn`.
+1. **Mi bandeja** (`mi_bandeja(p_user_id)` + `get_sidebar_badge_counts`): "lo que hay que atender HOY" en un solo lugar — seguimientos vencidos, tareas vencidas, visitas próximas, leads sin agente y consultas sin tocar — con WhatsApp pre-cargado y acciones de 1 clic (marcar contactado, completar tarea, asignármelo). El badge del botón y el `total` de la RPC son el MISMO número (guard en `tests/mi-bandeja.spec.js`). Botón en el CRM: `#crmBandejaBtn`. ⚠️ **Desde el 17/12/2026 un lead = una fila**: el lead que ya tiene una gestión vencida NO se cuenta dos veces (antes estaba en "seguimientos" Y en "tareas" ⇒ la bandeja exageraba el trabajo: 24 → 14).
 2. **Recordatorio real de tareas de lead** (`lead-tasks-reminder`): el campo "Recordar antes de vencer" estaba cargado en las 273 tareas y ningún cron lo leía (cosmético). Ahora una edge function (cada 15 min, patrón `owner-tasks-reminder`, `x-sync-secret`) avisa al agente y marca `lead_tasks.reminder_sent_at`. Tareas de leads cerrados/eliminados se marcan y se saltan (la bandeja es accionable). ⚠️ El cron se crea DESPUÉS del deploy del CI (el job antes de un deploy exitoso da 404 en silencio).
 3. **Fusión de duplicados** (`leads_duplicados()` + `fusionar_leads()`): 48 de 124 leads vivos (39%) estaban en 38 grupos con el mismo email o teléfono. La fusión mueve timeline/tareas/propiedades/visitas vivas/encuestas y `ml_lead_id` (la clave de dedup de ML) al principal, llena campos vacíos sin pisar datos, recalcula el followup con la regla del trigger de tareas y manda el duplicado a la **papelera** con `lost_reason='duplicado'` (reversible). Tres bugs reales detectados al verificar en vivo: 42803 (ORDER BY sobre el agregado), 23505 (`uq_leads_ml_lead_id`) y 22P02 (`text[] || literal`) — cada uno con su migración de fix.
 4. **Reparto automático** (`repartir_leads_sin_agente()` + cron `lead-reparto-daily` 09:05 ART): cada lead sin dueño va al agente activo con MENOS leads vivos (round-robin por carga), con traza en el timeline. Sin agentes activos → alerta de supervisión (`leads_sin_agente`) en vez de silencio. Verificado con rollback: 9 asignados, 0 huérfanos, distribución 28/14.
@@ -2479,6 +2479,58 @@ no-duplicado de Supervisión) + test **conductual** en `tests/crm-lead-panel.spe
 `admin-crm.js` REAL: con una follow cancelada mockeada, la tarea real sigue visible y el feed **no** contiene
 "Follow-up vencido").
 
+### ⚡ 17/12/2026 — follow-up: **una sola fila por lead** (bandeja sin doble conteo) + escalado que se cierra solo
+
+> 2ª ronda de la auditoría del circuito de follow-up (code + BD + datos reales, **sólo lectura** antes de tocar nada).
+> El fix del 16/12 había eliminado la tarea duplicada, pero la gestión del lead todavía se veía **dos veces**.
+
+**Lo que encontró la auditoría (medido en producción):**
+
+| # | Hallazgo | Medición |
+|---|---|---|
+| 1 | `mi_bandeja()` sumaba el lead en **"seguimientos"** (`next_followup_at` vencido) **Y** en **"tareas"** (tarea vencida) — como `next_followup_at` ES el `min(due_at)` de la tarea viva, eran los mismos leads | bandeja = 24 (10 seguimientos + 11 tareas + 3 sin tocar) · **10 de 10** seguimientos ya eran tareas vencidas |
+| 2 | Las tareas creadas desde el **formulario rápido** (`admin-crm-tasks.js`) insertaban en `lead_tasks` **sin** llamar a `syncLeadFollowup` ⇒ `leads.next_followup_at` quedaba `NULL` (el lead no entraba en la cola ni vencía) | caso medido: lead **Lucrecia** (`visita_realizada`) con la tarea viva *"Ver respuesta de Encuesta"* (vence 22/12 16:30) y `next_followup_at = NULL` |
+| 3 | Las alertas `task_overdue_escalated` **nunca se cerraban**: `crm_escalar_tareas_vencidas()` inserta la alerta (con dedup por tarea) pero no la resolvía al completarse/cancelarse la tarea | **24 abiertas · 0 resueltas** · 11 sobre tareas ya muertas (7 de ellas las follows duplicadas) · sólo 3 de las 13 restantes sobre leads vivos |
+| 4 | Cada escalado metía una **nota "Tarea escalada automáticamente"** en el timeline del lead (= el ruido de "cosas vencidas" que pidió quitar el empleador) | **24 notas en 14 leads** |
+
+**Fix (migración `20261217000001_follow_unico_bandeja_escalado.sql` — aplicada en producción ANTES del push):**
+
+1. **`mi_bandeja()` + `get_sidebar_badge_counts()`**: la sección de seguimientos (y el badge) excluyen los leads que
+   **ya tienen una gestión vencida** (`not exists` sobre `lead_tasks` con `status in ('pendiente','en_progreso')` y
+   `due_at < now()`) ⇒ **un lead = una fila** (el que tiene tarea vencida aparece en "Tareas"). El badge sigue siendo
+   **exactamente** el `total` de la RPC.
+2. **`crm_escalar_tareas_vencidas()`** (misma firma `(integer, boolean)` ⇒ el cron no se toca): **auto-resuelve** las
+   alertas cuya tarea ya no está vigente o cuyo lead ya no se gestiona (cerrado / borrado / `en_espera`) y **ya NO
+   inserta la nota** en el timeline del lead. La alerta de Supervisión + el chip "escaladas" de Mi día siguen dando la
+   visibilidad.
+3. **Backfill de `next_followup_at`**: los leads vivos con gestión viva recalculan su próximo seguimiento con
+   `min(due_at)` de la tarea (misma regla que `syncLeadFollowup()` del front) ⇒ el lead vuelve a la cola.
+4. **Limpieza** (UPDATE, **0 borrados**): 21 alertas huérfanas resueltas + follow-ups recalculados, con traza en
+   `audit_log` (`action='lead_follow_unico_limpieza'`). Permisos verificados: `mi_bandeja`/`get_sidebar_badge_counts`
+   → anon ✗ · authenticated ✓ · service_role ✓; `crm_escalar_tareas_vencidas` → anon ✗ · authenticated ✗ ·
+   service_role ✓.
+
+**Cliente (3 fixes):** `admin-crm-tasks.js` llama a `sincronizarFollowupLead()` (→ `window.BH_CRM.syncLeadFollowup`)
+después de **cada** `insert` de `lead_tasks` (`createQuick` y `showTaskForm`) ⇒ crear una tarea mete al lead en la cola;
+`admin-crm.js` exporta `syncLeadFollowup` y **oculta del feed** la nota "Tarea escalada automáticamente" (helper
+`esNotaEscaladaAutomatica`; la nota **no se borra**, queda en la base como historial) — el contador de "registros" cuenta
+lo que **se ve**; `admin-supervision.js` (`alertToTask`) **no crea una segunda gestión** desde una alerta
+`task_overdue_escalated` cuya tarea original ya está completada/cancelada: la resuelve y avisa (*"La tarea de esa alerta
+ya está completada: no se creó otra."*).
+
+**Verificado en producción (17/12/2026):** bandeja **24 → 14** (seguimientos **0**, tareas 11, sin tocar 3) · badge =
+RPC (**14**) · alertas `task_overdue_escalated` **24 → 3** (21 resueltas; las 3 vivas son de leads vivos) · alertas
+`lead_followup_overdue` abiertas **0** · **Lucrecia** con `next_followup_at = 22/12 16:30` (= su tarea viva) · leads
+vivos con gestión viva y follow-up desfasado: **0** · advisor **sin cambios** (anon-SECDEF 18 · `search_path_mutable` 0 ·
+club RLS 23) · la ingesta de logs **sigue normal** (52.908 eventos / 12,4 MB en 24 h) — **no se revirtieron** los 3 fixes
+de RELA (2 escrituras/24 h).
+
+**Guards**: `tests/follow-vencido-unico.spec.js` (+10 tests: la exclusión en `mi_bandeja` y en el badge, el auto-resolve
+del escalado, el backfill, la limpieza **sin DELETE**, los permisos, la sincronía al crear tarea, el filtrado de la nota
+y el no-duplicado de Supervisión) + `tests/mi-bandeja.spec.js` (versión vigente = la del 17/12) + `tests/operacion-diaria.spec.js`
+(el escalado vigente ya **no** mete nota en el timeline) + test **conductual** en `tests/crm-lead-panel.spec.js` (feed real
+en Chromium: con la nota mockeada, el feed **no** la muestra y el contador de registros sigue en 2).
+
 ---
 
 ## 📐 Tasaciones (ACM)
@@ -2661,7 +2713,7 @@ Adjuntos → IndexedDB (adm_files) → hook __ALQ_ADJ_UP/DEL → Storage alquile
 | `alquileres_dashboard_kpis()` | RPC `SECURITY DEFINER`, `search_path=''` | `revoke` a public/anon; `execute` a authenticated + service_role | Devuelve la fila **no vacía** más reciente (`props>0` + `kpis` + `corr.n` → sólo **administraciones reales**); desempate determinista por `user_id` |
 | `bh_archive_alquileres_snapshots(p_keep, p_max_age_days)` | RPC `SECURITY DEFINER`, `search_path=''` | `revoke` a public/anon/authenticated; `execute` sólo `service_role` | Retención de respaldos: conserva los 30 más recientes por usuario y **archiva antes de borrar** los que tengan >180 días |
 | `portal_get_liquidaciones(p_token)` | RPC `SECURITY DEFINER`, `search_path=''` | `execute` a **anon** (el propietario no está logueado) + authenticated + service_role | Misma validación de token que `portal_get_portal_data` (revocado/expirado → `NULL`) |
-| `get_sidebar_badge_counts(p_user_id)` | RPC v3 (`SECURITY DEFINER`, `search_path=public`) | `execute` a authenticated | Agrega `alq_contracts_expiring` (contratos que vencen en ≤2 meses o vencidos hace ≤3) |
+| `get_sidebar_badge_counts(p_user_id)` | RPC (`SECURITY DEFINER`, `search_path=public`) | `execute` a authenticated | Agrega `alq_contracts_expiring` (contratos que vencen en ≤2 meses o vencidos hace ≤3) · desde el 17/12/2026 excluye de `mi_bandeja` los leads que ya tienen una gestión vencida (badge == bandeja, un lead = una fila) |
 
 ### El cierre de mes: la regla de la firma
 

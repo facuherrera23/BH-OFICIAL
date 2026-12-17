@@ -182,6 +182,27 @@ Cada HTML tiene su meta CSP propia. Al agregar cualquier recurso externo (API, t
 
 **Guards**: `tests/follow-vencido-unico.spec.js` (8 estáticos: sin `INSERT INTO lead_tasks`, la nota, la limpieza sin DELETE + con traza, permisos, el filtrado del feed, el no-duplicado de Supervisión) + test **conductual** en `tests/crm-lead-panel.spec.js` (feed real en Chromium: la tarea real sigue y "Follow-up vencido" no aparece).
 
+### 2ª ronda (17/12/2026): una sola FILA por lead + el escalado se cierra solo
+
+**Regla dura (derivada de la anterior):** una gestión vencida se muestra **UNA sola vez**. Un lead con `next_followup_at` vencido **y** tarea vencida aparece **sólo** en la sección "Tareas vencidas" (nunca dos veces en "Mi bandeja" ni en el badge). Y una alerta de escalado cuya tarea ya no está vigente **se resuelve sola** (no pide atención ni genera una segunda gestión).
+
+**Auditoría (sólo lectura, 16/12) — 4 hallazgos medidos en producción:**
+1. `mi_bandeja()` sumaba el lead en "seguimientos" **y** en "tareas" (10 de 10 seguimientos eran tareas vencidas) ⇒ bandeja 24 cosas para ~14 reales.
+2. `admin-crm-tasks.js` (`createQuick` / `showTaskForm`) insertaba `lead_tasks` **sin** llamar a `syncLeadFollowup` ⇒ `leads.next_followup_at = NULL` (caso medido: lead **Lucrecia**, tarea "Ver respuesta de Encuesta" vigente al 22/12 con follow-up `NULL`).
+3. `crm_escalar_tareas_vencidas()` nunca resolvía sus alertas: **24 abiertas / 0 resueltas** (11 sobre tareas ya completadas/canceladas) y el botón de Supervisión re-creaba la gestión.
+4. El escalado metía una nota "Tarea escalada automáticamente" por lead (**24 notas en 14 leads**) = el ruido de "cosas vencidas" en el timeline.
+
+**Estado de las RPCs (migración `20261217000001_follow_unico_bandeja_escalado.sql`, aplicada en producción 17/12/2026 ANTES del push):**
+- `mi_bandeja(uuid)` + `get_sidebar_badge_counts(uuid)` → la sección de seguimientos (y el badge) llevan `NOT EXISTS (lead_tasks con status in ('pendiente','en_progreso') y due_at < now())` ⇒ **badge == bandeja == un lead = una fila**. Permisos: anon ✗ · authenticated ✓ · service_role ✓.
+- `crm_escalar_tareas_vencidas(integer, boolean)` → **auto-resuelve** las alertas `task_overdue_escalated` cuya tarea ya no está vigente o cuyo lead está cerrado/borrado/`en_espera`, y **ya NO inserta** la nota en `lead_activities` (la visibilidad queda en Supervisión + el chip "escaladas" de Mi día). Firma y cron **sin cambios**; permisos: service_role ✓ (anon/authenticated ✗).
+- **Backfill**: los leads vivos con gestión viva recalculan `next_followup_at = min(due_at)` (misma regla que `syncLeadFollowup()` del front) ⇒ el lead vuelve a la cola. Traza: `audit_log.action='lead_follow_unico_limpieza'`.
+
+**Cliente:** `admin-crm-tasks.js` → `sincronizarFollowupLead()` (→ `window.BH_CRM.syncLeadFollowup`) después de **cada** `insert` de `lead_tasks`; `admin-crm.js` → exporta `syncLeadFollowup` + **oculta del feed** la nota "Tarea escalada automáticamente" (`esNotaEscaladaAutomatica`; **no se borra**, queda en la base) y el contador de "registros" cuenta lo que **se ve**; `admin-supervision.js` → `alertToTask` con `task_overdue_escalated` cuya tarea original está completada/cancelada ⇒ **resuelve la alerta y NO crea tarea**.
+
+**Datos (17/12/2026):** bandeja **24 → 14** (seguimientos 0 · tareas 11 · sin tocar 3) · badge = 14 · alertas `task_overdue_escalated` **24 → 3** (21 resueltas) · `lead_followup_overdue` abiertas 0 · **0** leads vivos con follow-up desfasado · advisor sin cambios (anon-SECDEF 18 · `search_path_mutable` 0 · RLS club 23) · la ingesta de logs sigue normal (52.908 ev / 12,4 MB en 24 h) — **no revertir los 3 fixes de RELA**.
+
+**Guards**: `tests/follow-vencido-unico.spec.js` (+10 estáticos: exclusión en `mi_bandeja`/badge, auto-resolve, backfill, limpieza sin DELETE, permisos, sincronía al crear tarea, filtrado de la nota, Supervisión) + `tests/mi-bandeja.spec.js` (versión vigente = 17/12) + `tests/operacion-diaria.spec.js` (el escalado vigente no mete nota) + conductual en `tests/crm-lead-panel.spec.js` (feed real: la nota mockeada no aparece).
+
 ## Fichas HTML (pipeline)
 
 - **Único camino de generación**: `scripts/generate-ficha.mjs` vía CI (`ficha-generate.yml`: cron cada 30 min + `repository_dispatch: generar-ficha`). Commitea `fichas/` + `sitemap.xml` a main con `[skip ci-pages]` y Cloudflare las sirve. No hay otro generador.

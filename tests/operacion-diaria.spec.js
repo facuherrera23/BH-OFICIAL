@@ -198,8 +198,13 @@ test.describe('Operación diaria — encuesta post-visita automática (28/11)', 
 test.describe('Operación diaria — mejoras 4 y 5 del diagnóstico en frío (28/11)', () => {
   const escalado = read('supabase/migrations/20261128000015_escalado_visible.sql');
   const score = read('supabase/migrations/20261128000016_encuesta_score.sql');
+  /* 17/12/2026 — La versión VIGENTE del escalado (2ª ronda de la auditoría del
+     follow-up): auto-resuelve las alertas huérfanas y ya NO mete la nota
+     "Tarea escalada automáticamente" en el timeline del lead (era el ruido que
+     pidió quitar el empleador: 24 notas en 14 leads). */
+  const escaladoVigente = read('supabase/migrations/20261217000001_follow_unico_bandeja_escalado.sql');
 
-  test('escalado visible: nota en el timeline y aviso al dueño (misma firma)', () => {
+  test('escalado visible: aviso al dueño y escalado visible (misma firma)', () => {
     expect(escalado).toMatch(
       /CREATE OR REPLACE FUNCTION public\.crm_escalar_tareas_vencidas\(\s*p_dias integer DEFAULT 7,\s*p_dry_run boolean DEFAULT false\s*\)/,
     );
@@ -211,13 +216,29 @@ test.describe('Operación diaria — mejoras 4 y 5 del diagnóstico en frío (28
     expect(escalado).toContain("'owner_notified', (v_owner IS NOT NULL)::text");
     expect(escalado).toContain('Aviso al dueño del agente:');
     expect(escalado).toContain('notes'); // supervision_alerts.notes (columna real)
-    // Traza en el timeline, con dedup por tarea para no repetir notas.
-    expect(escalado).toContain("'Tarea escalada automáticamente'");
-    expect(escalado).toMatch(/la\.description LIKE '%' \|\| r\.task_id::text \|\| '%'/);
+    // La traza en el timeline (nota "Tarea escalada automáticamente") fue el
+    // diseño original; el 17/12/2026 la versión vigente la quitó (era el ruido
+    // de "cosas vencidas" en el feed del lead): ver el test de abajo.
     // p_dry_run cuenta sin escribir nada (ni alertas ni notas).
     expect(escalado).toMatch(/IF NOT COALESCE\(p_dry_run, false\) THEN/);
     // El chip ya existe en Mi día: el escalado deja de ser invisible.
     expect(crm).toContain("Number(c.escaladas) + ' escaladas (&gt;7d)");
+  });
+
+  test('escalado vigente (17/12): auto-resuelve las huérfanas y NO mete nota en el timeline', () => {
+    // Misma firma (el cron no se toca).
+    expect(escaladoVigente).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.crm_escalar_tareas_vencidas\(\s*p_dias integer DEFAULT 7,\s*p_dry_run boolean DEFAULT false\s*\)/,
+    );
+    expect(escaladoVigente).not.toMatch(/DROP\s+FUNCTION/);
+    // Auto-resolve: la alerta cuya tarea ya no está vigente se cierra sola.
+    expect(escaladoVigente).toContain("a.alert_type = 'task_overdue_escalated'");
+    expect(escaladoVigente).toContain("SET status = 'resolved'");
+    expect(escaladoVigente).toContain('resolved_at = now()');
+    // Y la nota en el timeline del lead ya no se inserta (0 INSERT en lead_activities).
+    expect(escaladoVigente).not.toMatch(/INSERT\s+INTO\s+public\.lead_activities/i);
+    // La alerta de Supervisión sigue creando el aviso al dueño.
+    expect(escaladoVigente).toContain('Aviso al dueño del agente:');
   });
 
   test('score de encuesta en lead_activities sin tocar las keys de answers', () => {

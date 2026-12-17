@@ -25,6 +25,11 @@ const mig3 = read('supabase/migrations/20261126000006_mi_bandeja_badge_total.sql
    originales (ya aplicadas y archivadas): sin este bloque, una regresión que
    metiera de nuevo los leads colgados en la bandeja PASARÍA el spec. */
 const migVigente = read('supabase/migrations/20261127000004_lead_espera_rpc.sql');
+/* 17/12/2026 — La definición REALMENTE vigente de `mi_bandeja` y del badge:
+   la migración 20261217000001 (2ª ronda de la auditoría del follow-up) los
+   recrea para que un lead con gestión vencida NO se cuente DOS veces
+   (antes estaba en "seguimientos" Y en "tareas"). */
+const migVigente2 = read('supabase/migrations/20261217000001_follow_unico_bandeja_escalado.sql');
 const crmSrc = read('assets/js/admin-crm.js');
 const htmlSrc = read('admin.html');
 const cssSrc = read('assets/css/admin.css');
@@ -227,5 +232,22 @@ test.describe('Mi bandeja — lo que hay que atender hoy', () => {
     // 9) Con más filas que el límite → aviso "y N más".
     const conMas = seccion('Seguimientos', 'fas fa-clock', '#f87171', [{ lead_id: 'u', nombre: 'X', telefono: '3515551234', mios: true, stage: 'nuevo', source: 'ml' }], 12, 'seguimiento', true);
     expect(conMas).toContain('y 11 más');
+  });
+
+  test('la versión vigente (17/12) NO cuenta el mismo lead dos veces', () => {
+    // La sección de seguimientos excluye los leads que YA tienen gestión vencida
+    // (aparecen en "tareas"): un lead = una fila.
+    expect(migVigente2).toMatch(/AND NOT EXISTS \(\s*SELECT 1 FROM public\.lead_tasks t\s*WHERE t\.lead_id = l\.id/);
+    expect(migVigente2).toContain("t.status IN ('pendiente', 'en_progreso')");
+    // El badge usa la MISMA regla (badge == bandeja).
+    expect(migVigente2).toContain('not exists (');
+    // Los leads colgados (P1-6) y los terminales siguen fuera.
+    expect(migVigente2).toContain("l.stage NOT IN ('cerrado_ganado', 'cerrado_perdido', 'en_espera')");
+    expect(migVigente2).toContain("l2.stage not in ('cerrado_ganado', 'cerrado_perdido', 'en_espera')");
+    // Permisos cerrados a anon.
+    expect(migVigente2).toContain('REVOKE ALL ON FUNCTION public.mi_bandeja(uuid) FROM PUBLIC, anon;');
+    expect(migVigente2).toContain('GRANT EXECUTE ON FUNCTION public.mi_bandeja(uuid) TO authenticated, service_role;');
+    expect(migVigente2).toContain('REVOKE ALL ON FUNCTION public.get_sidebar_badge_counts(uuid) FROM PUBLIC, anon;');
+    expect(migVigente2).toContain('GRANT EXECUTE ON FUNCTION public.get_sidebar_badge_counts(uuid) TO authenticated, service_role;');
   });
 });

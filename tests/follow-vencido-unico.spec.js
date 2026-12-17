@@ -133,3 +133,134 @@ test.describe('Follow-up vencido: una sola gestión por lead', () => {
     expect(harness).toContain('Follow-up vencido: Lead Con Sugerencias');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 2ª ronda de la auditoría (17/12/2026): lo que quedó después del fix del 16/12
+// ---------------------------------------------------------------------------
+// El fix del 16/12 eliminó la tarea duplicada, pero la auditoría del 16/12
+// (sólo lectura) encontró 4 problemas que seguían mostrando "la misma gestión"
+// DOS veces o pidiendo atención de más:
+//
+//   BUG 1 — `mi_bandeja` sumaba el lead en "seguimientos" Y en "tareas"
+//           (medido: 24 cosas para atender cuando había ~14).
+//   BUG 2 — las tareas creadas desde el formulario rápido no sincronizaban
+//           `leads.next_followup_at` (el lead quedaba fuera de la cola).
+//   BUG 3 — las alertas de "tarea escalada" nunca se cerraban (24 abiertas,
+//           0 resueltas) y el botón de Supervisión re-creaba la gestión.
+//   BUG 4 — cada escalado metía una nota "Tarea escalada automáticamente" en
+//           el timeline del lead (24 notas en 14 leads = el ruido que pidió
+//           quitar el empleador).
+const MIG2 = 'supabase/migrations/20261217000001_follow_unico_bandeja_escalado.sql';
+const mig2 = read(MIG2);
+const codigo2 = mig2.replace(/--.*$/gm, '');
+const tasks = read('assets/js/admin-crm-tasks.js');
+
+function bloque2(src, desde, hasta) {
+  const i = src.indexOf(desde);
+  expect(i, 'no se encuentra ' + desde).toBeGreaterThan(-1);
+  const j = hasta ? src.indexOf(hasta, i) : src.length;
+  return src.slice(i, j > 0 ? j : src.length);
+}
+
+test.describe('Follow-up: una sola gestión (2ª ronda — bandeja, escalado y sincronía)', () => {
+  test('mi_bandeja NO cuenta el mismo lead dos veces (seguimiento + tarea vencida)', () => {
+    const fn = bloque2(codigo2,
+      'CREATE OR REPLACE FUNCTION public.mi_bandeja(',
+      'CREATE OR REPLACE FUNCTION public.get_sidebar_badge_counts(');
+    // La sección de seguimientos excluye los leads que YA tienen gestión vencida.
+    expect(fn).toMatch(/AND NOT EXISTS \(\s*SELECT 1 FROM public\.lead_tasks t\s*WHERE t\.lead_id = l\.id/);
+    expect(fn).toContain("t.status IN ('pendiente', 'en_progreso')");
+    expect(fn).toContain('t.due_at < now()');
+    // Aparece en el listado (CTE) y en el conteo (2 veces).
+    expect((fn.match(/AND NOT EXISTS \(/g) || []).length).toBe(2);
+  });
+
+  test('el badge del sidebar usa la MISMA exclusión (badge == bandeja)', () => {
+    const fn = bloque2(codigo2,
+      'CREATE OR REPLACE FUNCTION public.get_sidebar_badge_counts(',
+      'CREATE OR REPLACE FUNCTION public.crm_escalar_tareas_vencidas(');
+    expect(fn).toContain('not exists (');
+    expect(fn).toContain("t.status in ('pendiente', 'en_progreso')");
+    expect(fn).toContain('t.due_at is not null');
+    expect(fn).toContain('t.due_at < now()');
+  });
+
+  test('el escalado auto-resuelve las alertas huérfanas y NO inserta nota en el lead', () => {
+    const fn = bloque2(codigo2, 'CREATE OR REPLACE FUNCTION public.crm_escalar_tareas_vencidas(');
+    // Auto-resolve de la alerta cuya tarea ya no está vigente o cuyo lead no se gestiona.
+    expect(fn).toContain("a.alert_type = 'task_overdue_escalated'");
+    expect(fn).toContain("SET status = 'resolved'");
+    expect(fn).toContain('resolved_at = now()');
+    expect(fn).toContain("t.status IN ('pendiente', 'en_progreso')");
+    expect(fn).toContain("l.stage IN ('cerrado_ganado', 'cerrado_perdido', 'en_espera')");
+    // Y ya NO mete la nota "Tarea escalada automáticamente" en el timeline.
+    expect(fn).not.toMatch(/insert\s+into\s+public\.lead_activities/i);
+    // La firma no cambia (el cron no se toca).
+    expect(fn).toMatch(/CREATE OR REPLACE FUNCTION public\.crm_escalar_tareas_vencidas\(\s*p_dias integer DEFAULT 7,\s*p_dry_run boolean DEFAULT false\s*\)/);
+  });
+
+  test('el backfill recalcula next_followup_at de los leads con gestión viva', () => {
+    expect(codigo2).toContain('UPDATE public.leads l');
+    expect(codigo2).toContain('SET next_followup_at = x.min_due');
+    expect(codigo2).toContain('min(due_at) AS min_due');
+    expect(codigo2).toContain("WHERE status IN ('pendiente', 'en_progreso')");
+    expect(codigo2).toContain('public.insert_audit_log(');
+    expect(codigo2).toContain("p_action => 'lead_follow_unico_limpieza'");
+  });
+
+  test('la limpieza es ADITIVA: ni DELETE ni DROP ni TRUNCATE', () => {
+    expect(codigo2).not.toMatch(/DELETE\s+FROM/i);
+    expect(codigo2).not.toMatch(/TRUNCATE/i);
+    expect(codigo2).not.toMatch(/DROP\s/i);
+  });
+
+  test('las RPCs mantienen los permisos (service_role / authenticated)', () => {
+    expect(codigo2).toContain('REVOKE ALL ON FUNCTION public.mi_bandeja(uuid) FROM PUBLIC, anon;');
+    expect(codigo2).toContain('GRANT EXECUTE ON FUNCTION public.mi_bandeja(uuid) TO authenticated, service_role;');
+    expect(codigo2).toContain('REVOKE ALL ON FUNCTION public.get_sidebar_badge_counts(uuid) FROM PUBLIC, anon;');
+    expect(codigo2).toContain('GRANT EXECUTE ON FUNCTION public.get_sidebar_badge_counts(uuid) TO authenticated, service_role;');
+    expect(codigo2).toContain('REVOKE ALL ON FUNCTION public.crm_escalar_tareas_vencidas(integer, boolean) FROM PUBLIC, anon, authenticated;');
+    expect(codigo2).toContain('GRANT EXECUTE ON FUNCTION public.crm_escalar_tareas_vencidas(integer, boolean) TO service_role;');
+    expect(codigo2).not.toContain('GRANT EXECUTE ON FUNCTION public.crm_escalar_tareas_vencidas(integer, boolean) TO authenticated;');
+  });
+
+  test('crear una tarea desde el CRM sincroniza next_followup_at', () => {
+    // El helper es defensivo (no rompe si el CRM todavía no cargó).
+    expect(tasks).toContain('async function sincronizarFollowupLead(leadId)');
+    expect(tasks).toContain("window.BH_CRM && typeof window.BH_CRM.syncLeadFollowup === 'function'");
+    // Se llama DESPUÉS de cada insert de lead_tasks (las 2 puertas de entrada).
+    const inserts = tasks.split(".from('lead_tasks').insert([").length - 1;
+    const calls = tasks.split('await sincronizarFollowupLead(leadId);').length - 1;
+    expect(inserts).toBe(2);
+    expect(calls).toBe(2);
+    // Y `syncLeadFollowup` está exportado por el CRM.
+    expect(crm).toContain('syncLeadFollowup: syncLeadFollowup');
+  });
+
+  test('el feed oculta la nota de escalado automático (sin borrarla)', () => {
+    expect(crm).toContain('function esNotaEscaladaAutomatica(a)');
+    expect(crm).toContain("a.title === 'Tarea escalada automáticamente'");
+    const tl = bloque2(crm, 'function buildUnifiedTimeline(');
+    expect(tl).toContain('if (esNotaEscaladaAutomatica(a)) return;');
+    // El contador de registros cuenta lo QUE SE VE.
+    expect(crm).toContain('function contarActividadesVisibles(');
+    expect(crm).toContain('contarActividadesVisibles(activities)');
+  });
+
+  test('Supervisión no crea una segunda gestión desde una alerta muerta', () => {
+    const fn = bloque2(sup, 'async function alertToTask(');
+    const iGuard = fn.indexOf("alert.alert_type === 'task_overdue_escalated'");
+    const iIns = fn.indexOf(".from('lead_tasks').insert([");
+    expect(iGuard).toBeGreaterThan(-1);
+    // El guard va ANTES del insert.
+    expect(iIns).toBeGreaterThan(iGuard);
+    // Si la tarea original está completada/cancelada → resuelve y NO inserta.
+    expect(fn).toContain("esc.data.status !== 'completada' && esc.data.status !== 'cancelada'");
+    expect(fn).toContain("status: 'resolved'");
+    expect(fn).toContain('no se creó una segunda gestión');
+  });
+
+  test('el harness tiene el fixture de la nota de escalado (guard conductual)', () => {
+    expect(harness).toContain('Tarea escalada automáticamente');
+  });
+});

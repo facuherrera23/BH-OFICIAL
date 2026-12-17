@@ -233,6 +233,44 @@ test.describe('CRM — el panel del lead abre (guard de ReferenceError)', () => 
     expect(errores).toEqual([]);
   });
 
+  test('SEGUIMIENTO: la nota "Tarea escalada automáticamente" NO aparece en el feed', async ({ page }) => {
+    // 17/12/2026 — El escalado (>7 días) insertaba una nota por lead:
+    // medido, 24 notas en 14 leads = justamente las "actividades de cosas
+    // vencidas" que pidió quitar el empleador. La nota NO se borra (queda en
+    // la base como historial) pero el feed la oculta: el timeline muestra la
+    // gestión real, no el ruido de lo que venció.
+    const errores = await boot(page);
+    await page.evaluate(() => {
+      window.BH_CRM.open('22222222-2222-2222-2222-222222222222');
+    });
+    await page.waitForFunction(() => {
+      const p = document.getElementById('crmSidePanel');
+      return !!p && p.innerHTML.indexOf('Lead Con Sugerencias') !== -1;
+    }, { timeout: 10000 });
+    await page.click('#crmSidePanel [data-crm-tab="tasks"]');
+    await page.waitForTimeout(200);
+
+    const estado = await page.evaluate(() => {
+      const p = document.getElementById('crmSidePanel');
+      const feed = p.querySelector('#crmTab-tasks .crm-timeline--seguimiento');
+      return {
+        texto: feed ? feed.textContent : '',
+        // las actividades que SÍ se ven (2 en el fixture: llamada + etapa)
+        actividad: feed
+          ? Array.from(feed.querySelectorAll('.crm-interaction')).filter((el) =>
+              !el.classList.contains('crm-tl-task') && !el.classList.contains('crm-tl-visit')).length
+          : 0,
+        registros: (p.querySelector('#crmSegHistBadge') || {}).textContent || ''
+      };
+    });
+
+    expect(estado.texto).not.toContain('Tarea escalada automáticamente');
+    expect(estado.actividad).toBe(2);
+    // El contador de registros cuenta lo que SE VE (no la nota oculta).
+    expect(estado.registros).toContain('2 registros');
+    expect(errores).toEqual([]);
+  });
+
   test('guard estático: todo identificador asignado está declarado en su scope', async () => {
     // Análisis real de scopes con acorn (el parser de V8, incluido en Node).
     // Detecta la clase de bug del 2026-11-27 en TODOS los assets/js, no sólo

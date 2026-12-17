@@ -36,6 +36,22 @@ function toast(msg, type) {
 }
 function db() { return window.supabaseClient; }
 
+/* 17/12/2026 — Crear una tarea tiene que ACTUALIZAR `leads.next_followup_at`
+   (la cola de seguimientos del lead). Antes sólo lo hacía el modal del CRM
+   (`admin-crm.js` → `syncLeadFollowup`): las tareas creadas desde el
+   formulario rápido quedaban fuera de la cola, no vencían y no disparaban
+   alerta. Caso medido: el lead "Lucrecia" tenía la tarea "Ver respuesta de
+   Encuesta" vigente al 22/12 con `next_followup_at = NULL`.
+   La función vive en admin-crm.js (que carga después): se llama en runtime,
+   así que el orden de los <script> no molesta. */
+async function sincronizarFollowupLead(leadId) {
+  try {
+    if (window.BH_CRM && typeof window.BH_CRM.syncLeadFollowup === 'function') {
+      await window.BH_CRM.syncLeadFollowup(leadId);
+    }
+  } catch (e) { console.warn('[crm-tasks] sync followup:', e.message); }
+}
+
 function taskPriorityClass(p) {
   var m = { baja:'crm-task-priority--baja', media:'crm-task-priority--media', alta:'crm-task-priority--alta', urgente:'crm-task-priority--urgente' };
   return m[p] || m.media;
@@ -277,6 +293,8 @@ async function createQuick(leadId, rawText) {
       due_at: due ? due.toISOString() : null
     }]);
     if (r.error) throw new Error(r.error.message);
+    /* 17/12/2026 — la tarea entra en la cola de seguimientos del lead. */
+    await sincronizarFollowupLead(leadId);
     toast(due ? ('Tarea: ' + title + ' · ' + due.toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'Tarea creada.', 'success');
     return true;
   } catch (e) { toast('Error: ' + e.message, 'error'); return null; }
@@ -312,6 +330,9 @@ function showTaskForm(leadId, taskId, panel) {
     try {
       var r = await db().from('lead_tasks').insert([data]);
       if (r.error) throw new Error(r.error.message);
+      /* 17/12/2026 — la tarea entra en la cola de seguimientos del lead
+         (mismo criterio que el modal del CRM). */
+      await sincronizarFollowupLead(leadId);
       toast('Tarea creada.', 'success');
       q.innerHTML = '';
       /* Refrescar la lista de tareas donde corresponda sin cambiar de pestaña.

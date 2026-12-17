@@ -307,7 +307,11 @@
 
     /* Tarea escalada (vencida hace >7 días): la tarea que originó la alerta
        suele seguir viva —crear otra igual es la misma doble gestión. Sólo se
-       crea si la original ya no existe. */
+       crea si la original ya no existe.
+       17/12/2026: si la original ya NO está vigente (completada, cancelada o
+       borrada), NO se crea una tarea nueva: se resuelve la alerta y se avisa.
+       Antes se creaba una segunda gestión sobre un lead que ya había
+       terminado su tarea (justo lo que pidió eliminar el empleador). */
     if (alert.alert_type === 'task_overdue_escalated' && ev.task_id) {
       var esc = await db().from('lead_tasks').select('id, title, status').eq('id', ev.task_id).maybeSingle();
       if (esc.error) throw esc.error;
@@ -321,6 +325,21 @@
         } catch (_) { /* best-effort */ }
         return { taskId: esc.data.id, yaCubierta: true, titulo: esc.data.title || '' };
       }
+      /* La tarea original ya no está vigente → cero tareas nuevas. */
+      var estadoReal = (esc.data && esc.data.status) ? esc.data.status : 'borrada';
+      try {
+        await db().from('supervision_alerts').update({
+          status: 'resolved',
+          resolved_at: new Date().toISOString(),
+          notes: 'La tarea original ya no está vigente (' + estadoReal + '): no se creó una segunda gestión.'
+        }).eq('id', alert.id);
+      } catch (_) { /* best-effort */ }
+      return {
+        taskId: null,
+        yaCubierta: true,
+        titulo: (esc.data && esc.data.title) || '',
+        mensaje: 'La tarea de esa alerta ya está ' + (estadoReal === 'borrada' ? 'borrada' : estadoReal) + ': no se creó otra.'
+      };
     }
 
     var due = ev.due_at && !isNaN(Date.parse(ev.due_at)) ? new Date(ev.due_at).toISOString() : null;
@@ -1818,11 +1837,14 @@
         taskBtn.style.opacity = '0.5';
         alertToTask(alerta).then(function(res) {
           /* 16/12/2026 — Si el lead ya tenía una gestión viva, NO se crea una
-             segunda: la alerta se apoya en la tarea real (una sola gestión). */
+             segunda: la alerta se apoya en la tarea real (una sola gestión).
+             17/12/2026 — Si la tarea original ya no está vigente, tampoco se
+             crea nada (se resuelve la alerta y se avisa). */
           var yaCubierta = !!(res && res.yaCubierta);
-          var msg = yaCubierta
-            ? 'El lead ya tiene una tarea pendiente: «' + String((res && res.titulo) || '').substring(0, 80) + '». No se creó otra.'
-            : 'Tarea creada en el CRM desde la alerta.';
+          var msg = (res && res.mensaje) ? res.mensaje
+            : yaCubierta
+              ? 'El lead ya tiene una tarea pendiente: «' + String((res && res.titulo) || '').substring(0, 80) + '». No se creó otra.'
+              : 'Tarea creada en el CRM desde la alerta.';
           if (window.__BH && window.__BH.showToast) window.__BH.showToast(msg, yaCubierta ? 'info' : 'success');
           loadAlerts();
           refreshAlertsBadge();
