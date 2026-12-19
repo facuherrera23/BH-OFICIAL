@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Harness — Copropietarios (Propiedades)</title>
+</head>
+<body>
+<!-- Harness conductual del flujo de copropietarios (2026-12-19): corre el
+     admin-propiedades.js REAL contra un cliente Supabase falso
+     (fake-postgrest.js). NO toca la base de datos. Cubre:
+       · carga/guardado de copropietarios (happy path),
+       · M1: si la carga falla, savePropCoOwners se niega (no borra lo existente),
+       · B2: cambiar el titular a un copropietario quita su chip (self-healing),
+       · I1: el owner inactivo no se puede agregar (option deshabilitada + toast),
+       · P1: el guardado inserta ANTES de borrar,
+       · T1: created_by en las filas + traza vía RPC log_property_co_owners_change. -->
+
+<select id="propOwnerSelect"></select>
+<select id="propCoOwnerSelect"></select>
+<div id="propCoOwnersList"></div>
+<button type="button" id="btnAddCoOwner">Agregar</button>
+<div id="toastMsg" style="display:none;"></div>
+
+<script src="fake-postgrest.js"></script>
+<script>
+  window.__HARNESS_LOG = [];     // llamadas a la RPC de auditoría (T1)
+  window.__HARNESS_TOASTS = [];  // showToast del módulo
+  window.__MUT_LOG = [];         // mutaciones que registra el fake
+
+  // Globals de los que depende el módulo (en producción vienen de otros scripts).
+  window.$ = function (sel) { return document.querySelector(sel); };
+  window.currentUser = { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' };
+
+  // Helpers que admin-propiedades.js destrutctura de window.__BH al cargar.
+  window.__BH = {
+    logError: function () {},
+    logWarn: function () {},
+    on: function (el, evt, fn) { if (el && el.addEventListener) el.addEventListener(evt, fn); },
+    PropertySchema: {},
+    validateForm: function () { return { valid: true, data: {} }; },
+    getAuthedClient: function () { return Promise.resolve(window.supabaseClient); },
+    loadAgentSelect: function () { return Promise.resolve(); },
+    openModal: function () {},
+    closeModal: function () {},
+    showConfirmDialog: function () { return Promise.resolve(true); },
+    showToast: function (msg, type) { window.__HARNESS_TOASTS.push({ msg: String(msg), type: type || 'info' }); },
+    invalidateSearchCache: function () {},
+    updateSidebarBadges: function () {},
+    formatPrice: function (x) { return x; },
+    esc: function (s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    },
+    mutate: function (_name, fn) { return fn(); }
+  };
+
+  var OWNER_A = 'aaaaaaaa-0000-0000-0000-000000000001'; // titular
+  var OWNER_B = 'bbbbbbbb-0000-0000-0000-000000000002'; // copropietario existente
+  var OWNER_C = 'cccccccc-0000-0000-0000-000000000003'; // activo, disponible
+  var OWNER_D = 'dddddddd-0000-0000-0000-000000000004'; // INACTIVO
+  var PROP_P1 = 'eeeeeeee-0000-0000-0000-000000000005';
+
+  // Exposición para los tests (page.evaluate).
+  window.OWNER_A = OWNER_A; window.OWNER_B = OWNER_B;
+  window.OWNER_C = OWNER_C; window.OWNER_D = OWNER_D; window.PROP_P1 = PROP_P1;
+
+  window.__FAKE_PG.install({
+    owners: [
+      { id: OWNER_A, full_name: 'Ana Titular', status: 'activo', deleted_at: null },
+      { id: OWNER_B, full_name: 'Bebo Coprop', status: 'activo', deleted_at: null },
+      { id: OWNER_C, full_name: 'Carlo Nuevo', status: 'activo', deleted_at: null },
+      { id: OWNER_D, full_name: 'Dara Inactiva', status: 'inactivo', deleted_at: null }
+    ],
+    properties: [
+      { id: PROP_P1, owner_id: OWNER_A, title: 'Casa Test', property_code: 'DA-P9001', deleted_at: null }
+    ],
+    property_co_owners: [
+      { id: 'ffffffff-0000-0000-0000-000000000001', property_id: PROP_P1, owner_id: OWNER_B, role: 'copropietario', created_at: '2026-12-01T00:00:00Z', created_by: null }
+    ],
+    __rpc: {
+      log_property_co_owners_change: function (params) {
+        window.__HARNESS_LOG.push(params);
+        return { data: null, error: null };
+      }
+    }
+  }, window.__MUT_LOG, { mutate: true });
+
+  // Los selects se pueblan como lo hace loadProperties en producción
+  // (el módulo NO los puebla: syncCoOwnerSelect solo gestiona el disabled).
+  (function fillSelects() {
+    var owners = [
+      { id: OWNER_A, label: 'Ana Titular' },
+      { id: OWNER_B, label: 'Bebo Coprop' },
+      { id: OWNER_C, label: 'Carlo Nuevo' },
+      { id: OWNER_D, label: 'Dara Inactiva (inactivo)' }
+    ];
+    var titular = document.getElementById('propOwnerSelect');
+    var co = document.getElementById('propCoOwnerSelect');
+    titular.innerHTML = '<option value="">Sin propietario asignado</option>' +
+      owners.map(function (o) { return '<option value="' + o.id + '">' + o.label + '</option>'; }).join('');
+    co.innerHTML = '<option value="">Agregar copropietario...</option>' +
+      owners.map(function (o) { return '<option value="' + o.id + '">' + o.label + '</option>'; }).join('');
+    titular.value = OWNER_A;
+  })();
+</script>
+<script src="../../assets/js/admin-propiedades.js"></script>
+<script>
+  window.__HARNESS_READY = true;
+</script>
+</body>
+</html>

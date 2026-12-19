@@ -86,11 +86,18 @@
     const titularId = ownerSel ? String(ownerSel.value || '') : '';
     const taken = new Set(_propCoOwners.map(c => String(c.owner_id)));
     if (titularId) taken.add(titularId);
+    /* I1 (2026-12-19): un owner INACTIVO no puede entrar al portal
+       (portal_validate_token devuelve null) → agregarlo es un callejón sin
+       salida: la option se deshabilita y la selección cae si queda inválida. */
+    const isInactive = (opt) => /\(inactivo\)\s*$/i.test(String((opt && opt.textContent) || ''));
     Array.from(sel.options || []).forEach(opt => {
       if (!opt.value) { opt.disabled = false; return; }
-      opt.disabled = taken.has(String(opt.value));
+      opt.disabled = taken.has(String(opt.value)) || isInactive(opt);
     });
-    if (sel.value && taken.has(String(sel.value))) sel.value = '';
+    if (sel.value) {
+      const cur = sel.options[sel.selectedIndex];
+      if (cur && cur.disabled) sel.value = '';
+    }
   }
 
   function resetPropCoOwners() {
@@ -155,6 +162,20 @@
     const desiredSet = new Set(desired);
     const toAdd = desired.filter(id => !existingSet.has(id));
     const toRemove = existing.filter(id => !desiredSet.has(id));
+    /* P1 (2026-12-19): INSERT primero, DELETE después. Si el insert falla no se
+       pierde NADA (estado = anterior); si el delete falla después de un insert
+       exitoso, el estado queda en SUPERCONJUNTO (sin pérdida) y el siguiente
+       guardado lo completa de forma idempotente. El orden viejo (delete
+       primero) podía perder copropietarios si el insert fallaba. */
+    if (toAdd.length) {
+      /* T1: created_by registra quién agregó la fila (la traza de
+       agregados/quits va al audit_log vía RPC, más abajo). */
+      const rows = toAdd.map(owner_id => ({ property_id: propertyId, owner_id, role: 'copropietario', created_by: currentUser?.id || null }));
+      const { error } = await window.supabaseClient
+        .from('property_co_owners')
+        .insert(rows);
+      if (error) return { ok: false, error };
+    }
     if (toRemove.length) {
       const { error } = await window.supabaseClient
         .from('property_co_owners')
@@ -163,12 +184,22 @@
         .in('owner_id', toRemove);
       if (error) return { ok: false, error };
     }
-    if (toAdd.length) {
-      const rows = toAdd.map(owner_id => ({ property_id: propertyId, owner_id, role: 'copropietario' }));
-      const { error } = await window.supabaseClient
-        .from('property_co_owners')
-        .insert(rows);
-      if (error) return { ok: false, error };
+    /* T1 (2026-12-19): traza en audit_log vía RPC dedicada
+       (log_property_co_owners_change, SECURITY DEFINER gateada a
+       super_admin/broker — el cliente NO puede insertar en audit_log por RLS
+       y insert_audit_log es solo service_role). Best-effort: un fallo NUNCA
+       bloquea el guardado ni lo convierte en error. */
+    if (toAdd.length || toRemove.length) {
+      try {
+        const { error: auditError } = await window.supabaseClient.rpc('log_property_co_owners_change', {
+          p_property_id: propertyId,
+          p_added: toAdd.length ? toAdd : null,
+          p_removed: toRemove.length ? toRemove : null
+        });
+        if (auditError) console.warn('[propiedades] traza de copropietarios no registrada:', auditError.message || auditError);
+      } catch (err) {
+        console.warn('[propiedades] traza de copropietarios no registrada:', err?.message || err);
+      }
     }
     return { ok: true };
   }
@@ -664,6 +695,14 @@
     if (titularId && id === titularId) { showToast('El titular ya es el dueño principal de esta propiedad.', 'warning'); return; }
     if (_propCoOwners.some(c => String(c.owner_id) === id)) { showToast('Ese propietario ya está agregado.', 'info'); return; }
     const opt = sel ? sel.options[sel.selectedIndex] : null;
+    /* I1 (2026-12-19): la option ya viene deshabilitada (syncCoOwnerSelect),
+       pero defensa en profundidad por si el estado cambió después de cargar
+       la lista (un inactivo colado no debería poder agregarse). */
+    if (opt && /\(inactivo\)\s*$/i.test(String(opt.textContent || ''))) {
+      const nom = String(opt.textContent || '').replace(/\s*\(inactivo\)\s*$/i, '').trim();
+      showToast('El propietario ' + (nom || 'seleccionado') + ' está INACTIVO: reactivarlo primero (CRM → Propietarios) para que pueda entrar al portal.', 'warning');
+      return;
+    }
     const full_name = opt ? String(opt.textContent || '').replace(/\s*\(inactivo\)\s*$/i, '').trim() : propCoOwnerName(id);
     _propCoOwners.push({ owner_id: id, full_name, status: (opt && /\(inactivo\)/i.test(opt.textContent || '')) ? 'inactivo' : 'activo', role: 'copropietario' });
     if (sel) sel.value = '';
@@ -1513,7 +1552,11 @@
 
         const ownerSel = $('#propOwnerSelect');
         if (ownerSel) ownerSel.value = data.owner_id || '';
-        resetPropCoOwners();
+        /* D1 (2026-12-19): los copropietarios SE ARRASTRAN al duplicar — la nueva
+           ficha representa la misma propiedad física con los mismos dueños. Se
+           cargan los de la propiedad ORIGINAL (el filtro B2 usa el titular ya
+           seteado arriba). */
+        await loadPropCoOwners(id);
         const agentSel = $('#propAgentSelect');
         if (agentSel) await loadAgentSelect(agentSel, data.agent_id);
         const previews = $('#imagePreviewGrid');
@@ -2421,6 +2464,10 @@
   if (!Object.prototype.hasOwnProperty.call(window, 'uploadToCloudinary')) Object.defineProperty(window, 'uploadToCloudinary', { get: () => uploadToCloudinary, set: (v) => { uploadToCloudinary = v; }, configurable: true });
   window.__BH.computeLeadScore = computeLeadScore;
   if (!Object.prototype.hasOwnProperty.call(window, 'computeLeadScore')) Object.defineProperty(window, 'computeLeadScore', { get: () => computeLeadScore, set: (v) => { computeLeadScore = v; }, configurable: true });
+  /* G1 (2026-12-19): la sincronización de copropietarios se expone para el
+     test conductual (tests/helpers/prop-coowners-harness.html). */
+  window.__BH.loadPropCoOwners = loadPropCoOwners;
+  window.__BH.savePropCoOwners = savePropCoOwners;
   window.__BH.resetPropertyForm = resetPropertyForm;
   if (!Object.prototype.hasOwnProperty.call(window, 'resetPropertyForm')) Object.defineProperty(window, 'resetPropertyForm', { get: () => resetPropertyForm, set: (v) => { resetPropertyForm = v; }, configurable: true });
 })();

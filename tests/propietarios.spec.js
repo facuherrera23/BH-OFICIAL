@@ -855,4 +855,234 @@ test.describe('Portal del Propietario — ronda 7 (2026-12-17): KPI de portales 
     // el guardado siguiente las elimina (self-healing de datos históricos).
     expect(propJs).toMatch(/async function loadPropCoOwners[\s\S]{0,1600}String\(c\.owner_id\) !== titId/);
   });
+
+  /* ── Ronda 2 de fixes (auditoría 19/12/2026): D1/S1/A1/T1/P1/I1/X1/G1 ── */
+
+  test('copropietario fixes ronda 2 — estáticos: D1, I1, P1, T1, G1 en admin-propiedades.js', async ({ request }) => {
+    const propJs = await (await request.get('/assets/js/admin-propiedades.js')).text();
+
+    // D1: el flujo de duplicar CARGA los copropietarios de la propiedad original
+    // (antes resetPropCoOwners los descartaba en la ficha nueva).
+    expect(propJs).toMatch(/D1 \(2026-12-19\)[\s\S]{0,400}await loadPropCoOwners\(id\);/);
+
+    // I1: owner inactivo → option deshabilitada en syncCoOwnerSelect + guarda
+    // en el botón agregar (defensa en profundidad con toast claro).
+    expect(propJs).toMatch(/const isInactive = \(opt\)/);
+    expect(propJs).toMatch(/opt\.disabled = taken\.has\(String\(opt\.value\)\) \|\| isInactive\(opt\);/);
+    expect(propJs).toContain('está INACTIVO');
+
+    // P1: dentro de savePropCoOwners el INSERT va ANTES del DELETE (un fallo
+    // posterior nunca puede perder copropietarios existentes).
+    const fnStart = propJs.indexOf('async function savePropCoOwners');
+    expect(fnStart).toBeGreaterThan(-1);
+    const fnBody = propJs.slice(fnStart, fnStart + 3500);
+    const insIdx = fnBody.indexOf('.insert(rows)');
+    const delIdx = fnBody.indexOf('.delete()');
+    expect(insIdx).toBeGreaterThan(-1);
+    expect(delIdx).toBeGreaterThan(-1);
+    expect(insIdx).toBeLessThan(delIdx);
+
+    // T1: created_by en las filas nuevas + traza vía RPC dedicada best-effort.
+    expect(propJs).toMatch(/role: 'copropietario', created_by: currentUser\?\.id \|\| null/);
+    expect(propJs).toContain("rpc('log_property_co_owners_change'");
+    expect(propJs).toMatch(/p_added: toAdd\.length \? toAdd : null/);
+    expect(propJs).toMatch(/p_removed: toRemove\.length \? toRemove : null/);
+
+    // G1: funciones expuestas para el test conductual (harness).
+    expect(propJs).toContain('window.__BH.loadPropCoOwners = loadPropCoOwners;');
+    expect(propJs).toContain('window.__BH.savePropCoOwners = savePropCoOwners;');
+  });
+
+  test('copropietario fixes ronda 2 — estáticos: S1, A1, X1 en admin-crm.js', async ({ request }) => {
+    const crmJs = await (await request.get('/assets/js/admin-crm.js')).text();
+
+    // S1: el orden por "propiedades" cuenta SOLO titulares (mismo criterio que
+    // el KPI, que cuenta properties.owner_id y no la tabla puente).
+    expect(crmJs).toMatch(/key === 'propiedades'[\s\S]{0,300}!p\._coOwner/);
+
+    // A1: los brokers de propiedades COPROPIADAS no cuentan como agente del
+    // owner (ownerAgentNames + renderOwnerAgentCell = 2 sitios).
+    const a1 = crmJs.match(/if \(!p\._coOwner && p\.agent_id\) agentIds\.add\(p\.agent_id\);/g) || [];
+    expect(a1.length).toBe(2);
+
+    // X1: la query titular filtra la papelera server-side…
+    expect(crmJs).toMatch(/\.is\('deleted_at', null\)\.in\('owner_id', chunk\)/);
+    // …y la de copropiedades trae deleted_at en el embed y filtra en el cliente
+    // (los filtros sobre embeds son frágiles entre versiones de PostgREST).
+    expect(crmJs).toMatch(/agent_id, deleted_at\)/);
+    expect(crmJs).toContain('if (!p || !oid || p.deleted_at) return;');
+  });
+
+  test('copropietario fixes ronda 2 — estáticos: migración T1 (RPC de auditoría)', async ({ request }) => {
+    const sql = await (await request.get('/supabase/migrations/20261219000001_property_co_owners_audit.sql')).text();
+    const sqlLower = sql.toLowerCase();
+    expect(sqlLower).toContain('create or replace function public.log_property_co_owners_change');
+    expect(sqlLower).toContain('security definer');
+    expect(sqlLower).toContain("set search_path to ''");
+    // Gate de permisos igual a la policy de escritura de property_co_owners.
+    expect(sql).toContain('is_super_admin(v_user)');
+    expect(sql).toContain("'broker'::public.user_role");
+    expect(sql).toContain("RAISE EXCEPTION 'not_permitted'");
+    // Traza al audit_log (action + module son NOT NULL en la tabla real).
+    expect(sql).toContain('INSERT INTO public.audit_log');
+    expect(sql).toContain("'property_co_owners_change'");
+    expect(sql).toContain("'propiedades'");
+    // Hardening de función nueva (AGENTS.md 2026-11-11): PUBLIC/anon sin EXECUTE.
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.log_property_co_owners_change(uuid, uuid[], uuid[]) FROM PUBLIC');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.log_property_co_owners_change(uuid, uuid[], uuid[]) FROM anon');
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.log_property_co_owners_change(uuid, uuid[], uuid[]) TO authenticated, service_role');
+  });
+
+  test.describe('copropietario fixes ronda 2 — conductual (admin-propiedades.js real + fake-postgrest)', () => {
+    const HARNESS = '/tests/helpers/prop-coowners-harness.html';
+    const OWNER_B = 'bbbbbbbb-0000-0000-0000-000000000002';
+    const OWNER_C = 'cccccccc-0000-0000-0000-000000000003';
+    const PROP_P1 = 'eeeeeeee-0000-0000-0000-000000000005';
+
+    async function boot(page) {
+      await page.goto(HARNESS);
+      await page.waitForFunction(() => window.__HARNESS_READY === true);
+    }
+
+    test('carga: el chip del copropietario existente se pinta con su nombre', async ({ page }) => {
+      await boot(page);
+      const html = await page.evaluate(async () => {
+        await window.__BH.loadPropCoOwners(window.PROP_P1);
+        return document.getElementById('propCoOwnersList').innerHTML;
+      });
+      expect(html).toContain('Bebo Coprop');
+      expect(html).not.toContain('Sin copropietarios');
+    });
+
+    test('I1: la opción del owner inactivo está deshabilitada y forzarla no lo agrega', async ({ page }) => {
+      await boot(page);
+      const r = await page.evaluate(async () => {
+        await window.__BH.loadPropCoOwners(window.PROP_P1);
+        const sel = document.getElementById('propCoOwnerSelect');
+        const optD = Array.from(sel.options).find(o => o.value === window.OWNER_D);
+        const optC = Array.from(sel.options).find(o => o.value === window.OWNER_C);
+        sel.value = window.OWNER_D; // aunque esté disabled: defensa en profundidad
+        document.getElementById('btnAddCoOwner').click();
+        return {
+          disabledD: optD ? optD.disabled : null,
+          disabledC: optC ? optC.disabled : null,
+          toasts: window.__HARNESS_TOASTS.map(t => t.msg).join(' | '),
+          chips: document.getElementById('propCoOwnersList').innerHTML,
+        };
+      });
+      expect(r.disabledD).toBe(true);
+      expect(r.disabledC).toBe(false);
+      expect(r.toasts).toContain('INACTIVO');
+      expect(r.chips).not.toContain('Dara');
+    });
+
+    test('P1+T1: quitar B y agregar C → INSERT antes que DELETE, created_by y traza de auditoría', async ({ page }) => {
+      await boot(page);
+      const r = await page.evaluate(async () => {
+        await window.__BH.loadPropCoOwners(window.PROP_P1); // chips: [B]
+        const removeBtn = document.querySelector('[data-remove-coowner]');
+        const hadRemoveBtn = !!removeBtn;
+        if (removeBtn) removeBtn.click();
+        const sel = document.getElementById('propCoOwnerSelect');
+        sel.value = window.OWNER_C;
+        document.getElementById('btnAddCoOwner').click();
+        const res = await window.__BH.savePropCoOwners(window.PROP_P1);
+        const muts = window.__MUT_LOG.filter(e => e.table === 'property_co_owners');
+        return {
+          hadRemoveBtn,
+          res,
+          ops: muts.map(e => e.op),
+          insertPayload: (muts.find(e => e.op === 'insert') || {}).payload || null,
+          audit: window.__HARNESS_LOG.slice(),
+          store: (window.__FAKE_PG.store().property_co_owners || []).map(x => x.owner_id),
+        };
+      });
+      expect(r.hadRemoveBtn).toBe(true);
+      expect(r.res.ok).toBe(true);
+      // P1: el INSERT va ANTES del DELETE.
+      expect(r.ops.indexOf('insert')).toBeGreaterThan(-1);
+      expect(r.ops.indexOf('delete')).toBeGreaterThan(-1);
+      expect(r.ops.indexOf('insert')).toBeLessThan(r.ops.indexOf('delete'));
+      // T1: la fila nueva lleva created_by + role; la traza va a la RPC.
+      expect(r.insertPayload[0].owner_id).toBe(OWNER_C);
+      expect(r.insertPayload[0].created_by).toBe('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+      expect(r.insertPayload[0].role).toBe('copropietario');
+      expect(r.audit.length).toBe(1);
+      expect(r.audit[0].p_property_id).toBe(PROP_P1);
+      expect(r.audit[0].p_added).toEqual([OWNER_C]);
+      expect(r.audit[0].p_removed).toEqual([OWNER_B]);
+      // Store final: B salió, C entró.
+      expect(r.store).toEqual([OWNER_C]);
+    });
+
+    test('M1: con la carga fallida, savePropCoOwners SE NIEGA y no toca lo existente', async ({ page }) => {
+      await boot(page);
+      const r = await page.evaluate(async () => {
+        const origFrom = window.supabaseClient.from.bind(window.supabaseClient);
+        window.supabaseClient.from = function (tbl) {
+          if (tbl === 'property_co_owners') {
+            return {
+              select() { return this; },
+              eq() { return this; },
+              order() { return this; },
+              then(resolve, reject) {
+                return Promise.resolve({ data: null, error: { message: 'boom simulado' } }).then(resolve, reject);
+              },
+            };
+          }
+          return origFrom(tbl);
+        };
+        await window.__BH.loadPropCoOwners(window.PROP_P1);
+        window.supabaseClient.from = origFrom;
+        const chips = document.getElementById('propCoOwnersList').innerHTML;
+        const mutsBefore = window.__MUT_LOG.length;
+        const auditBefore = window.__HARNESS_LOG.length;
+        const res = await window.__BH.savePropCoOwners(window.PROP_P1);
+        return {
+          chips,
+          res,
+          newMuts: window.__MUT_LOG.slice(mutsBefore).map(e => e.table),
+          newAudit: window.__HARNESS_LOG.length - auditBefore,
+          store: (window.__FAKE_PG.store().property_co_owners || []).map(x => x.owner_id),
+        };
+      });
+      expect(r.chips).toContain('Sin copropietarios');
+      expect(r.res.ok).toBe(false);
+      expect(r.res.loadFailed).toBe(true);
+      expect(r.newMuts).toEqual([]);
+      expect(r.newAudit).toBe(0);
+      // La fila existente NO se tocó (antes del fix M1, el diff contra [] la BORRABA).
+      expect(r.store).toEqual([OWNER_B]);
+    });
+
+    test('B2: cambiar el titular al copropietario existente quita su chip y el guardado elimina la fila redundante', async ({ page }) => {
+      await boot(page);
+      const r = await page.evaluate(async () => {
+        await window.__BH.loadPropCoOwners(window.PROP_P1);
+        const ownerSel = document.getElementById('propOwnerSelect');
+        ownerSel.value = window.OWNER_B;
+        ownerSel.dispatchEvent(new Event('change'));
+        const chips = document.getElementById('propCoOwnersList').innerHTML;
+        const toasts = window.__HARNESS_TOASTS.map(t => t.msg).join(' | ');
+        const res = await window.__BH.savePropCoOwners(window.PROP_P1);
+        return {
+          chips,
+          toasts,
+          res,
+          // El fake registra TAMBIÉN las lecturas (sin `op`): filtrar mutaciones.
+          ops: window.__MUT_LOG.filter(e => e.table === 'property_co_owners' && e.op).map(e => e.op),
+          audit: window.__HARNESS_LOG.slice(),
+          store: (window.__FAKE_PG.store().property_co_owners || []).map(x => x.owner_id),
+        };
+      });
+      expect(r.chips).toContain('Sin copropietarios');
+      expect(r.toasts).toContain('ya estaba en la lista de copropietarios');
+      expect(r.res.ok).toBe(true);
+      expect(r.ops).toEqual(['delete']);
+      expect(r.audit.length).toBe(1);
+      expect(r.audit[0].p_removed).toEqual([OWNER_B]);
+      expect(r.audit[0].p_added).toBe(null);
+      expect(r.store).toEqual([]);
+    });
+  });
 });

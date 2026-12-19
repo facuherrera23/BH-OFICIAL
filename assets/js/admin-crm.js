@@ -359,13 +359,18 @@ function ownerAgentNames(o) {
   var ps = _ownerProps[o.id] || [];
   var agentIds = new Set();
   if (o.agent_id) agentIds.add(o.agent_id);
-  ps.forEach(function (p) { if (p.agent_id) agentIds.add(p.agent_id); });
+  /* A1 (2026-12-19): los brokers de propiedades COPROPIADAS no cuentan como
+     agente del owner (la columna es "su" broker, de sus propiedades titulares). */
+  ps.forEach(function (p) { if (!p._coOwner && p.agent_id) agentIds.add(p.agent_id); });
   return Array.from(agentIds).map(function (aid) { return (_agentMapById[aid] || '').toLowerCase(); }).join(' ');
 }
 function ownerSortValueFor(o, key) {
   if (key === 'propietario') return { v: (o.full_name || '').toLowerCase() };
   if (key === 'dni') return { v: (o.dni_cuit || '').toLowerCase() };
-  if (key === 'propiedades') return { v: (_ownerProps[o.id] || []).length };
+  /* S1 (2026-12-19): el orden por cantidad de propiedades cuenta SOLO titulares
+     (las copropiedades no cuentan) — mismo criterio que el KPI "Propiedades",
+     que cuenta properties.owner_id y no la tabla puente. */
+  if (key === 'propiedades') return { v: (_ownerProps[o.id] || []).filter(function (p) { return !p._coOwner; }).length };
   if (key === 'agente') return { v: ownerAgentNames(o) || null };
   if (key === 'tareas') return { v: ownerPendingTasks(o).length };
   if (key === 'exclusivo') return { v: o.exclusive_end ? new Date(o.exclusive_end).getTime() : null };
@@ -537,9 +542,14 @@ async function loadOwners() {
       var CH = 50, pJobs = [], pCoJobs = [], tJobs = [], k;
       for (k = 0; k < ids.length; k += CH) {
         var chunk = ids.slice(k, k + CH);
-        pJobs.push(db().from('properties').select('id, title, property_code, price_usd, price_currency, status, owner_id, agent_id').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
+        /* X1 (2026-12-19): las propiedades en PAPELERA no se listan como
+           propiedades del owner (las RPC del portal ya filtran deleted_at;
+           el padrón tampoco debía mostrarlas). */
+        pJobs.push(db().from('properties').select('id, title, property_code, price_usd, price_currency, status, owner_id, agent_id').is('deleted_at', null).in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
         // Copropietarios: tabla puente (si la migración aún no está aplicada, falla en silencio).
-        pCoJobs.push(db().from('property_co_owners').select('owner_id, property_id, properties(id, title, property_code, price_usd, price_currency, status, owner_id, agent_id)').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
+        // X1: el embed trae deleted_at y se filtra EN EL CLIENTE (los filtros sobre
+        // embeds son frágiles entre versiones de PostgREST; la query titular filtra server-side).
+        pCoJobs.push(db().from('property_co_owners').select('owner_id, property_id, properties(id, title, property_code, price_usd, price_currency, status, owner_id, agent_id, deleted_at)').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
         tJobs.push(db().from('owner_tasks').select('owner_id, id, type, description, status, priority, due_date').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
       }
       var pAll = await Promise.all(pJobs);
@@ -559,7 +569,7 @@ async function loadOwners() {
         (rows || []).forEach(function (row) {
           var p = row && row.properties;
           var oid = row && row.owner_id;
-          if (!p || !oid) return;
+          if (!p || !oid || p.deleted_at) return; /* X1: nada de papelera */
           if (!_ownerProps[oid]) _ownerProps[oid] = [];
           var key = String(oid) + '|' + String(p.id);
           if (_seenProp[key]) return;
@@ -616,7 +626,9 @@ function renderOwnerAgentCell(owner) {
   var ps = _ownerProps[ownerId] || [];
   var agentIds = new Set();
   if (owner && owner.agent_id) agentIds.add(owner.agent_id);
-  ps.forEach(function (p) { if (p.agent_id) agentIds.add(p.agent_id); });
+  /* A1 (2026-12-19): los brokers de propiedades COPROPIADAS no cuentan como
+     agente del owner (la columna es "su" broker, de sus propiedades titulares). */
+  ps.forEach(function (p) { if (!p._coOwner && p.agent_id) agentIds.add(p.agent_id); });
   if (!agentIds.size) return '<span class="crm-muted">—</span>';
   return Array.from(agentIds).map(function (aid) {
     var nm = _agentMapById[aid] || 'Agente';
