@@ -2385,7 +2385,7 @@ function esc(s) {
               : v.d < 0 ? `<span style="color:#ef4444;">vencido (${v.fin})</span>`
               : `vence en ${v.d} mes${v.d > 1 ? 'es' : ''} (${v.fin})`;
             return `<div style="display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px solid rgba(255,255,255,.06); font-size:12.5px;">
-              <span style="color:var(--text-main);">${v.cod} ${v.dir}</span><span>${cuando}</span>
+              <span style="color:var(--text-main);">${esc(v.cod)} ${esc(v.dir)}</span><span>${cuando}</span>
             </div>`;
           }).join('')}
         </div>` : '';
@@ -3139,16 +3139,24 @@ function esc(s) {
     })) motivos.push('teléfono');
     return motivos.join(' y ');
   }
+  /* L1 auditoría 19/12/2026: paginación real — el dedup del alta de leads debe
+     ver TODOS los leads (o borrados) o duplicados reales se colan en silencio.
+     El .limit(1000) viejo estaba además capped por PostgREST a 1000 de todos
+     modos. Tope 10 páginas (10.000 leads). */
   async function leadsParaDedup(borrados) {
     var query = window.supabaseClient
       .from('leads')
       .select('id, full_name, phone, whatsapp, email, stage, deleted_at')
-      .order('created_at', { ascending: false })
-      .limit(1000);
+      .order('created_at', { ascending: false });
     query = borrados ? query.not('deleted_at', 'is', 'null') : query.is('deleted_at', null);
-    var r = await query;
-    if (r && r.error) throw r.error;
-    return (r && r.data) || [];
+    var all = [];
+    for (var p = 0; p < 10; p++) {
+      var r = await query.range(p * 1000, p * 1000 + 999);
+      if (r && r.error) throw r.error;
+      all = all.concat((r && r.data) || []);
+      if (!r || !r.data || r.data.length < 1000) break;
+    }
+    return all;
   }
 
   on($('#leadForm'), 'submit', async (e) => {
@@ -3342,7 +3350,11 @@ function esc(s) {
   };
 
   window.adminApp.deleteLead = async function (id) {
-    if (!confirm('¿Eliminar este prospecto?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. Este
+       camino legacy es alcanzable desde la Agenda (delegación data-action
+       genérica) — ahora con la identidad visual del panel también. */
+    const okDel = await showConfirmDialog({ title: 'Eliminar prospecto', message: '¿Eliminar este prospecto?', icon: 'fas fa-user-slash', danger: true, confirmText: 'Eliminar' });
+    if (!okDel) return;
     try {
       await mutate('leads', async () => {
         const { error } = await window.supabaseClient.from('leads').update({ deleted_at: new Date().toISOString() }).eq('id', id);
@@ -3692,8 +3704,10 @@ function esc(s) {
       .from('leads')
       .select('id, full_name, email, phone, whatsapp, stage, source, tipo_cliente, operation_type, budget_usd, preferred_zone, notes, created_at')
       .is('deleted_at', null)
-      .order('created_at', { ascending: false })
-      .limit(5000);
+      .order('created_at', { ascending: false });
+    /* L1 auditoría 19/12/2026: paginación real — PostgREST capa a 1000 filas
+       por respuesta, así que el .limit(5000) viejo truncaba el export en
+       silencio. Tope 10 páginas (10.000 leads). */
     const sv = document.getElementById('crmSearch');
     if (sv && sv.value.trim()) {
       /* FIX 2026-10-21: solo % — mismo criterio que applyBaseFilters (el _ como
@@ -3712,7 +3726,14 @@ function esc(s) {
     const agSel = document.getElementById('crmAgentFilter');
     if (agSel && agSel.value === '__none__') q = q.is('assigned_to', null);
     else if (agSel && agSel.value) q = q.eq('assigned_to', agSel.value);
-    const { data, error } = await q;
+    const data = [];
+    let error = null;
+    for (let p = 0; p < 10; p++) {
+      const r = await q.range(p * 1000, p * 1000 + 999);
+      if (r.error) { error = r.error; break; }
+      data.push(...(r.data || []));
+      if (!r.data || r.data.length < 1000) break;
+    }
     if (error) { showToast('Error exportando: ' + error.message, 'error'); return; }
     const headers = ['Nombre', 'Email', 'Teléfono', 'WhatsApp', 'Estado', 'Origen', 'Tipo cliente', 'Operación', 'Presupuesto USD', 'Zona preferida', 'Notas', 'Fecha alta'];
     const rows = (data || []).map(function(l) {
@@ -3725,8 +3746,18 @@ function esc(s) {
 
   window.exportPropertiesCSV = async function() {
     if (!window.supabaseClient) return;
-    /* La papelera NO se exporta: son fichas dadas de baja, no parte del inventario. */
-    const { data, error } = await window.supabaseClient.from('properties').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+    /* La papelera NO se exporta: son fichas dadas de baja, no parte del inventario.
+       L1 auditoría 19/12/2026: paginación real — sin .limit el export ya estaba
+       capped a 1000 por PostgREST en silencio. */
+    const pq = window.supabaseClient.from('properties').select('*').is('deleted_at', null).order('created_at', { ascending: false });
+    const data = [];
+    let error = null;
+    for (let p = 0; p < 10; p++) {
+      const r = await pq.range(p * 1000, p * 1000 + 999);
+      if (r.error) { error = r.error; break; }
+      data.push(...(r.data || []));
+      if (!r.data || r.data.length < 1000) break;
+    }
     if (error) { showToast('Error exportando: ' + error.message, 'error'); return; }
     const headers = ['ID', 'Título', 'Tipo', 'Zona', 'Dirección', 'Precio', 'Moneda', 'Dormitorios', 'Baños', 'm²', 'Estado', 'Publicada', 'Fecha'];
     const rows = (data || []).map(function(p) {
@@ -3740,10 +3771,20 @@ function esc(s) {
 
   window.exportTasacionesCSV = async function() {
     if (!window.supabaseClient) return;
-    const { data, error } = await window.supabaseClient
+    /* L1 auditoría 19/12/2026: paginación real (mismo capped silencioso de
+       PostgREST a 1000 que exportPropertiesCSV). */
+    const tq = window.supabaseClient
       .from('tasaciones')
       .select('id, title, status, type, created_at, updated_at, valuation_usd, property_id, owner_id, data')
       .order('created_at', { ascending: false });
+    const data = [];
+    let error = null;
+    for (let p = 0; p < 10; p++) {
+      const r = await tq.range(p * 1000, p * 1000 + 999);
+      if (r.error) { error = r.error; break; }
+      data.push(...(r.data || []));
+      if (!r.data || r.data.length < 1000) break;
+    }
     if (error) { showToast('Error exportando: ' + error.message, 'error'); return; }
     const propIds = [...new Set((data || []).map(t => t.property_id).filter(Boolean))];
     const ownerIds = [...new Set((data || []).map(t => t.owner_id).filter(Boolean))];
@@ -4423,7 +4464,11 @@ on(chip, 'click', () => {
             .maybeSingle();
           matchedLead = leadRes?.data || null;
         }
-      } catch (_) {}
+      } catch (err) {
+        /* B1 auditoría 19/12/2026: antes catch mudo — el match lead↔conversación
+           fallaba sin rastro (el banner simplemente no aparecía). */
+        logWarn('[chat] match lead↔conversación:', err);
+      }
 
       // UI
       headerEl.style.display = 'flex';
@@ -4646,8 +4691,12 @@ on(chip, 'click', () => {
           const brokerSelect = $('#brokerAssignSelect');
           const modal = $('#brokerAssignModal');
           if (brokerSelect) {
+            /* M3 auditoría 19/12/2026: full_name del broker SIN esc() era un
+               sink XSS (datos gestionados por staff; la CSP de admin.html
+               tiene 'unsafe-inline' → sin backstop). Regla dura del repo:
+               esc() SIEMPRE antes de innerHTML. */
             brokerSelect.innerHTML = '<option value="">— Seleccionar broker —</option>' +
-              agents.map(a => `<option value="${a.id}">${a.full_name}</option>`).join('');
+              agents.map(a => `<option value="${esc(a.id)}">${esc(a.full_name)}</option>`).join('');
           }
 
           openModal('brokerAssignModal');
@@ -4745,7 +4794,7 @@ on(chip, 'click', () => {
           </div>
           <div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:10px; color:var(--text-dim); ${isOut ? 'justify-content:flex-end;' : ''}">
             <span>${fmtMsgTime(m.occurred_at)}</span>
-            ${isOut ? `<span class="tick-icon ${m.status || ''}">${ticks}</span>` : ''}
+            ${isOut ? `<span class="tick-icon ${esc(m.status || '')}">${ticks}</span>` : ''}
           </div>
         </div>
       `;
@@ -5413,14 +5462,19 @@ on(chip, 'click', () => {
     const empty = { properties: [], leads: [], agents: [], owners: [], visits: [], tasaciones: [], profiles: [], conversations: [] };
     if (!window.supabaseClient) return empty;
 
-    /* Promise.allSettled: si un módulo falla o falta permiso RLS, los demás siguen funcionando */
+    /* Promise.allSettled: si un módulo falla o falta permiso RLS, los demás siguen funcionando
+       L1 auditoría 19/12/2026: las entidades que CRECEN (properties/leads/visits/
+       tasaciones) suben de 200 a 1000 = el cap natural de PostgREST (1000 filas
+       por respuesta): el .limit() es un techo, no un fetch — hoy no cuesta IO
+       extra (48 properties, 160 leads) y evita que la búsqueda global se quede
+       ciega al pasar de 200. agents/owners/profiles quedan en 100 (escala staff). */
     const requests = [
-      ['properties', window.supabaseClient.from('properties').select('id, title, zone, address, price_usd, status, property_code').is('deleted_at', null).order('created_at', { ascending: false }).limit(200)],
-      ['leads', window.supabaseClient.from('leads').select('id, full_name, email, phone, stage').is('deleted_at', null).order('created_at', { ascending: false }).limit(200)],
+      ['properties', window.supabaseClient.from('properties').select('id, title, zone, address, price_usd, status, property_code').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000)],
+      ['leads', window.supabaseClient.from('leads').select('id, full_name, email, phone, stage').is('deleted_at', null).order('created_at', { ascending: false }).limit(1000)],
       ['agents', window.supabaseClient.from('agents').select('id, full_name, email, matricula').is('deleted_at', null).order('created_at', { ascending: false }).limit(100)],
       ['owners', window.supabaseClient.from('owners').select('id, full_name, email, phone').is('deleted_at', null).order('created_at', { ascending: false }).limit(100)],
-      ['visits', window.supabaseClient.from('visits').select('id, client_name, client_phone, visit_date, status').order('visit_date', { ascending: false }).limit(200)],
-      ['tasaciones', window.supabaseClient.from('tasaciones').select('id, title, status, created_at').order('created_at', { ascending: false }).limit(200)],
+      ['visits', window.supabaseClient.from('visits').select('id, client_name, client_phone, visit_date, status').order('visit_date', { ascending: false }).limit(1000)],
+      ['tasaciones', window.supabaseClient.from('tasaciones').select('id, title, status, created_at').order('created_at', { ascending: false }).limit(1000)],
       ['profiles', window.supabaseClient.from('profiles').select('id, full_name, email, role').order('created_at', { ascending: true }).limit(100)],
       ['conversations', window.supabaseClient.from('zernio_conversations').select('id, contact_name, contact_handle, last_message_preview, status').eq('status', 'open').order('last_message_at', { ascending: false, nullsFirst: false }).limit(100)],
     ];

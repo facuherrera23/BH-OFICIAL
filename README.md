@@ -73,16 +73,16 @@
 | Tablas con RLS | **95 / 95** (100 %) | `relrowsecurity` |
 | Políticas RLS | **151** | `pg_policies` |
 | Tablas "club service_role" (RLS ON, 0 policies) | **23** | lista exacta abajo |
-| Funciones en `public` | **195** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
+| Funciones en `public` | **201** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
 | Crons `pg_cron` | **43 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
-| Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
-| Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **225** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **115** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM**) (+ 8 unitarios `node --test` + 19 harnesses browser) | `tests/` |
-| Suite E2E | **1.411 passed · 3 skipped · 0 failed** (1.414 tests, corrida completa del 16/12/2026) + **108 unitarios** (`node --test`) | `npm test` |
+| Edge Functions **en el repo** | **68** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
+| Edge Functions **desplegadas** | **73** (67 del repo — `convert-image` está excluida del deploy — + 6 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders` y, desde el 19/12/2026, `ml-api`, `ml-auth`, `ml-callback` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
+| Migraciones SQL | **228** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **116** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12**) (+ 8 unitarios `node --test` + 19 harnesses browser) | `tests/` |
+| Suite E2E | **1.463 passed · 3 skipped · 0 failed** (1.466 tests, corrida completa del 19/12/2026 — incluye el guard de la auditoría global) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -406,10 +406,10 @@ BH-OFICIAL/
 │   └── img/                      # logo-bh.png
 │
 ├── supabase/
-│   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 225 migraciones SQL versionadas
+│   ├── functions/                # 68 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
+│   └── migrations/               # 228 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (114 specs + 8 unitarios + 18 harnesses browser)
+├── tests/                        # Suite E2E Playwright (116 specs + 8 unitarios + 19 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -3300,6 +3300,7 @@ duplica en el motor: `rela-leads.ts` la importa.
 - **API de consulta** (`supervision-api`, `verify_jwt` **OFF** en producción — valida `super_admin` + rol dentro de la función, límite 60 req/min; el README decía "ON" y era stale).
 - **Retención y purga**: `purge_supervision_daily` (usa `COALESCE(resolved_at, dismissed_at, created_at)` — la tabla no tiene `updated_at`).
 - **UI**: `admin-supervision-panel.js` es un shim (gate `super_admin` + delegación); la UI real vive en `admin-supervision.js` (Equipo/Feed/Errores/Alertas). El panel viejo de ~90 KB fue retirado.
+- **Stats SIN truncación (auditoría global 19/12/2026, M1)**: las 6 consultas de KPI/tarjetas que leían `audit_log` desde el cliente con `.limit(1000..3000)` (que con ~5.000 filas/día de ingesta quedaban **siempre** truncadas — y PostgREST capa a 1000 de todos modos) ahora pasan por 6 RPCs `SECURITY DEFINER` con agregación server-side y gate interno `is_super_admin(auth.uid())` (EXECUTE: sólo `authenticated`; anon ✗): `bh_sup_today_stats` · `bh_sup_last_activity` · `bh_sup_user_summary` · `bh_sup_week_comparison` · `bh_sup_top_entities` · `bh_sup_user_7day`. La regla de "activo" (`computeActiveMs`: gaps ≤ 30 min + 5 min) vive en el SQL (`active_ms`). Migraciones `20261219000003` (+ fixes `...004`/`...005`, detectados por la verificación del path de permiso antes del push). Guard: `tests/auditoria-global-20261219.spec.js`.
 
 ---
 
@@ -3316,12 +3317,15 @@ duplica en el motor: `rela-leads.ts` la importa.
 | `rate-limit.ts` | Sliding window log en `rate_limit_logs` |
 | `audit.ts` | `auditEvent`, `auditSensitiveAction`, `trackToolUsage`, `auditError` |
 
-### Funciones versionadas en el repo (70) y estado de deploy
+### Funciones versionadas en el repo (68) y estado de deploy
 
-**Estado verificado contra producción el 02/12/2026** (`list_edge_functions`): **70 funciones deployables**
-en el repo (`supabase/functions/*` con `index.ts`) y **72 desplegadas** = **69 del repo** + **3 legacy** que
-viven **solo en el dashboard** como stubs 410 (`tmp-gen-jwt`, `cta-test` y `visits-reminders` — borrado manual
-pendiente). La 70ª del repo, `convert-image`, está en `EXCLUDED_FUNCTIONS` → nunca se deploya.
+**Estado al 19/12/2026** (auditoría global): **68 funciones en el repo** (`supabase/functions/*` con
+`index.ts`) y **73 desplegadas** = **67 del repo** + **6 legacy** que viven **solo en el dashboard**: los
+stubs 410 (`tmp-gen-jwt`, `cta-test`, `visits-reminders`) y el **trío ML legacy eliminado del repo el
+19/12/2026** (`ml-api`, `ml-auth`, `ml-callback` — 0 llamadores, reemplazados por `ml-oauth` self-contained;
+su borrado en producción es manual, pendiente del dueño). `convert-image` está en `EXCLUDED_FUNCTIONS` →
+nunca se deploya. (Verificado contra producción el 02/12/2026 con `list_edge_functions`: 70 deployables
+en el repo de ese momento.)
 El CI deploya todas las demás en cada push a `main` con el mapa `verify_jwt` de `deploy.yml`.
 **Guard global**: `tests/functions-deploy.spec.js` falla si una función queda excluida sin motivo documentado, si una función
 llamada sin JWT (cron/trigger/webhook/callback/pre-login) falta en `NO_VERIFY`, o si alguna de las dos
@@ -3332,10 +3336,11 @@ listas tiene nombres zombie.
 > durante 5 corridas de CI aunque el repo decía ON) y una función **nueva** sin flag nace con
 > `verify_jwt` ON. La lista `NO_VERIFY` de `deploy.yml` es la **única fuente de verdad** del mapa real.
 
-> 📋 **Tabla completa: una fila por función (70)**, con el `verify_jwt` real leído de `deploy.yml` y el
+> 📋 **Tabla completa: una fila por función (68)**, con el `verify_jwt` real leído de `deploy.yml` y el
 > propósito de cada una. El guard `tests/readme-freshness.spec.js` (check 10) falla si esta tabla y
-> `deploy.yml` dejan de coincidir. Las 3 legacy que sólo viven en el dashboard (`tmp-gen-jwt`, `cta-test`,
-> `visits-reminders`) **no** están en la tabla porque no tienen código en el repo.
+> `deploy.yml` dejan de coincidir. Las 6 legacy que sólo viven en el dashboard (`tmp-gen-jwt`, `cta-test`,
+> `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback`) **no** están en la tabla porque no tienen código
+> en el repo (las 3 últimas se eliminaron el 19/12/2026 — auditoría global N1/N2).
 
 | Función | `verify_jwt` | Propósito |
 |---|---|---|
@@ -3357,17 +3362,14 @@ listas tiene nombres zombie.
 | `lead-tasks-reminder` | **OFF** (cron) | Recordatorio real de tareas de lead (`lead_tasks.remind_before_minutes` + `reminder_sent_at`), cada 15 min |
 | `manage-users` | **OFF** (valida JWT + rol dentro) | Usuarios: `invite`, `create-direct`, `set-role`, `update-user`, `update-self` |
 | `ml-answer-question` | **ON** | Responde una consulta de ML con la plantilla de auto-reply |
-| `ml-api` | **ON** | Proxy de la API de Mercado Libre (catálogos, ítems, preguntas) |
-| `ml-auth` | **ON** | Verificación de credenciales y estado de la conexión ML |
 | `ml-bulk-enqueue` | **ON** | Encola en lote operaciones de sync/publicación (`ml_sync_queue`) |
-| `ml-callback` | **OFF** (OAuth) | Callback OAuth de Mercado Libre: guarda los tokens cifrados en `ml_connection` |
 | `ml-categories` | **ON** | Catálogo de categorías de ML (cacheado en `ml_listings`) |
 | `ml-config` | **ON** | Configuración de la conexión ML (incluye auto-reply y settings) |
 | `ml-disconnect` | **ON** (valida JWT/rol dentro) | Desconecta la cuenta de ML y revoca los tokens |
 | `ml-import-listings` | **ON** | Importa listings de ML a propiedades (**duplica**: no usar en publicaciones huérfanas) |
 | `ml-listing-types` | **ON** | Catálogo de tipos de publicación de ML |
 | `ml-metrics` | **ON** | Métricas de ML para el panel (consultas, publicaciones, sincronizaciones) |
-| `ml-oauth` | **OFF** (OAuth) | Conexión OAuth 2.0 con Mercado Libre (inicio del flujo; el callback es `ml-callback`) |
+| `ml-oauth` | **OFF** (OAuth) | Conexión OAuth 2.0 con Mercado Libre — flujo **self-contained** (inicia y recibe el callback vía `ml_oauth_states`; el legacy `ml-callback` se eliminó el 19/12/2026) |
 | `ml-portal-status` | **OFF** (panel) | Estado del portal ML (credenciales, estado de sync, consulta de listings; con `leads=1&import=1` reinyecta el historial) |
 | `ml-publish` | **OFF** (panel) | Publicación y actualización de items en ML (valida descripción sin emojis: `toMlPlainText`) |
 | `ml-questions-sweep` | **OFF** (cron) | Barrido de consultas ML cada 10 min (**red de seguridad** si ML cae: reinyecta al webhook) |
@@ -3872,6 +3874,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-19 | — | **Auditoría global del proyecto: fixes M1/M2/M3/L1/L2/B1-B4/N1/N2/I1/I2 (0 críticos)**. **M1**: las 6 stats de Supervisión que leían `audit_log` con `.limit(1000..3000)` (siempre truncadas — la ingesta es ~5.000 filas/día y PostgREST capa a 1000) ahora pasan por 6 RPCs `SECURITY DEFINER` con agregación server-side y gate `is_super_admin(auth.uid())` (`bh_sup_today_stats`/`bh_sup_last_activity`/`bh_sup_user_summary`/`bh_sup_week_comparison`/`bh_sup_top_entities`/`bh_sup_user_7day`; migraciones `20261219000003-4-5` — los 2 fixes de runtime los detectó la verificación del path de permiso ANTES del push). **M2**: 24 `confirm()`/`prompt()` nativos → diálogos del panel en 8 módulos (incl. el borrado PERMANENTE de tasaciones y el RESET global de CMS; el guard del form de visita en el pasado sigue siendo síncrono + `requestSubmit` con bandera de bypass). **M3/L2/B3**: `esc()` en el modal Asignar broker (XSS), vencimientos del dashboard y tick-icon del chat. **L1**: paginación real con `.range()` en export leads/propiedades/tasaciones, dedup de leads y backup social (el `.limit(5000)` viejo truncaba en silencio a 1000). **N1/N2**: eliminado del repo el trío ML legacy (`ml-api`/`ml-auth`/`ml-callback` — 0 llamadores; `ml-callback` tenía verify_jwt OFF + XSS reflejado + vector de borrado dormido) — su borrado en **producción es manual** (pendiente del dueño). **B1/B4**: catches mudos con trazo. **I1**: AGENTS.md corregido (la CSP de admin.html SÍ tiene `'unsafe-inline'`). Guard: `tests/auditoria-global-20261219.spec.js` (10 tests). Verificación empírica de las RPCs contra producción (JWT simulado de super_admin, sólo lectura): datos reales correctos |
 | 2026-12-17 | — | **Portal del Propietario ronda 7: el KPI "PORTALES DONDE ESTÁ PUBLICADA" cuenta portales reales + "Pendientes" fuera del Inicio** (2 pedidos del empleador el mismo día). **(1) El KPI mostraba 1 con la propiedad publicada en 4 portales** ⇒ causa raíz: `nPortales = props.filter(isOnPortal).length` contaba **propiedades publicadas en algún portal**, no portales. Ahora `portalesPublicados()` cuenta **canales** (`sitio` = `is_published` · `ml` = `ml_item_id` con `ml_status !== 'closed'` · `lavoz` / `rela` = mapas de `portal_get_portal_links`) ⇒ **máx. 4** y el `title` del botón lista dónde ("Publicada en: Nuestro sitio, Mercado Libre, La Voz, ZonaProp"). Como los links de La Voz/ZonaProp llegan **por RPC después** del primer render, el resumen se arma en una **función** (`buildSummaryHtml()`, no un string fijo) y al llegar los links `refreshPortalesKpi()` actualiza **sólo el número** (sin re-renderizar la lista ⇒ no pierde la card expandida). **(2) "Pendientes de tu parte" eliminado del portal** (el dueño: *"además sacale, porque alguna vez puede que se ponga algo indebido y trae problemas"*): se borran el `#tasksSlot` del HTML, `renderTasks()` del JS (y sus llamadas), el CSS `.task-*` y la regla `#tasksSection` ⇒ **la RPC `portal_complete_task` y los `owner_tasks` NO se borran** (reversible), sólo dejó de mostrarse. Verificado con Playwright y token real Z9FV3: KPI = **4**, card con "Publicada en: ML · Sitio · La Voz · ZonaProp", 0 apariciones de "Pendientes de tu parte" en el Inicio, 0 errores de consola. Guard: describe "ronda 7" en `tests/propietarios.spec.js` (3 tests, uno **conductual**). **Sin cambios de datos ni de RPCs, sin migraciones.** |
 | 2026-12-17 | — | **Ingesta de logs: el monitor diario v6 — "RELA: no se pudo verificar" era un bug del monitor, NO una regresión.** La alarma v5 (`aut_27c55a54a0011YrerxDj2OSn6o`) reportaba todos los días *"RELA: no se pudo verificar la escritura de rela_listings"* ⇒ **2 bugs del propio monitor**: (1) el SQL usaba `INTERVAL 24 HOUR` **sin comillas** ⇒ `42601 invalid syntax` en Postgres (exige `interval '24 hours'`); (2) el `parse()` sólo entendía el wrapper de `query_logs`, no el de `execute_sql` (`<untrusted-data>[…]</untrusted-data>`). **Medición manual (24 h, sólo lectura)**: **125 corridas** de `rela-sync` · **32 PATCHes** a `rela_listings` = **0,26 POR CORRIDA** · **16/47 filas** tocadas · **21 respuestas 5xx** de la API de RELA ⇒ **el fix del 15/12 sigue vivo** (un revert escribiría **~25 por corrida** ≈ 3.600/día). Las 16 filas tocadas se explican **exactamente** por **2 caídas transitorias de la API de ZonaProp** (17/12 07:30 UTC: 1×520 + 8×521; 19:10 UTC: 12×500) ⇒ por cada aviso cuyo GET de detalle falló, el sync escribió su `last_error` (PATCH de 76 bytes) y la corrida siguiente lo limpió (PATCH grande con `remote_snapshot`) ⇒ **2 escrituras por aviso**. Con la API sana no hay escrituras (el 16/12 no registró **ningún** 5xx). **Regla nueva: medir escrituras POR CORRIDA, nunca filas por día** (las caídas de RELA producen picos que el umbral por día no distingue de un revert). **v6 instalada y verificada**: parse + SQL corregidos · umbral **>5 escrituras por corrida** · conteo de **5xx de RELA** como contexto · si el chequeo vuelve a fallar muestra **el error real** en vez de un texto genérico · umbrales de ingesta intactos (piso 35 · aviso 70 · alerta 120 MB/día). Medición del día: **50.677 eventos / 11,5 MB** de mensajes ⇒ **~46 MB/día con metadata** (normal, bajo el piso). Sin cambios de código de la app ni de datos. |
 | 2026-12-16 | — | **CRM: el follow-up vencido deja de duplicar la gestión del lead (una sola cosa por lead)** (pedido textual: *"acordate de sacarle al lead, que se cargue un follow de vencimiento o que se cargue como nota, sin fecha gestion, porque sino tengo que ingresar a dos gestiones a darle completado, ej. stefano, tengo más actividades de cosas vencidas que de gestiones"*). **Diagnóstico (medido en producción, sólo lectura)**: el cron `crm-operacion-proactiva` (11:30 ART) → `crm_alertas_a_tareas()` convertía **cada** alerta `lead_followup_overdue` en una tarea **NUEVA** "Follow-up vencido: \<nombre\>" — **aunque el lead ya tuviera su tarea real** ⇒ **47 tareas auto-generadas** (34 completadas + 13 pendientes), de las cuales **10 de las 13 pendientes duplicaban** otra gestión viva (1 lead duplicado 2 veces, 2 leads sin ninguna otra gestión); `crm_queue_followup_alerts()` además abría la alerta aunque el lead tuviera una tarea vencida ⇒ el bucle se alimentaba solo. Caso medido (**Stefano**, `f9002cfa…`, RELA): 15 actividades, 1 visita completada, la nota "Follow-up vencido: stefano" **y** su tarea real ⇒ **dos gestiones para el mismo lead**. **Decisión del dueño**: (1) las 13 follows pendientes → **cancelarlas y sacarlas del lead** (UPDATE reversible, **0 borrados**); (2) los leads **sin otra gestión** → el follow queda como **nota sin fecha de gestión**; (3) las **34 notas viejas** "Follow-up vencido: …" (el registro de lo que hizo el agente) → **se dejan**. **Fix (3 capas, migración `20261216000001_follow_vencido_unico.sql` aplicada en producción ANTES del push)**: (a) `crm_queue_followup_alerts()` **no abre alerta** si el lead ya tiene una tarea vencida y resuelve las de leads terminales / `en_espera` / al día; (b) `crm_alertas_a_tareas()` **ya NO inserta en `lead_tasks`** — con gestión viva la alerta **se apoya en ella** (`status='assigned'` + `notes='Cubierto por la tarea …'` + `next_followup_at` recalculado con la tarea real) y sin gestión inserta **1 nota idempotente** ("Seguimiento vencido" · *"… Queda como nota, sin fecha de gestión."*) + `next_followup_at = NULL` + alerta resuelta; (c) **limpieza reversible** (UPDATE, **0 DELETE/TRUNCATE/DROP**): 13 follows canceladas con `completed_note` explicativo, 1 nota por lead sin otra gestión, recálculo de `next_followup_at` y traza `audit_log.action='lead_follow_vencido_limpieza'`. Las 2 RPCs siguen `SECURITY DEFINER` + `search_path=''` + `REVOKE PUBLIC/anon/authenticated` + `GRANT service_role` (verificado: anon ✗ · authenticated ✗ · service_role ✓). **Cliente**: `admin-crm.js` (`buildUnifiedTimeline`) **no muestra** las follows vencidas canceladas (helper `esTareaFollowVencidoCancelada`: `status='cancelada'` + marca `[alert:`) ⇒ las canceladas a mano siguen visibles; `admin-supervision.js` (`alertToTask`) **no crea una segunda gestión** (si el lead tiene tarea viva, la alerta se apoya en ella y el toast lo explica) —idem `task_overdue_escalated`, que tenía el mismo bug—. **Verificado en producción**: 13 follows canceladas · 0 vivas · 4 notas · 0 alertas `lead_followup_overdue` abiertas (211 resueltas) · 34 notas viejas conservadas · advisor sin cambios (18/0/23). **Guards**: `tests/follow-vencido-unico.spec.js` (8 estáticos) + test **conductual** en `tests/crm-lead-panel.spec.js` (feed real en Chromium). |

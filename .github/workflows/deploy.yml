@@ -233,7 +233,6 @@ jobs:
             "ics-feed"
             "lead-tasks-reminder"
             "manage-users"
-            "ml-callback"
             "ml-oauth"
             "ml-portal-status"
             "ml-publish"

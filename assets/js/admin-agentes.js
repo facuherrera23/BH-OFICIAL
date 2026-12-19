@@ -4,7 +4,7 @@
    ============================================================ */
 (function () {
   'use strict';
-  const { logError, on, AgentSchema, validateForm, getAuthedClient, uploadToCloudinary, openModal, closeModal, showToast, invalidateSearchCache, updateSidebarBadges, esc, mutate } = window.__BH || {};
+  const { logError, on, AgentSchema, validateForm, getAuthedClient, uploadToCloudinary, openModal, closeModal, showToast, invalidateSearchCache, updateSidebarBadges, esc, mutate, showConfirmDialog } = window.__BH || {};
 
   /* Estado del módulo (filtros, paginación, sort, papelera, selección) */
   let _agPage = 1, _agPageSize = 25, _agTotalCount = 0;
@@ -698,13 +698,17 @@
   }
 
   /* Clics dentro del drawer (editar/ical) */
-  on($('#agentDrawer'), 'click', (e) => {
+  on($('#agentDrawer'), 'click', async (e) => {
     const btn = e.target.closest('[data-ag-act]');
     if (!btn) return;
     const id = btn.dataset.agId;
     if (btn.dataset.agAct === 'edit') { agCloseDrawer(); window.adminApp.editAgent(id); }
     else if (btn.dataset.agAct === 'ical') agCopyIcs(id);
-    else if (btn.dataset.agAct === 'duplicate') { if (confirm('¿Duplicar este agente? Se creará inactivo, sin email ni matrícula.')) { agCloseDrawer(); duplicateAgent(id); } }
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    else if (btn.dataset.agAct === 'duplicate') {
+      const okDup = await showConfirmDialog({ title: 'Duplicar agente', message: '¿Duplicar este agente? Se creará inactivo, sin email ni matrícula.', icon: 'fas fa-copy', confirmText: 'Duplicar' });
+      if (okDup) { agCloseDrawer(); duplicateAgent(id); }
+    }
   });
 
   /* Export CSV del padrón filtrado */

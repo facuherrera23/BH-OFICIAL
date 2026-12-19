@@ -4105,12 +4105,20 @@
     const client = await getAuthedClient();
     if (!client) return;
     try {
-      const { data, error } = await client
-        .from('social_posts')
-        .select('id, platform, status, post_type, content, published_at, created_at, external_post_id, external_url, property_id, error')
-        .order('created_at', { ascending: false })
-        .limit(500);
-      if (error) throw error;
+      /* L1 auditoría 19/12/2026: paginación real del backup — el .limit(500)
+         viejo truncaba el JSON en silencio al pasar de 500 posts (un backup
+         incompleto es peor que ninguno: parece completo). */
+      const data = [];
+      for (let p = 0; p < 10; p++) {
+        const { data: page, error: errPage } = await client
+          .from('social_posts')
+          .select('id, platform, status, post_type, content, published_at, created_at, external_post_id, external_url, property_id, error')
+          .order('created_at', { ascending: false })
+          .range(p * 1000, p * 1000 + 999);
+        if (errPage) throw errPage;
+        data.push(...(page || []));
+        if (!page || page.length < 1000) break;
+      }
       const payload = {
         exported_at: new Date().toISOString(),
         count: (data || []).length,
@@ -4667,7 +4675,9 @@
       /* Marcar el post como fallado en el acto — sin esto quedaba 'publishing'
          zombi hasta el sweep del historial. */
       if (postId && client) {
-        try { await client.from('social_posts').update({ status: 'failed', error: msg.substring(0, 500) }).eq('id', postId); } catch (_) {}
+        /* B4 auditoría 19/12/2026: el catch mudo dejaba el post en 'publishing'
+           zombi SIN rastro si este update fallaba — ahora se traza. */
+        try { await client.from('social_posts').update({ status: 'failed', error: msg.substring(0, 500) }).eq('id', postId); } catch (errMark) { console.warn('[contenido] IG: no se pudo marcar failed (queda publishing hasta el sweep del historial):', errMark); }
       }
       if (CORE && CORE.audit) {
         CORE.audit('ig_publish_fail', {
@@ -5221,7 +5231,9 @@
       /* Marcar el post como fallado en el acto — sin esto quedaba 'publishing'
          zombi hasta el sweep del historial. */
       if (postId && client) {
-        try { await client.from('social_posts').update({ status: 'failed', error: msg.substring(0, 500) }).eq('id', postId); } catch (_) {}
+        /* B4 auditoría 19/12/2026: ídem IG — el catch mudo dejaba el post en
+           'publishing' zombi sin rastro si este update fallaba. */
+        try { await client.from('social_posts').update({ status: 'failed', error: msg.substring(0, 500) }).eq('id', postId); } catch (errMark) { console.warn('[contenido] FB: no se pudo marcar failed (queda publishing hasta el sweep del historial):', errMark); }
       }
       if (CORE && CORE.audit) {
         CORE.audit('fb_publish_fail', {
@@ -5798,7 +5810,9 @@
       /* Marcar el post como fallado en el acto — sin esto quedaba 'publishing'
          zombi hasta el sweep del historial. */
       if (postId && client) {
-        try { await client.from('social_posts').update({ status: 'failed', error: msg.substring(0, 500) }).eq('id', postId); } catch (_) {}
+        /* B4 auditoría 19/12/2026: ídem IG/FB — el catch mudo dejaba el post
+           en 'publishing' zombi sin rastro si este update fallaba. */
+        try { await client.from('social_posts').update({ status: 'failed', error: msg.substring(0, 500) }).eq('id', postId); } catch (errMark) { console.warn('[contenido] TT: no se pudo marcar failed (queda publishing hasta el sweep del historial):', errMark); }
       }
       if (CORE && CORE.audit) {
         CORE.audit('tt_publish_fail', {

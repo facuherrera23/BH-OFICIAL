@@ -239,7 +239,10 @@
   };
 
   async function _deleteTasacion(id) {
-    if (!confirm('¿Eliminar esta tasación permanentemente?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel (el
+       borrado es PERMANENTE: danger + texto explícito). */
+    const okDel = await showConfirmDialog({ title: 'Eliminar tasación', message: '¿Eliminar esta tasación permanentemente? Esta acción no se puede deshacer.', icon: 'fas fa-trash', danger: true, confirmText: 'Eliminar permanente' });
+    if (!okDel) return;
     try {
       await mutate('tasaciones', async () => {
         const { error } = await window.supabaseClient.from('tasaciones').delete().eq('id', id);

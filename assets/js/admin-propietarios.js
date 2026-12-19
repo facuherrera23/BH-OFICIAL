@@ -1101,7 +1101,9 @@ closeModal('ownerModal');
   }
 
   window.adminApp.deleteOwnerDoc = async function (ownerId, docId) {
-    if (!confirm('¿Eliminar este documento?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okDoc = await showConfirmDialog({ title: 'Eliminar documento', message: '¿Eliminar este documento?', icon: 'fas fa-trash', danger: true, confirmText: 'Eliminar' });
+    if (!okDoc) return;
     try {
       const { data: owner } = await window.supabaseClient.from('owners').select('documents').eq('id', ownerId).single();
       const docs = (owner?.documents || []).filter(d => d.id !== docId);
@@ -1426,7 +1428,9 @@ closeModal('ownerModal');
 
   window.adminApp.deletePropertyDoc = async function (propertyId, key) {
 
-    if (!confirm('¿Eliminar este documento?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okDoc = await showConfirmDialog({ title: 'Eliminar documento', message: '¿Eliminar este documento?', icon: 'fas fa-trash', danger: true, confirmText: 'Eliminar' });
+    if (!okDoc) return;
 
     try {
 
@@ -1670,7 +1674,9 @@ closeModal('ownerModal');
   };
 
   window.adminApp.unlinkTasacion = async function (ownerId, tasacionId) {
-    if (!confirm('¿Desvincular esta tasación del propietario? La tasación no se borra; si tiene propiedad de este propietario seguirá apareciendo "Por propiedad".')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okUnlink = await showConfirmDialog({ title: 'Desvincular tasación', message: '¿Desvincular esta tasación del propietario? La tasación no se borra; si tiene propiedad de este propietario seguirá apareciendo "Por propiedad".', icon: 'fas fa-link-slash', confirmText: 'Desvincular' });
+    if (!okUnlink) return;
     try {
       const { error } = await window.supabaseClient.from('tasaciones').update({ owner_id: null }).eq('id', tasacionId);
       if (error) throw error;
@@ -1802,10 +1808,13 @@ closeModal('ownerModal');
 
   async function linkTasacionToOwner(ownerId, t, propMap) {
     const prop = t.property_id ? (propMap || {})[t.property_id] : null;
+    /* M2 auditoría 19/12/2026: los dos confirm() nativos → diálogos del panel. */
     if (prop && prop.owner_id && prop.owner_id !== ownerId) {
-      if (!confirm('La propiedad "' + (prop.title || prop.property_code || '') + '" pertenece a otro propietario. ¿Vincular la tasación igualmente?')) return;
+      const okLink = await showConfirmDialog({ title: 'Tasación de otro propietario', message: 'La propiedad "' + (prop.title || prop.property_code || '') + '" pertenece a otro propietario. ¿Vincular la tasación igualmente?', icon: 'fas fa-triangle-exclamation', confirmText: 'Vincular igualmente' });
+      if (!okLink) return;
     } else if (t.owner_id && t.owner_id !== ownerId) {
-      if (!confirm('Esta tasación ya está vinculada a otro propietario. ¿Reasignarla?')) return;
+      const okRe = await showConfirmDialog({ title: 'Reasignar tasación', message: 'Esta tasación ya está vinculada a otro propietario. ¿Reasignarla?', icon: 'fas fa-right-left', confirmText: 'Reasignar' });
+      if (!okRe) return;
     }
     try {
       const { error } = await window.supabaseClient.from('tasaciones').update({ owner_id: ownerId }).eq('id', t.id);
@@ -1857,7 +1866,9 @@ closeModal('ownerModal');
   }
 
   window.adminApp.deleteTimelineEntry = async function (ownerId, entryId) {
-    if (!confirm('¿Eliminar esta entrada?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okEntry = await showConfirmDialog({ title: 'Eliminar entrada', message: '¿Eliminar esta entrada?', icon: 'fas fa-trash', danger: true, confirmText: 'Eliminar' });
+    if (!okEntry) return;
     try {
       const { error } = await window.supabaseClient.from('owner_timeline_entries').delete().eq('id', entryId);
       if (error) throw error;
@@ -1894,8 +1905,12 @@ closeModal('ownerModal');
       const { count } = await window.supabaseClient.from('properties').select('id', { count: 'exact', head: true }).eq('owner_id', id).is('deleted_at', null);
       conProps = count || 0;
     } catch (_) { logError('Propietarios: falló contar propiedades a su nombre:', _); }
-    const extra = conProps > 0 ? '\n⚠ Tiene ' + conProps + ' propiedad(es) a su nombre. Quedan vinculadas pero el propietario se oculta.' : '';
-    if (!confirm('¿Eliminar este propietario? Baja lógica restaurable.' + extra)) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. El aviso
+       de propiedades va en el message (el \n del viejo confirm no se renderiza
+       en textContent: se usa un separador). */
+    const extra = conProps > 0 ? ' ⚠ Tiene ' + conProps + ' propiedad(es) a su nombre. Quedan vinculadas pero el propietario se oculta.' : '';
+    const okDel = await showConfirmDialog({ title: 'Eliminar propietario', message: '¿Eliminar este propietario? Baja lógica restaurable.' + extra, icon: 'fas fa-user-minus', danger: true, confirmText: 'Eliminar' });
+    if (!okDel) return;
     try {
       const { error } = await window.supabaseClient.from('owners').update({ deleted_at: new Date().toISOString() }).eq('id', id);
       if (error) throw error;

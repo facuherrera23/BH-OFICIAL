@@ -4,7 +4,7 @@
    ============================================================ */
 (function () {
   'use strict';
-  const { logError, on, validateForm, getAuthedClient, loadCRM, loadAgentSelect, loadPropertySelect, openModal, closeModal, showToast, invalidateSearchCache, updateSidebarBadges, VisitSchema, esc, mutate } = window.__BH || {};
+  const { logError, on, validateForm, getAuthedClient, loadCRM, loadAgentSelect, loadPropertySelect, openModal, closeModal, showToast, invalidateSearchCache, updateSidebarBadges, VisitSchema, esc, mutate, showConfirmDialog, showInputPrompt } = window.__BH || {};
 
   /* ------------------------------------------------
      8. AGENDA
@@ -108,7 +108,12 @@
               if (error) throw error;
             });
             stale.forEach(v => { v.status = 'no_show'; });
-          } catch (_) {}
+          } catch (err) {
+            /* B1 auditoría 19/12/2026: antes catch mudo — si el UPDATE de
+               no_show fallaba, la agenda seguía mostrando visitas confirmadas
+               vencidas sin ningún rastro. */
+            console.warn('[agenda] marcado no_show de visitas stale:', err);
+          }
         }
       }
 
@@ -134,7 +139,9 @@
           raw: v,
           onClick: trashMode
             ? async function () {
-                if (!confirm('¿Restaurar esta visita eliminada?')) return;
+                /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+                const okRestore = await showConfirmDialog({ title: 'Restaurar visita', message: '¿Restaurar esta visita eliminada?', icon: 'fas fa-rotate-left', confirmText: 'Restaurar' });
+                if (!okRestore) return;
                 const rr = await window.supabaseClient.from('visits').update({ deleted_at: null }).eq('id', v.id);
                 if (rr.error) { showToast('Error: ' + rr.error.message, 'error'); return; }
                 showToast('Visita restaurada.', 'success');
@@ -731,7 +738,9 @@
   }
 
   async function rescheduleVisitToDay(visitId, dateStr, oldDate, ev) {
-    if (!confirm('Mover la visita al ' + dateStr + '?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okMove = await showConfirmDialog({ title: 'Mover visita', message: '¿Mover la visita al ' + dateStr + '?', icon: 'fas fa-calendar-day', confirmText: 'Mover' });
+    if (!okMove) return;
     try {
       const d = new Date(oldDate);
       const [y, m, dd] = dateStr.split('-').map(Number);
@@ -917,7 +926,9 @@
   /* Reasignación masiva: mueve las visitas futuras de un broker a otro */
   window.adminApp.reassignBrokerVisits = async function (fromAgentId, toAgentId) {
     if (!fromAgentId || !toAgentId || fromAgentId === toAgentId) { showToast('Elegí brokers distintos.', 'warning'); return; }
-    if (!confirm('¿Reasignar todas las visitas futuras de este broker al otro?')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel (masivo). */
+    const okReassign = await showConfirmDialog({ title: 'Reasignar visitas', message: '¿Reasignar todas las visitas futuras de este broker al otro?', icon: 'fas fa-users', confirmText: 'Reasignar' });
+    if (!okReassign) return;
     try {
       const { error, count } = await window.supabaseClient
         .from('visits')
@@ -1649,10 +1660,12 @@
       }));
       const addBtn = hint.querySelector('#visitBlockAdd');
       if (addBtn) addBtn.addEventListener('click', async () => {
-        const label = prompt('Etiqueta del bloqueo (ej: Almuerzo):', 'Almuerzo');
+        /* M2 auditoría 19/12/2026: los 3 prompt() nativos → showInputPrompt
+           (mismos centinelas: cancelar resuelve null / '' y el flujo corta). */
+        const label = await showInputPrompt({ title: 'Bloqueo recurrente', message: 'Etiqueta del bloqueo (ej: Almuerzo).', placeholder: 'Almuerzo', icon: 'fas fa-tag' });
         if (label === null) return;
-        const desde = prompt('Desde (HH:MM):', '13:00');
-        const hasta = prompt('Hasta (HH:MM):', '14:00');
+        const desde = await showInputPrompt({ title: 'Hora de inicio', message: 'Desde (HH:MM).', placeholder: '13:00', icon: 'fas fa-clock' });
+        const hasta = await showInputPrompt({ title: 'Hora de fin', message: 'Hasta (HH:MM).', placeholder: '14:00', icon: 'fas fa-clock' });
         if (!desde || !hasta) return;
         try {
           await window.supabaseClient.from('broker_blocks').insert([{ agent_id: agentId, day_of_week: dow, start_time: desde + ':00', end_time: hasta + ':00', label: label || 'No disponible' }]);
@@ -1688,14 +1701,26 @@
     window.open('https://calendar.google.com/calendar/render?' + params.toString(), '_blank', 'noopener');
   });
 
-  /* Aviso si la visita está en el pasado */
-  $('#visitForm')?.addEventListener('submit', function (e) {
+  /* Aviso si la visita está en pasado — M2 auditoría 19/12/2026: confirm()
+     nativo → diálogo del panel. El guard sigue siendo SÍNCRONO (preventDefault
+     + stopImmediatePropagation corren antes del await; el otro listener del
+     form no debe ver el submit). Al confirmar se re-envía con requestSubmit y
+     una bandera de bypass que se limpia al reentrar (para que la próxima
+     visita en el pasado vuelva a avisar). */
+  $('#visitForm')?.addEventListener('submit', async function (e) {
     syncVisitDateHidden();
     const raw = e.target.elements['visit_date']?.value;
     if (raw && new Date(raw).getTime() < Date.now() - 60000) {
-      if (!confirm('La visita está en el pasado. ¿Guardar igual?')) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+      if (e.target.dataset.pastConfirmed === '1') {
+        e.target.dataset.pastConfirmed = '';
+        return; // ya confirmado por el diálogo: dejar pasar al listener de guardado
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const okPast = await showConfirmDialog({ title: 'Visita en el pasado', message: 'La visita está en el pasado. ¿Guardar igual?', icon: 'fas fa-clock-rotate-left', confirmText: 'Guardar igual' });
+      if (okPast && typeof e.target.requestSubmit === 'function') {
+        e.target.dataset.pastConfirmed = '1';
+        e.target.requestSubmit();
       }
     }
   }, true);
@@ -2026,7 +2051,9 @@ window.adminApp.editVisit = async function (id) {
 
   /* Delete visit */
   window.adminApp.deleteVisit = async function (id) {
-    if (!confirm('¿Eliminar esta visita? Queda en baja lógica (recuperable desde la DB).')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okDel = await showConfirmDialog({ title: 'Eliminar visita', message: '¿Eliminar esta visita? Queda en baja lógica (recuperable desde la DB).', icon: 'fas fa-trash', danger: true, confirmText: 'Eliminar' });
+    if (!okDel) return;
     try {
       const { error } = await window.supabaseClient.from('visits').update({ deleted_at: new Date().toISOString(), status: 'cancelada' }).eq('id', id);
       if (error) throw error;

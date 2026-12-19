@@ -1205,7 +1205,9 @@ try {
 
   window.adminApp.relaPropertyAction = async function (propertyId, action) {
     const labels = { publish: 'publicar en', update: 'sincronizar con', unpublish: 'despublicar de' };
-    if (!confirm(`¿Confirmás ${labels[action] || action} RELA esta propiedad?`)) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okRela = await showConfirmDialog({ title: 'RELA / ZonaProp', message: '¿Confirmás ' + (labels[action] || action) + ' RELA esta propiedad?', icon: 'fas fa-arrows-rotate', confirmText: 'Confirmar' });
+    if (!okRela) return;
     try {
       showToast(`RELA: ${action}…`, 'info');
       const result = await relaApiCall(action, { property_id: propertyId });
@@ -1505,7 +1507,9 @@ try {
 
   window.adminApp.relaReconcile = async function () {
     if (!['super_admin', 'broker'].includes(currentProfile?.role)) { showToast('Solo super_admin o broker pueden reconciliar RELA', 'error'); return; }
-    if (!confirm('¿Reconciliar estados contra RELA? Consulta el estado real de cada aviso online.')) return;
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel. */
+    const okRec = await showConfirmDialog({ title: 'Reconciliar con RELA', message: '¿Reconciliar estados contra RELA? Consulta el estado real de cada aviso online.', icon: 'fas fa-arrows-rotate', confirmText: 'Reconciliar' });
+    if (!okRec) return;
     try {
       showToast('Reconciliando con RELA…', 'info');
       const res = await relaApiCall('reconcile');

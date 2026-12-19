@@ -4,7 +4,7 @@
    ============================================================ */
 (function () {
   'use strict';
-  const { logError, on, z, getAuthedClient, showToast, esc } = window.__BH || {};
+  const { logError, on, z, getAuthedClient, showToast, esc, showConfirmDialog, showInputPrompt } = window.__BH || {};
 
   /* ------------------------------------------------
      9. CMS EDITOR
@@ -437,23 +437,34 @@
   };
 
   async function globalResetCMS() {
-    const confirmed = confirm(
-      '?? REINICIO GLOBAL DE CMS\n\n' +
-      'Esta acción ELIMINARÁ todo el contenido del CMS (Hero, Servicios, Equipo, Stats, Proceso) ' +
-      'y restaurará los valores por defecto de fábrica.\n\n' +
-      '¿Estás seguro de que querés continuar?'
-    );
+    /* M2 auditoría 19/12/2026: los 3 diálogos nativos (confirm + confirm +
+       prompt) → diálogos del panel. Los '??' era un emoji roto de una edición
+       vieja: los títulos ahora son texto plano correcto. La doble confirmación
+       + la palabra RESET se conservan EXACTAS (es el candado anti-desastre). */
+    const confirmed = await showConfirmDialog({
+      title: 'REINICIO GLOBAL DE CMS',
+      message: 'Esta acción ELIMINARÁ todo el contenido del CMS (Hero, Servicios, Equipo, Stats, Proceso) y restaurará los valores por defecto de fábrica. ¿Estás seguro de que querés continuar?',
+      icon: 'fas fa-triangle-exclamation',
+      danger: true,
+      confirmText: 'Entiendo, continuar'
+    });
     if (!confirmed) return;
 
-    const doubleConfirmed = confirm(
-      '?? CONFIRMACIÓN FINAL\n\n' +
-      'Se borrarán TODOS los registros de site_content.\n' +
-      'Esta acción NO se puede deshacer.\n\n' +
-      'Escribí "RESET" para confirmar:'
-    );
+    const doubleConfirmed = await showConfirmDialog({
+      title: 'CONFIRMACIÓN FINAL',
+      message: 'Se borrarán TODOS los registros de site_content. Esta acción NO se puede deshacer.',
+      icon: 'fas fa-ban',
+      danger: true,
+      confirmText: 'Continuar'
+    });
     if (!doubleConfirmed) return;
 
-    const userInput = prompt('Escribí "RESET" para confirmar el reinicio global:');
+    const userInput = await showInputPrompt({
+      title: 'Confirmación final',
+      message: 'Escribí RESET para confirmar el reinicio global.',
+      placeholder: 'RESET',
+      icon: 'fas fa-keyboard'
+    });
     if (userInput !== 'RESET') {
       showToast('Reinicio cancelado: texto incorrecto', 'warning');
       return;

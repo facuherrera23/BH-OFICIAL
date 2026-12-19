@@ -98,7 +98,10 @@ const CALLED_WITHOUT_JWT = [
   { fn: 'zernio-webhook', caller: 'webhook de Zernio (HMAC)' },
   { fn: 'zernio-webhook-test', caller: 'test de configuración Zernio' },
   // — Callbacks OAuth (la red externa redirige sin JWT) —
-  { fn: 'ml-callback', caller: 'callback OAuth de Mercado Libre' },
+  // 19/12/2026 (auditoría global N1): ml-callback SALIÓ del mapa — el par
+  // legacy ml-auth→ml-callback fue eliminado del repo (0 llamadores; el flujo
+  // vivo es ml-oauth, self-contained con ml_oauth_states). Sus versiones
+  // desplegadas en producción esperan borrado manual del dueño.
   { fn: 'ml-oauth', caller: 'inicio OAuth de Mercado Libre' },
   { fn: 'rela-callbacks', caller: 'callback OAuth de RELA/ZonaProp' },
   { fn: 'rela-sync', caller: 'cron rela-contacts-poll (sin JWT, x-sync-secret)' },

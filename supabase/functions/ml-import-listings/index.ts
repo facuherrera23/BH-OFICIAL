@@ -148,7 +148,10 @@ function extractLocationData(item: MlItem): { latitude: number | null; longitude
     const address = addressParts.length > 0 ? addressParts.join(', ') : null;
 
     let location_id: string | null = null;
-    // TODO: Match with locations table using city/state
+    // I2 auditoría 19/12/2026: el TODO viejo pedía matchear contra una tabla
+    // `locations` que NO existe en el schema (columna/tabla fantasma histórica —
+    // ver AGENTS.md "Código vs schema real"). La lat/lng y la dirección vienen
+    // del item de ML; no hay nada que matchear. Comentario eliminado.
     return { latitude, longitude, address, location_id };
 }
 

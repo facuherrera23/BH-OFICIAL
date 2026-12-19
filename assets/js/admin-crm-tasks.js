@@ -99,11 +99,18 @@ function bindTaskCardEvents(panel) {
     });
   });
   panel.querySelectorAll('.crm-task-delete').forEach(function (btn) {
-    btn.addEventListener('click', function (e) {
+    /* M2 auditoría 19/12/2026: confirm() nativo → diálogo del panel (y typo
+       corregido: faltaba el ¿ inicial). Listener async: el this del elemento
+       se conserva porque el handler lo llama el DOM como siempre. */
+    btn.addEventListener('click', async function (e) {
       e.stopPropagation();
       var card = this.closest('.crm-task-card');
       if (!card) return;
-      if (!confirm('Eliminar esta tarea?')) return;
+      var dlg = typeof window.showConfirmDialog === 'function' ? window.showConfirmDialog : null;
+      var okDel = dlg
+        ? await dlg({ title: 'Eliminar tarea', message: '¿Eliminar esta tarea?', icon: 'fas fa-trash', danger: true, confirmText: 'Eliminar' })
+        : window.confirm('¿Eliminar esta tarea?');
+      if (!okDel) return;
       deleteTask(card.dataset.taskId, card);
     });
   });

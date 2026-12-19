@@ -114,17 +114,10 @@
     var d = new Date(); d.setHours(0, 0, 0, 0); return d;
   }
 
-  function computeActiveMs(timestamps) {
-    if (!timestamps.length) return 0;
-    if (timestamps.length < 2) return 5 * 60 * 1000;
-    var sorted = timestamps.slice().sort();
-    var ms = 0;
-    for (var i = 1; i < sorted.length; i++) {
-      var gap = new Date(sorted[i]) - new Date(sorted[i - 1]);
-      if (gap <= 30 * 60 * 1000) ms += gap;
-    }
-    return ms + 5 * 60 * 1000;
-  }
+  /* M1 auditoría 19/12/2026: computeActiveMs() fue ELIMINADA (quedó sin
+     llamadores) — su regla (gaps <= 30 min + 5 min) vive ahora en el SQL de
+     bh_sup_today_stats / bh_sup_week_comparison (columna active_ms), que
+     agrega server-side sin truncar audit_log. */
 
   function fmtMinutes(ms) {
     if (ms < 60 * 1000) return '<1 min';
@@ -151,13 +144,19 @@
     return res.data || [];
   }
 
+  /* M1 auditoría 19/12/2026: agregación server-side (RPC bh_sup_last_activity).
+     Antes: select con .limit(1000) ordenado desc sobre audit_log (~5.000
+     filas/día) → los usuarios cuya última actividad quedaba fuera de las 1000
+     más recientes desaparecían del mapa ("sin actividad"). Ventana 365 días:
+     sin actividad en un año = inactivo. */
   async function fetchLastActivity(userIds) {
     if (!userIds.length) return {};
-    var res = await db().from('audit_log').select('user_id, created_at').in('user_id', userIds).order('created_at', { ascending: false }).limit(1000);
+    var res = await db().rpc('bh_sup_last_activity', {
+      p_user_ids: userIds,
+      p_since: new Date(Date.now() - 365 * 86400000).toISOString()
+    });
     if (res.error) return {};
-    var map = {};
-    (res.data || []).forEach(function(r) { if (!map[r.user_id]) map[r.user_id] = r.created_at; });
-    return map;
+    return res.data || {};
   }
 
   function renderInactiveToday(profiles, stats) {
@@ -171,26 +170,15 @@
       '<span style="color:var(--text-muted); font-size:13px;">' + inactive.map(function(p) { return esc(p.full_name); }).join(', ') + '</span></div>';
   }
 
+  /* M1 auditoría 19/12/2026: RPC bh_sup_today_stats (antes select con
+     .limit(2000) que truncaba el día en días movidos — la ingesta real es
+     ~5.000 filas/día). El SQL calcula `active_ms` con la misma regla que
+     tenía computeActiveMs (gaps <= 30 min + 5 min) y los buckets de módulos
+     con el mismo orden del if/else-if viejo. */
   async function fetchTodayStats() {
-    var res = await db().from('audit_log').select('user_id, role_snapshot, module, status, action, created_at').gte('created_at', todayStart().toISOString()).neq('module', 'supervision').limit(2000);
+    var res = await db().rpc('bh_sup_today_stats', { p_day_start: todayStart().toISOString() });
     if (res.error) throw res.error;
-    var stats = {};
-    (res.data || []).forEach(function(a) {
-      if (!a.user_id) return;
-      if (!stats[a.user_id]) stats[a.user_id] = { props: 0, leads: 0, ml: 0, other: 0, errors: 0, deletes: 0, total: 0, first: a.created_at, last: a.created_at, _times: [] };
-      var s = stats[a.user_id];
-      s.total++;
-      s._times.push(a.created_at);
-      if (a.created_at < s.first) s.first = a.created_at;
-      if (a.created_at > s.last) s.last = a.created_at;
-      if (a.status && a.status !== 'success' && a.status !== 'ok') s.errors++;
-      if (a.action === 'delete') s.deletes++;
-      if (a.module === 'properties') s.props++;
-      else if (a.module === 'crm') s.leads++;
-      else if (a.module === 'portales' || a.module === 'rela') s.ml++;
-      else s.other++;
-    });
-    return stats;
+    return res.data || {};
   }
 
   function renderDeletesBanner(stats) {
@@ -399,52 +387,52 @@
     return res.data || [];
   }
 
+  /* M1 auditoría 19/12/2026: RPC bh_sup_user_summary (antes select con
+     .limit(1000) → sub-contaba a usuarios intensivos). Los bordes los sigue
+     calculando el cliente (medianoche local) para espejar la semántica vieja. */
   async function fetchUserSummary(userId) {
     var dayStart = todayStart();
     var twoWeeksAgo = new Date(dayStart.getTime() - 13 * 86400000);
-    var res = await db().from('audit_log').select('module, status, created_at').eq('user_id', userId).neq('module', 'supervision').gte('created_at', twoWeeksAgo.toISOString()).order('created_at', { ascending: false }).limit(1000);
-    if (res.error) throw res.error;
-    var rows = res.data || [];
-    var todayRows = rows.filter(function(r) { return new Date(r.created_at) >= dayStart; });
     var thisWeekStart = new Date(dayStart.getTime() - 6 * 86400000);
-    var thisWeek = rows.filter(function(r) { return new Date(r.created_at) >= thisWeekStart; });
-    var lastWeek = rows.filter(function(r) { var t = new Date(r.created_at); return t >= twoWeeksAgo && t < thisWeekStart; });
-    return {
-      today: todayRows.length,
-      week: thisWeek.length,
-      lastWeek: lastWeek.length,
-      errors: rows.filter(function(r) { return r.status && r.status !== 'success' && r.status !== 'ok'; }).length
-    };
+    var res = await db().rpc('bh_sup_user_summary', {
+      p_user_id: userId,
+      p_day_start: dayStart.toISOString(),
+      p_two_weeks_ago: twoWeeksAgo.toISOString(),
+      p_this_week_start: thisWeekStart.toISOString()
+    });
+    if (res.error) throw res.error;
+    var d = res.data || {};
+    return { today: d.today || 0, week: d.week || 0, lastWeek: d.last_week || 0, errors: d.errors || 0 };
   }
 
+  /* M1 auditoría 19/12/2026: RPC bh_sup_week_comparison. El select viejo
+     (.limit(3000), TODOS los usuarios, 14 días ≈ 70.000 filas, SIN order)
+     quedaba truncado SIEMPRE y de forma no determinista. active_ms y modules
+     los agrega el SQL; el esqueleto por perfil (usuarios sin filas = ceros)
+     se arma acá, igual que antes. */
   async function fetchWeekComparison() {
-    var since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - 13);
-    var res = await db().from('audit_log').select('user_id, module, created_at').not('user_id', 'is', null).neq('module', 'supervision').gte('created_at', since.toISOString()).limit(3000);
-    if (res.error) return [];
-    var rows = res.data || [];
     var today = new Date(); today.setHours(0, 0, 0, 0);
+    var since = new Date(today); since.setDate(since.getDate() - 13);
     var weekStart = new Date(today.getTime() - 6 * 86400000);
+    var res = await db().rpc('bh_sup_week_comparison', {
+      p_since: since.toISOString(),
+      p_week_start: weekStart.toISOString()
+    });
+    if (res.error) return [];
     var byUser = {};
     _profiles.forEach(function(p) {
-      byUser[p.id] = { id: p.id, name: p.full_name, role: p.role, thisWeek: 0, lastWeek: 0, modules: {}, weekTimes: [] };
+      byUser[p.id] = { id: p.id, name: p.full_name, role: p.role, thisWeek: 0, lastWeek: 0, modules: {}, activeMs: 0 };
     });
-    rows.forEach(function(r) {
+    (res.data || []).forEach(function(r) {
       var u = byUser[r.user_id];
       if (!u) return;
-      if (new Date(r.created_at) >= weekStart) {
-        u.thisWeek++;
-        u.modules[r.module] = (u.modules[r.module] || 0) + 1;
-        u.weekTimes.push(r.created_at);
-      } else {
-        u.lastWeek++;
-      }
+      u.thisWeek = r.this_week || 0;
+      u.lastWeek = r.last_week || 0;
+      u.modules = r.modules || {};
+      u.activeMs = r.active_ms || 0;
     });
-    return Object.keys(byUser).map(function(k) {
-      var u = byUser[k];
-      u.activeMs = computeActiveMs(u.weekTimes);
-      delete u.weekTimes;
-      return u;
-    }).sort(function(a, b) { return b.thisWeek - a.thisWeek; });
+    return Object.keys(byUser).map(function(k) { return byUser[k]; })
+      .sort(function(a, b) { return b.thisWeek - a.thisWeek; });
   }
 
   async function fetchErrors() {
@@ -459,18 +447,23 @@
     return res.data || [];
   }
 
+  /* M1 auditoría 19/12/2026: RPC bh_sup_top_entities (antes select con
+     .limit(2000) sobre 7 días ≈ 35.000 filas → siempre truncado). El RPC
+     devuelve los top 300 grupos BRUTOS (module, entity_label); el relabel de
+     UUIDs con MODULE_META + merge + top 5 sigue en el cliente (es
+     presentación y MODULE_META vive acá). */
   async function fetchTopEntities() {
     var since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - 6);
-    var res = await db().from('audit_log').select('entity_label, entity_type, module, created_at').not('entity_label', 'is', null).neq('module', 'supervision').gte('created_at', since.toISOString()).limit(2000);
+    var res = await db().rpc('bh_sup_top_entities', { p_since: since.toISOString(), p_limit: 300 });
     if (res.error) return [];
     var byKey = {};
     (res.data || []).forEach(function(r) {
       var label = r.entity_label;
       if (label && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label)) label = (MODULE_META[r.module] || {}).label || 'registro';
       var key = r.module + '|' + label;
-      if (!byKey[key]) byKey[key] = { label: label, module: r.module, count: 0, last: r.created_at };
-      byKey[key].count++;
-      if (r.created_at > byKey[key].last) byKey[key].last = r.created_at;
+      if (!byKey[key]) byKey[key] = { label: label, module: r.module, count: 0, last: r.last };
+      byKey[key].count += r.count;
+      if (r.last > byKey[key].last) byKey[key].last = r.last;
     });
     return Object.keys(byKey).map(function(k) { return byKey[k]; }).sort(function(a, b) { return b.count - a.count; }).slice(0, 5);
   }
@@ -535,28 +528,38 @@
     return res.data;
   }
 
+  /* M1 auditoría 19/12/2026: RPC bh_sup_user_7day (antes select con
+     .limit(1000)). Los buckets (7 días locales + tramos de 4 h de la ventana
+     completa) los agrega el SQL en la timezone que manda el cliente (p_tz)
+     para espejar toDateString()/getHours() del código viejo. */
   async function fetchUser7Day(userId) {
-    var since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - 13);
-    var res = await db().from('audit_log').select('created_at').eq('user_id', userId).neq('module', 'supervision').gte('created_at', since.toISOString()).limit(1000);
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var since = new Date(today); since.setDate(since.getDate() - 13);
+    var daysStart = new Date(today); daysStart.setDate(daysStart.getDate() - 6);
+    var tz = 'America/Argentina/Buenos_Aires';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (_) { /* fallback ART */ }
+    var res = await db().rpc('bh_sup_user_7day', {
+      p_user_id: userId,
+      p_since: since.toISOString(),
+      p_days_start: daysStart.toISOString(),
+      p_tz: tz
+    });
     if (res.error) return { days: [], hours: [] };
+    var data = res.data || {};
+    var dayMap = {};
+    (data.days || []).forEach(function(d) { dayMap[d.day] = d.count; });
+    var hourMap = {};
+    (data.hours || []).forEach(function(h) { hourMap[h.bucket] = h.count; });
     var days = [];
     for (var i = 0; i < 7; i++) {
       var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (6 - i));
-      days.push({ label: d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''), count: 0, ymd: d.toDateString() });
+      var ymd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      days.push({ label: d.toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''), count: dayMap[ymd] || 0, ymd: d.toDateString() });
     }
     var hourBuckets = [];
     for (var h = 0; h < 24; h += 4) {
-      hourBuckets.push({ from: h, to: h + 4, label: String(h).padStart(2, '0') + 'h', count: 0 });
+      hourBuckets.push({ from: h, to: h + 4, label: String(h).padStart(2, '0') + 'h', count: hourMap[h] || 0 });
     }
-    (res.data || []).forEach(function(r) {
-      var dt = new Date(r.created_at);
-      var key = dt.toDateString();
-      var day = days.find(function(d) { return d.ymd === key; });
-      if (day) day.count++;
-      var hr = dt.getHours();
-      var bucket = hourBuckets.find(function(b) { return hr >= b.from && hr < b.to; });
-      if (bucket) bucket.count++;
-    });
     return { days: days, hours: hourBuckets };
   }
 
@@ -734,7 +737,7 @@
       if (st.total > 0 && st.first && st.last) {
         var t1 = fmtTime(st.first);
         var t2 = fmtTime(st.last);
-        var activeMs = computeActiveMs(st._times || []);
+        var activeMs = st.active_ms || 0;
         digitalDay = '<div style="font-size:10px;color:var(--text-dim);margin-top:8px;"><i class="fas fa-clock"></i> Hoy: ' + t1 + (t1 !== t2 ? ' – ' + t2 : '') +
           (activeMs > 0 ? ' <span style="color:var(--accent); margin-left:4px;">' + fmtMinutes(activeMs) + ' activo</span>' : '') + '</div>';
       }
@@ -1258,8 +1261,12 @@
     var statsEl = $('supEmployeeStats');
     if (statsEl) statsEl.innerHTML = '<div class="sup-kpi"><div class="sup-kpi-label">Cargando</div><div class="sup-kpi-num">…</div></div>';
     setLoading('supEmployeeActivity');
-      fetchUserSummary(uid).then(renderEmployeeStats).catch(function() {});
-      fetchUser7Day(uid).then(function(d) { renderDayChart(d.days); renderHourChart(d.hours); }).catch(function() {});
+      /* B1 auditoría 19/12/2026: antes `.catch(function() {})` mudo — si las
+         stats fallaban, el detalle del empleado quedaba en "Cargando" sin
+         rastro. Ahora el error se traza (no se muestra toast: el feed de
+         abajo tiene su propio manejo de error). */
+      fetchUserSummary(uid).then(renderEmployeeStats).catch(function(err) { console.error('[sup] user summary:', err); });
+      fetchUser7Day(uid).then(function(d) { renderDayChart(d.days); renderHourChart(d.hours); }).catch(function(err) { console.error('[sup] user 7day:', err); });
     loadDetailActivity().catch(function(err) { console.error('[sup] detail:', err); showErr('supEmployeeActivity', err); });
   }
 
@@ -1365,20 +1372,37 @@
     downloadCSV('actividad-global-' + new Date().toISOString().slice(0, 10) + '.csv', activityToCsvRows(_feedCache));
   }
 
+  /* L1 auditoría 19/12/2026: paginación real con .range() — PostgREST capa
+     a 1000 filas por respuesta, así que el .limit(1000) viejo truncaba el
+     export EN SILENCIO para usuarios con más de 1000 acciones. Tope 20
+     páginas (20.000 filas) con aviso si se alcanzó. B1: el error ya no se
+     traga (`if (res.error) return;` mudo) — queda trazado. */
   function exportUserActivity() {
     var container = $('supEmployeeActivity');
     if (!container) return;
-    db().from('audit_log')
-      .select('id, user_id, action, module, entity_label, entity_type, changed_fields, metadata, status, created_at')
-      .eq('user_id', _currentUserId)
-      .neq('module', 'supervision')
-      .order('created_at', { ascending: false })
-      .limit(1000)
-      .then(function(res) {
-        if (res.error) return;
-        var safeName = (_currentUserName || 'usuario').replace(/\s+/g, '-').toLowerCase();
-        downloadCSV('actividad-' + safeName + '-' + new Date().toISOString().slice(0, 10) + '.csv', activityToCsvRows(res.data || []));
-      });
+    var PAGE = 1000, MAX_PAGES = 20;
+    var all = [];
+    var collect = function(page) {
+      db().from('audit_log')
+        .select('id, user_id, action, module, entity_label, entity_type, changed_fields, metadata, status, created_at')
+        .eq('user_id', _currentUserId)
+        .neq('module', 'supervision')
+        .order('created_at', { ascending: false })
+        .range(page * PAGE, page * PAGE + PAGE - 1)
+        .then(function(res) {
+          if (res.error) {
+            console.error('[sup] exportUserActivity página ' + page + ':', res.error);
+            if (!all.length) return; // sin dato alguno: mejor CSV vacío que error mudo… se traza y corta
+          }
+          var rows = res.data || [];
+          all = all.concat(rows);
+          if (!res.error && rows.length === PAGE && page + 1 < MAX_PAGES) { collect(page + 1); return; }
+          if (!res.error && rows.length === PAGE) console.warn('[sup] exportUserActivity: tope de ' + (MAX_PAGES * PAGE) + ' filas alcanzado — el CSV va truncado');
+          var safeName = (_currentUserName || 'usuario').replace(/\s+/g, '-').toLowerCase();
+          downloadCSV('actividad-' + safeName + '-' + new Date().toISOString().slice(0, 10) + '.csv', activityToCsvRows(all));
+        });
+    };
+    collect(0);
   }
 
   async function loadAlerts() {
