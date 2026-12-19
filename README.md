@@ -63,14 +63,15 @@
 ## 🧭 Estado del sistema (verificado)
 
 > Cifras medidas **contra producción** el **15/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
-> (conteo de archivos). Este bloque es la referencia única: el guard `tests/readme-freshness.spec.js`
+> (conteo de archivos); tras la migración `property_co_owners_portal` (18/12/2026) se re-verificaron
+> tablas/policies/RLS. Este bloque es la referencia única: el guard `tests/readme-freshness.spec.js`
 > falla si el README declara un número que ya no coincide con el repo.
 
 | Métrica | Valor real | Cómo se midió |
 |---|---|---|
-| Tablas en el esquema `public` | **94** (93 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
-| Tablas con RLS | **94 / 94** (100 %) | `relrowsecurity` |
-| Políticas RLS | **157** | `pg_policies` |
+| Tablas en el esquema `public` | **95** (94 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
+| Tablas con RLS | **95 / 95** (100 %) | `relrowsecurity` |
+| Políticas RLS | **151** | `pg_policies` |
 | Tablas "club service_role" (RLS ON, 0 policies) | **23** | lista exacta abajo |
 | Funciones en `public` | **194** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
@@ -79,7 +80,7 @@
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **222** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **223** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **114** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
 | Suite E2E | **1.411 passed · 3 skipped · 0 failed** (1.414 tests, corrida completa del 16/12/2026) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
@@ -662,16 +663,17 @@ erDiagram
 > Catálogo **exhaustivo** de las **94 tablas** del esquema `public` verificadas en producción el 12/12/2026.
 > La columna "Policies" es el número real de `pg_policies` por tabla (0 = tabla club "sólo `service_role`").
 
-#### 🏢 Núcleo de negocio (25)
+#### 🏢 Núcleo de negocio (26)
 
 | Tabla | Policies | Descripción |
 |---|---|---|
-| `properties` | 4 | Propiedades (draft/publicada/vendida/alquilada/pausada), imágenes JSONB, `agent_id`, `owner_id`, `portal_settings`, `price_ars` generada desde `price_usd` + `price_currency` |
+| `properties` | 4 | Propiedades (draft/publicada/vendida/alquilada/pausada), imágenes JSONB, `agent_id`, `owner_id` (titular), `portal_settings`, `price_ars` generada desde `price_usd` + `price_currency` |
 | `property_images` | 4 | Fotos con `position` (la primera es la portada) y `property_code` |
 | `property_documents` | 1 | Documentación de la propiedad (planos, título) |
 | `property_notes` | 2 | Notas internas sobre la propiedad |
 | `property_price_history` | 1 | Historial de cambios de precio (badge "bajó precio") |
 | `property_sequences` | 1 | Secuencia de códigos de propiedad (`ML-`/`DA-` según `source_type`) |
+| `property_co_owners` | 2 | Copropietarios por propiedad (18/12/2026): puente `property_id`+`owner_id` (UNIQUE) para dar acceso al portal al copropietario sin cambiar `properties.owner_id` titular; RLS SELECT/ALL para `is_admin_or_broker()` |
 | `agents` | 4 | Asesores/brokers: matrícula, `commission_sale`/`commission_rent`, `profile_id`, soft-delete `deleted_at` |
 | `broker_blocks` | 4 | Bloqueos de agenda por broker |
 | `owners` | 4 | Propietarios: DNI/CUIT, documentos JSONB (vencimiento y verificación), `status` activo/inactivo + `status_reason` |
@@ -834,7 +836,7 @@ erDiagram
 | `bh_ensure_audit_log_partitions()` | Crea la partición mensual que falta y mueve las filas del `DEFAULT` |
 | `bh_archive_*` (7 funciones) | Archivado con copia previa: `audit_log`, `ml_webhook_events`, `ml_sync_queue`, `ml_sync_history`, `alquileres_snapshots`, `supervision_baselines`. **Sólo `service_role`** |
 | `survey_submit_by_token` (RPC, SECURITY DEFINER) | Único camino de escritura de la encuesta (con `FOR UPDATE` → evita duplicados) |
-| `portal_get_portal_data` · `portal_validate_token` · `get_visit_by_token` · `update_visit_status_by_token` · `log_visit_public_action` · `portal_get_liquidaciones` · `portal_get_consultas` · `portal_get_portal_links` | RPC públicas por token (club `anon-SECDEF`) |
+| `portal_get_portal_data` · `portal_validate_token` · `get_visit_by_token` · `update_visit_status_by_token` · `log_visit_public_action` · `portal_get_liquidaciones` · `portal_get_consultas` · `portal_get_portal_links` | RPC públicas por token (club `anon-SECDEF`). Desde 18/12/2026 las 5 RPC por token de datos del portal (`portal_get_portal_data`, `portal_get_extra_data`, `portal_get_portal_links`, `portal_get_consultas`, `portal_get_surveys`) incluyen propiedades del titular **y** copropiedades (`property_co_owners`); `portal_get_portal_data` expone `is_owner` por propiedad |
 | `count_pending_visits_for_lead`, `is_super_admin` | Helpers de negocio y permisos |
 
 ### Vistas
@@ -2149,6 +2151,7 @@ Estado verificado de `robots.txt`: `Allow: /` + `Content-Signal: search=yes` + `
 - **Modal "Consultas"** (`portal_get_consultas`, token real verificado con DA-P0021 → 7 consultas): **una fila por persona** (dedupe email → últimos 8 dígitos de teléfono/whatsapp → id), avatar con iniciales, chip de etapa, **motivo del rechazo** (`lost_reason`, fallback "Sin motivo"), códigos de propiedad, origen y fecha; **nunca teléfono ni email** (el link del portal es compartible). Encabezado: "N personas consultaron · M rechazadas".
 - **Visitas y encuestas más simples**: la agenda (cuando hay más de una próxima) y el historial+estadísticas viven detrás de dos `<details class="portal-more">` ("Ver agenda completa", "Ver historial y estadísticas"); las encuestas se agrupan **una card por propiedad** con chips (Valoración general + Compraría) y las respuestas completas detrás de "Ver respuestas". **Nada se elimina**: sólo se colapsa.
 - **Migraciones**: `20261211000001_portal_consultas_resumen.sql` (RPC `portal_get_consultas`) y `20261211000002_portal_links.sql` (RPC `portal_get_portal_links`) — ambas `SECURITY DEFINER` con `search_path=''`, `REVOKE` a PUBLIC y GRANT explícito a `anon`/`authenticated`/`service_role` (club RPC por token). Guard: bloque "simplificación 2026-12-11" en `tests/propietarios.spec.js`.
+- **Copropietarios (2026-12-18, migración `20261218000001_property_co_owners_portal.sql`)**: tabla puente `property_co_owners` (`property_id`, `owner_id`, UNIQUE). `properties.owner_id` sigue siendo el **titular** (no cambia). El admin puede cargar un copropietario opcional en el modal de propiedad (titular y copropietario no pueden ser la misma persona). El copropietario accede con **su propio token** de `owner_portal_tokens` y ve la propiedad con insignia "Copropietario" (`is_owner=false`) y las mismas secciones de datos de la propiedad (consultas/visitas/encuestas/novedades/links/portal extra) que el titular. Lo que queda a nivel owner/token (confirmado A+B): `portal_get_liquidaciones`, `portal_send_note`, `portal_complete_task` y `portal_log_access`/`portal_validate_token`. Los KPIs/alertas de propietarios del CRM y el autofill de dueño en tasaciones siguen siendo solo titular; el listado de propiedades de un owner en CRM incluye también copropiedades marcadas `(co)`. Guard: bloque "copropietario" en `tests/propietarios.spec.js`.
 
 ### Ronda 2 (2026-12-12): simplificar SIN perder información (post-auditoría)
 

@@ -529,23 +529,44 @@ async function loadOwners() {
         _agents.map(function (a) { return '<option value="' + esc(String(a.id)) + '">' + esc(a.full_name || 'Sin nombre') + '</option>'; }).join('');
       oaFilter.value = cur;
     }
-// cargar tareas pendientes por owner (no excluidos)
+// cargar tareas pendientes por owner (no excluidos) + propiedades (titular y copropietario)
     var ids = _owners.map(function (o) { return o.id; });
     _ownerTasks = {};
     _ownerProps = {};
     if (ids.length) {
-      var CH = 50, pJobs = [], tJobs = [], k;
+      var CH = 50, pJobs = [], pCoJobs = [], tJobs = [], k;
       for (k = 0; k < ids.length; k += CH) {
         var chunk = ids.slice(k, k + CH);
         pJobs.push(db().from('properties').select('id, title, property_code, price_usd, price_currency, status, owner_id, agent_id').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
+        // Copropietarios: tabla puente (si la migración aún no está aplicada, falla en silencio).
+        pCoJobs.push(db().from('property_co_owners').select('owner_id, property_id, properties(id, title, property_code, price_usd, price_currency, status, owner_id, agent_id)').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
         tJobs.push(db().from('owner_tasks').select('owner_id, id, type, description, status, priority, due_date').in('owner_id', chunk).then(function (r) { return r.data || []; }, function () { return []; }));
       }
       var pAll = await Promise.all(pJobs);
+      var pCoAll = await Promise.all(pCoJobs);
       var tAll = await Promise.all(tJobs);
+      var _seenProp = {};
       pAll.forEach(function (rows) {
         (rows || []).forEach(function (p) {
           if (!_ownerProps[p.owner_id]) _ownerProps[p.owner_id] = [];
+          var key = String(p.owner_id) + '|' + String(p.id);
+          if (_seenProp[key]) return;
+          _seenProp[key] = true;
           _ownerProps[p.owner_id].push(p);
+        });
+      });
+      pCoAll.forEach(function (rows) {
+        (rows || []).forEach(function (row) {
+          var p = row && row.properties;
+          var oid = row && row.owner_id;
+          if (!p || !oid) return;
+          if (!_ownerProps[oid]) _ownerProps[oid] = [];
+          var key = String(oid) + '|' + String(p.id);
+          if (_seenProp[key]) return;
+          _seenProp[key] = true;
+          // Clonar para marcar copropiedad sin mutar el objeto compartido.
+          var pc = Object.assign({}, p, { _coOwner: true, _titularId: p.owner_id });
+          _ownerProps[oid].push(pc);
         });
       });
       tAll.forEach(function (rows) {
@@ -582,8 +603,10 @@ function renderOwnerPropsCell(ownerId) {
     var title = esc(p.title || '');
     var price = p.price_usd ? ((p.price_currency === 'ARS' ? '$ ' : 'U$S ') + Number(p.price_usd).toLocaleString('es-AR')) : '';
     var status = esc(p.status || '');
-    var tip = title + (price ? ' — ' + price : '') + (status ? ' (' + status + ')' : '');
-    return '<span class="crm-prop-code" title="' + esc(tip) + '">' + code + '</span>';
+    var co = p._coOwner ? ' · copropietario' : '';
+    var tip = title + (price ? ' — ' + price : '') + (status ? ' (' + status + ')' : '') + co;
+    var coBadge = p._coOwner ? ' <span style="font-size:9px;opacity:.7;">(co)</span>' : '';
+    return '<span class="crm-prop-code" title="' + esc(tip) + '">' + code + coBadge + '</span>';
   }).join('<span style="display:inline-block;width:4px;"></span>') + (ps.length > 3 ? '<span class="crm-prop-code crm-prop-code--muted" title="+">+' + (ps.length - 3) + '</span>' : '');
 }
 

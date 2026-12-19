@@ -344,6 +344,20 @@ closeModal('ownerModal');
       if (_ownerFormSourcePropertyModal) {
         _ownerFormSourcePropertyModal = false;
         await refreshOwnerSelect($('#propOwnerSelect'), _createdOwnerId);
+        // El titular recién creado queda seleccionado: refrescar bloqueo en copropietarios.
+        try {
+          const ownerSel = document.getElementById('propOwnerSelect');
+          const coSel = document.getElementById('propCoOwnerSelect');
+          if (ownerSel && coSel) {
+            const titularId = String(ownerSel.value || '');
+            Array.from(coSel.options || []).forEach(opt => {
+              if (!opt.value) { opt.disabled = false; return; }
+              // no tocar selecciones ya tomadas; solo bloquear titular
+              if (titularId && String(opt.value) === titularId) opt.disabled = true;
+            });
+            if (coSel.value && coSel.value === titularId) coSel.value = '';
+          }
+        } catch (_) {}
         _createdOwnerId = null;
       }
 

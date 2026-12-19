@@ -3431,6 +3431,13 @@ function esc(s) {
       selectEl.innerHTML = '<option value="">Sin propietario asignado</option>' +
         (data || []).map(o => `<option value="${esc(o.id)}">${esc(o.full_name)}${o.status === 'inactivo' ? ' (inactivo)' : ''}</option>`).join('');
       if (selectedId) selectEl.value = selectedId;
+      const coSel = document.getElementById('propCoOwnerSelect');
+      if (coSel && coSel !== selectEl) {
+        const coVal = coSel.value;
+        coSel.innerHTML = '<option value="">Agregar copropietario...</option>' +
+          (data || []).map(o => `<option value="${esc(o.id)}">${esc(o.full_name)}${o.status === 'inactivo' ? ' (inactivo)' : ''}</option>`).join('');
+        if (coVal) coSel.value = coVal;
+      }
     } catch (_) { /* silent */ }
   }
 

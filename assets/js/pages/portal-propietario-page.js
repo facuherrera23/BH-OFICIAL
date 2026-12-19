@@ -1895,6 +1895,7 @@ function renderLiquidaciones() {
             '<div class="prop-card-body">' +
               '<div class="prop-card-title">' + esc(p.title || 'Sin título') +
                 (typeLabel && typeLabel !== 'Propiedad' ? '<span class="prop-type-tag">' + esc(typeLabel) + '</span>' : '') +
+                (p && p.is_owner === false ? '<span class="prop-type-tag" style="background:rgba(163,139,250,0.12); color:#a78bfa; border:1px solid rgba(163,139,250,0.28);" title="Sos copropietario de esta propiedad"><i class="fas fa-users" style="margin-right:4px;"></i>Copropietario</span>' : '') +
               '</div>' +
               '<div class="prop-card-meta">' +
                 '<span><i class="fas fa-map-marker-alt"></i> ' + esc(location || 'Sin ubicación') + '</span>' +

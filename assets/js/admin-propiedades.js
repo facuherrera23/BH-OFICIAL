@@ -40,6 +40,118 @@
      y consulta el map del último load. */
   let _propVideoMap = {};
 
+  /* Copropietarios (acceso al portal). Se gestionan en el form de propiedad.
+     properties.owner_id sigue siendo el titular; los copropietarios viven en
+     property_co_owners y entran al portal con su propio token. */
+  let _propCoOwners = []; // [{owner_id, full_name, status}]
+
+  function propCoOwnerName(ownerId) {
+    const sel = $('#propOwnerSelect');
+    if (sel) {
+      const opt = Array.from(sel.options || []).find(o => o.value === ownerId);
+      if (opt) return String(opt.textContent || '').replace(/\s*\(inactivo\)\s*$/i, '').trim();
+    }
+    return 'Propietario';
+  }
+
+  function renderPropCoOwners() {
+    const box = $('#propCoOwnersList');
+    if (!box) return;
+    if (!_propCoOwners.length) {
+      box.innerHTML = '<span style="color:var(--text-dim); font-size:12px;">Sin copropietarios.</span>';
+      syncCoOwnerSelect();
+      return;
+    }
+    box.innerHTML = _propCoOwners.map(co => {
+      const inactive = co.status && co.status !== 'activo';
+      const label = esc(co.full_name || propCoOwnerName(co.owner_id)) + (inactive ? ' (inactivo)' : '');
+      return '<span class="owner-chip" style="display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); font-size:12px;">'
+        + '<i class="fas fa-user-group" style="opacity:.7;"></i>'
+        + '<span>' + label + '</span>'
+        + '<button type="button" class="btn-action" data-remove-coowner="' + esc(co.owner_id) + '" title="Quitar copropietario" aria-label="Quitar copropietario" style="padding:2px 6px; line-height:1; min-width:auto;"><i class="fas fa-xmark"></i></button>'
+        + '</span>';
+    }).join('');
+    syncCoOwnerSelect();
+  }
+
+  function syncCoOwnerSelect() {
+    const sel = $('#propCoOwnerSelect');
+    const ownerSel = $('#propOwnerSelect');
+    if (!sel) return;
+    const titularId = ownerSel ? String(ownerSel.value || '') : '';
+    const taken = new Set(_propCoOwners.map(c => String(c.owner_id)));
+    if (titularId) taken.add(titularId);
+    Array.from(sel.options || []).forEach(opt => {
+      if (!opt.value) { opt.disabled = false; return; }
+      opt.disabled = taken.has(String(opt.value));
+    });
+    if (sel.value && taken.has(String(sel.value))) sel.value = '';
+  }
+
+  function resetPropCoOwners() {
+    _propCoOwners = [];
+    renderPropCoOwners();
+  }
+
+  async function loadPropCoOwners(propertyId) {
+    _propCoOwners = [];
+    if (!propertyId) { renderPropCoOwners(); return; }
+    try {
+      const { data, error } = await window.supabaseClient
+        .from('property_co_owners')
+        .select('owner_id, role, owners:owner_id(id, full_name, status)')
+        .eq('property_id', propertyId)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      _propCoOwners = (data || []).map(r => {
+        const o = r.owners || {};
+        return { owner_id: r.owner_id, role: r.role || 'copropietario', full_name: o.full_name || '', status: o.status || 'activo' };
+      }).filter(r => r.owner_id);
+    } catch (err) {
+      // fail-soft: no romper la edición de la propiedad si la migración no está aplicada
+      console.warn('[propiedades] co-owners no disponibles:', err?.message || err);
+      _propCoOwners = [];
+    }
+    renderPropCoOwners();
+  }
+
+  async function savePropCoOwners(propertyId) {
+    if (!propertyId) return { ok: true };
+    const desired = Array.from(new Set(_propCoOwners.map(c => String(c.owner_id)).filter(Boolean)));
+    let existing = [];
+    try {
+      const { data, error } = await window.supabaseClient
+        .from('property_co_owners')
+        .select('owner_id')
+        .eq('property_id', propertyId);
+      if (error) throw error;
+      existing = (data || []).map(r => String(r.owner_id));
+    } catch (err) {
+      console.warn('[propiedades] no se pudo leer copropietarios:', err?.message || err);
+      return { ok: false, error: err };
+    }
+    const existingSet = new Set(existing);
+    const desiredSet = new Set(desired);
+    const toAdd = desired.filter(id => !existingSet.has(id));
+    const toRemove = existing.filter(id => !desiredSet.has(id));
+    if (toRemove.length) {
+      const { error } = await window.supabaseClient
+        .from('property_co_owners')
+        .delete()
+        .eq('property_id', propertyId)
+        .in('owner_id', toRemove);
+      if (error) return { ok: false, error };
+    }
+    if (toAdd.length) {
+      const rows = toAdd.map(owner_id => ({ property_id: propertyId, owner_id, role: 'copropietario' }));
+      const { error } = await window.supabaseClient
+        .from('property_co_owners')
+        .insert(rows);
+      if (error) return { ok: false, error };
+    }
+    return { ok: true };
+  }
+
   /* Datos de fotos por propiedad para la descarga en ZIP (pedido del
      empleador). Se arma en cada loadProperties con los datos que YA
      trae la tabla (image_urls + metadatos de la fila): no suma queries. */
@@ -352,6 +464,17 @@
           }).join('');
         if (currentVal) ownerSelect.value = currentVal;
       }
+      const coOwnerSelect = $('#propCoOwnerSelect');
+      if (coOwnerSelect) {
+        const currentCo = coOwnerSelect.value;
+        coOwnerSelect.innerHTML = '<option value="">Agregar copropietario...</option>' +
+          (ownersRes.data || []).map(o => {
+            const inactivo = o.status && o.status !== 'activo';
+            return `<option value="${esc(o.id)}">${esc(o.full_name)}${inactivo ? ' (inactivo)' : ''}</option>`;
+          }).join('');
+        if (currentCo) coOwnerSelect.value = currentCo;
+        syncCoOwnerSelect();
+      }
 
       // Update pagination UI
       const totalPages = Math.ceil(_propTotalCount / _propPageSize);
@@ -510,11 +633,36 @@
 
   } // end loadProperties
 
+  /* Copropietarios: agregar / quitar / bloquear titular */
+  on($('#btnAddCoOwner'), 'click', () => {
+    const sel = $('#propCoOwnerSelect');
+    const ownerSel = $('#propOwnerSelect');
+    const id = sel ? String(sel.value || '') : '';
+    if (!id) { showToast('Elegí un copropietario para agregar.', 'warning'); return; }
+    const titularId = ownerSel ? String(ownerSel.value || '') : '';
+    if (titularId && id === titularId) { showToast('El titular ya es el dueño principal de esta propiedad.', 'warning'); return; }
+    if (_propCoOwners.some(c => String(c.owner_id) === id)) { showToast('Ese propietario ya está agregado.', 'info'); return; }
+    const opt = sel ? sel.options[sel.selectedIndex] : null;
+    const full_name = opt ? String(opt.textContent || '').replace(/\s*\(inactivo\)\s*$/i, '').trim() : propCoOwnerName(id);
+    _propCoOwners.push({ owner_id: id, full_name, status: (opt && /\(inactivo\)/i.test(opt.textContent || '')) ? 'inactivo' : 'activo', role: 'copropietario' });
+    if (sel) sel.value = '';
+    renderPropCoOwners();
+  });
+  on($('#propCoOwnersList'), 'click', (e) => {
+    const btn = e.target.closest('[data-remove-coowner]');
+    if (!btn) return;
+    const id = String(btn.getAttribute('data-remove-coowner') || '');
+    _propCoOwners = _propCoOwners.filter(c => String(c.owner_id) !== id);
+    renderPropCoOwners();
+  });
+  on($('#propOwnerSelect'), 'change', () => { syncCoOwnerSelect(); });
+
   /* Create button */
   on($('#btnNewProp'), 'click', () => {
     editingPropertyId = null;
     resetPropertyForm();
     loadAgentSelect($('#propAgentSelect'));
+    resetPropCoOwners();
     openModal('propertyModal');
     openPropMapRefresh();
   });
@@ -524,6 +672,7 @@
     editingPropertyId = null;
     resetPropertyForm();
     loadAgentSelect($('#propAgentSelect'));
+    resetPropCoOwners();
     openModal('propertyModal');
     openPropMapRefresh();
   });
@@ -554,6 +703,7 @@
     resetPropMapView();
     const mapSearch = document.getElementById('propMapSearch');
     if (mapSearch) mapSearch.value = '';
+    resetPropCoOwners();
   }
 
   /* Vista previa inmediata de las imágenes nuevas seleccionadas (antes de guardar) */
@@ -1024,6 +1174,7 @@
       const newUrls = await Promise.all(uploadPromises);
       data.image_urls = [...orderedExistingUrls, ...newUrls];
 
+      let savedPropertyId = editingPropertyId || null;
       if (editingPropertyId) {
         await mutate('properties', async () => {
           const { error } = await window.supabaseClient
@@ -1032,7 +1183,7 @@
             .eq('id', editingPropertyId);
           if (error) throw error;
         });
-        showToast('Propiedad actualizada correctamente', 'success');
+        savedPropertyId = editingPropertyId;
 
       } else {
         /* created_by solo en el ALTA: mandarlo en el UPDATE pisaba la autoria
@@ -1046,9 +1197,20 @@
           if (error) throw error;
           return inserted?.[0]?.id || null;
         });
-        showToast('Propiedad creada correctamente', 'success');
+        savedPropertyId = newPropId;
 
         if (_pendingPropertyNotes.length && newPropId) await flushPendingPropertyNotes(newPropId);
+      }
+
+      let coOwnerWarn = false;
+      if (savedPropertyId) {
+        const coRes = await savePropCoOwners(savedPropertyId);
+        coOwnerWarn = !coRes.ok;
+      }
+      if (coOwnerWarn) {
+        showToast('Propiedad guardada, pero no se pudieron guardar los copropietarios (verificá que la migración esté aplicada).', 'warning');
+      } else {
+        showToast(editingPropertyId ? 'Propiedad actualizada correctamente' : 'Propiedad creada correctamente', 'success');
       }
 
       closeModal('propertyModal');
@@ -1122,6 +1284,7 @@
 
         const ownerSel = $('#propOwnerSelect');
         if (ownerSel) ownerSel.value = data.owner_id || '';
+        await loadPropCoOwners(id);
 
         const agentSel = $('#propAgentSelect');
         if (agentSel) {
@@ -1311,6 +1474,7 @@
 
         const ownerSel = $('#propOwnerSelect');
         if (ownerSel) ownerSel.value = data.owner_id || '';
+        resetPropCoOwners();
         const agentSel = $('#propAgentSelect');
         if (agentSel) await loadAgentSelect(agentSel, data.agent_id);
         const previews = $('#imagePreviewGrid');

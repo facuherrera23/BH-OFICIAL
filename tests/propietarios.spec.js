@@ -788,4 +788,50 @@ test.describe('Portal del Propietario — ronda 7 (2026-12-17): KPI de portales 
     expect(js).not.toContain("supabase.rpc('portal_complete_task'");
     // La RPC y los datos NO se borran (reversible): sólo se dejó de mostrar.
   });
+
+  test('copropietario (2026-12-18): token propio ve la propiedad con insignia, RPCs con scope titular+coprop', async ({ request }) => {
+    const sql = await (await request.get('/supabase/migrations/20261218000001_property_co_owners_portal.sql')).text();
+    const html = await (await request.get('/portal-propietario.html')).text();
+    const js = await (await request.get('/assets/js/pages/portal-propietario-page.js')).text();
+    const propJs = await (await request.get('/assets/js/admin-propiedades.js')).text();
+    const crmJs = await (await request.get('/assets/js/admin-crm.js')).text();
+
+    // Migración: tabla puente + RLS + RPCs de portal reescritas con alcance copropietario.
+    const sqlLower = sql.toLowerCase();
+    expect(sqlLower).toContain('create table if not exists public.property_co_owners');
+    expect(sql).toContain('property_co_owners_property_owner_key');
+    expect(sql).toContain('property_co_owners_owner_id_idx');
+    expect(sql).toContain('property_co_owners_property_id_idx');
+    expect(sqlLower).toContain('enable row level security');
+    expect(sql).toContain('property_co_owners_select');
+    expect(sql).toContain('property_co_owners_write');
+    for (const fn of ['portal_get_portal_data(text)', 'portal_get_extra_data(text)', 'portal_get_portal_links(text)', 'portal_get_consultas(text)', 'portal_get_surveys(text)']) {
+      expect(sql).toContain('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC');
+      expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.' + fn + ' TO anon, authenticated, service_role');
+    }
+    // Alcance titular+copropietario (no solo owner_id titular) y marca is_owner.
+    expect(sql).toMatch(/portal_get_portal_data[\s\S]*'is_owner'/);
+    expect(sql).toMatch(/portal_get_portal_data[\s\S]*property_co_owners/);
+    expect(sql).toMatch(/portal_get_extra_data[\s\S]*property_co_owners/);
+    expect(sql).toMatch(/portal_get_portal_links[\s\S]*property_co_owners/);
+    expect(sql).toMatch(/portal_get_consultas[\s\S]*property_co_owners/);
+    expect(sql).toMatch(/portal_get_surveys[\s\S]*property_co_owners/);
+
+    // Portal: insignia visible cuando la propiedad no es del titular del token.
+    // (sin template HTML: el badge se renderiza inline desde JS según is_owner)
+    expect(js).toContain('p.is_owner === false');
+    expect(js).toContain('Copropietario');
+
+    // Admin propiedades: carga/guarda copropietario (fail-soft) sin romper titular.
+    expect(propJs).toContain('loadPropCoOwners');
+    expect(propJs).toContain('savePropCoOwners');
+    expect(propJs).toContain("from('property_co_owners')");
+    expect(propJs.toLowerCase()).toContain('no se pudo');
+    expect(propJs).toContain('copropietario');
+
+    // CRM: lista copropiedades del owner (marcadas) pero no toca KPIs/alertas.
+    expect(crmJs).toContain('_coOwner');
+    expect(crmJs).toContain('copropietario');
+    expect(crmJs).toContain("from('property_co_owners')");
+  });
 });
