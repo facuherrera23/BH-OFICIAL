@@ -698,6 +698,58 @@ test.describe('Propiedades: guardas estaticas', () => {
   });
 });
 
+/* ============================================================
+   7. Fixes de la auditoría del módulo Propiedades (19/12/2026)
+   P1 FK tasaciones SET NULL · P2 código muerto fuera ·
+   P3 catches con log · P4 bulk no aplica a papelera ·
+   P5 texto honesto del botón destruir · P6 guards cross-module
+   ============================================================ */
+test.describe('Propiedades: fixes auditoría 2026-12-19 (P1-P6)', () => {
+  test('P1: la migración pone ON DELETE SET NULL a la FK tasaciones→properties', () => {
+    const mig = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '20261219000002_tasaciones_property_fk_set_null.sql'), 'utf8');
+    expect(mig).toContain('DROP CONSTRAINT IF EXISTS tasaciones_property_id_fkey');
+    expect(mig).toMatch(/ADD CONSTRAINT tasaciones_property_id_fkey\s+FOREIGN KEY \(property_id\) REFERENCES public\.properties\(id\) ON DELETE SET NULL/);
+  });
+
+  test('P1: el diálogo de borrado definitivo informa que tasaciones y leads sobreviven', () => {
+    expect(propSrc).toContain('SOBREVIVEN');
+    expect(propSrc).toContain('sin vincular');
+  });
+
+  test('P2: computeLeadScore (código muerto con mapa viejo de etapas) fue eliminado', () => {
+    expect(propSrc).not.toContain('function computeLeadScore');
+    expect(propSrc).not.toContain('__BH.computeLeadScore');
+    // y quedó documentado por qué NO re-agregarlo
+    expect(propSrc).toContain('NO re-agregar una copia JS del scoring');
+  });
+
+  test('P3: los catches de los flujos CRUD loguean (no sólo toast)', () => {
+    expect(propSrc).toContain("logError('Error loading property:'");
+    expect(propSrc).toContain("logError('Error moving property to trash:'");
+    expect(propSrc).toContain("logError('Error restoring property:'");
+    expect(propSrc).toContain("logError('Error destroying property:'");
+    expect(propSrc).toContain("logError('Error duplicating property:'");
+  });
+
+  test('P4: propBulkAction se niega en la papelera (defensa en profundidad)', () => {
+    expect(propSrc).toMatch(/async function propBulkAction\(action\) \{[\s\S]{0,400}if \(_propViewTrash\) \{/);
+    // y la barra bulk ya se ocultaba en papelera (comportamiento existente que se conserva)
+    expect(propSrc).toMatch(/if \(n === 0 \|\| _propViewTrash\) \{ bar\.classList\.remove\('is-visible'\); return; \}/);
+  });
+
+  test('P5: el botón de borrado definitivo NO promete borrar fotos (limitación documentada)', () => {
+    expect(propSrc).not.toContain('borra fotos y documentos');
+    expect(propSrc).toContain('no se puede recuperar');
+    expect(propSrc).toContain('P5 (2026-12-19, limitación conocida)');
+  });
+
+  test('P6: documentos/notas se llaman con guard typeof (viven en admin-propietarios.js)', () => {
+    expect(propSrc).toMatch(/typeof window\.loadPropertyDocs === 'function'/);
+    expect(propSrc).toMatch(/typeof window\.loadPropertyNotes === 'function'/);
+    expect(propSrc).toMatch(/typeof window\.flushPendingPropertyNotes === 'function'/);
+  });
+});
+
 module.exports = {
   ROOT, ADMIN_HTML, APP_SRC, PROP_SRC, TAS_SRC,
   adminHtml, appSrc, propSrc, tasSrc,

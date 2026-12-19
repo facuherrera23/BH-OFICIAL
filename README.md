@@ -80,7 +80,7 @@
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
-| Migraciones SQL | **224** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **225** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **114** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
 | Suite E2E | **1.411 passed · 3 skipped · 0 failed** (1.414 tests, corrida completa del 16/12/2026) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
@@ -407,7 +407,7 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 70 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 224 migraciones SQL versionadas
+│   └── migrations/               # 225 migraciones SQL versionadas
 │
 ├── tests/                        # Suite E2E Playwright (114 specs + 8 unitarios + 18 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
@@ -1752,6 +1752,25 @@ Expone los handlers al HTML (39 métodos):
 
 CRUD de propiedades, publicación, papelera y **descarga de todas las fotos en un ZIP** (pedido del
 empleador, 2026-10-31).
+
+**Auditoría completa del módulo (19/12/2026, solo lectura → fixes P1-P6):** form↔Zod↔DB 100%
+consistentes (`price_ars` se parsea pero **se elimina antes del DB** — el precio ARS viaja en
+`price_usd`+`price_currency`; el único campo no-columna es `image_files`, lo descarta zod), XSS limpio
+(todo string escapado; texto externo de ML viaja por `data-*` + delegación), 24 catches sin silenciosos
+y `FileList` copiado con `Array.from` antes de awaits. Fixes aplicados: **(P1)** la FK
+`tasaciones→properties` pasó a `ON DELETE SET NULL` (migración `20261219000002`) — antes el borrado
+definitivo (`destroyProperty`, solo super_admin, doble confirmación) FALLABA con error crudo de
+Postgres si había tasaciones vinculadas; ahora tasaciones y leads **sobreviven** "sin vincular"
+(mismo criterio que comisiones) y el diálogo lo informa. **(P2)** `computeLeadScore` eliminado — código
+muerto con labels de etapa que no existen en el enum `lead_stage` (NO re-agregar: el scoring real vive
+en el trigger de la DB y en el CRM). **(P3)** los catches de cargar/eliminar/restaurar/eliminar
+definitivamente/duplicar ahora loguean (`logError`), no sólo toast. **(P4)** `propBulkAction` se niega
+en la papelera (la barra bulk ya se ocultaba). **(P5)** el botón destruir ya no promete "borra fotos"
+(las fotos de Cloudinary quedan — borrarlas exigiría una Edge Function firmada; limitación
+documentada en el código). **(P6)** `loadPropertyDocs`/`loadPropertyNotes`/`flushPendingPropertyNotes`
+viven en `admin-propietarios.js` (razón histórica) y se llaman con guard `typeof window.*`: si ese
+módulo falla, el modal degrada en vez de reventar. Guards: `tests/propiedades-crud.spec.js` (describe
+"fixes auditoría 2026-12-19 (P1-P6)").
 
 **Descarga de fotos (ZIP):** botón de ícono ZIP en la fila de cada propiedad **que tenga fotos**
 (também en la vista Papelera). El ZIP se arma **en el navegador**: sin Edge Function, sin librerías

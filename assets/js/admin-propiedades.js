@@ -641,7 +641,7 @@
             <div class="props-actions">
               ${zipBtn}
               <button class="btn-action" style="color:var(--success);" title="Restaurar propiedad" data-prop-act="restore" data-prop-id="${esc(p.id)}"><i class="fas fa-trash-arrow-up"></i></button>
-              <button class="btn-action danger" title="Eliminar definitivamente (solo Super Admin; borra fotos y documentos)" data-prop-act="destroy" data-prop-id="${esc(p.id)}"><i class="fas fa-ban"></i></button>
+              <button class="btn-action danger" title="Eliminar definitivamente (solo Super Admin; no se puede recuperar)" data-prop-act="destroy" data-prop-id="${esc(p.id)}"><i class="fas fa-ban"></i></button>
             </div>` : `
             <div class="props-actions props-actions--split">
               <div class="props-actions-row">
@@ -1271,7 +1271,8 @@
         });
         savedPropertyId = newPropId;
 
-        if (_pendingPropertyNotes.length && newPropId) await flushPendingPropertyNotes(newPropId);
+        /* P6: guard igual que en editProperty (la función vive en admin-propietarios.js). */
+        if (_pendingPropertyNotes.length && newPropId && typeof window.flushPendingPropertyNotes === 'function') await window.flushPendingPropertyNotes(newPropId);
       }
 
       let coOwnerWarn = false;
@@ -1398,9 +1399,16 @@
 
       if (docsSection) docsSection.style.display = 'block';
 
-      loadPropertyDocs(editingPropertyId);
+      /* P6 (2026-12-19): las secciones de documentos/notas viven en
+         admin-propietarios.js (razón histórica) y se resuelven por window.*
+         (defineProperty). Guard defensivo: si ESE módulo no cargara, el modal
+         de propiedad degrada (esconde las secciones) en vez de reventar con
+         ReferenceError — el resto del modal sigue funcionando. */
+      if (typeof window.loadPropertyDocs === 'function') loadPropertyDocs(editingPropertyId);
+      else { const ds = $('#propertyDocsSection'); if (ds) ds.style.display = 'none'; }
       _pendingPropertyNotes = [];
-      loadPropertyNotes(editingPropertyId);
+      if (typeof window.loadPropertyNotes === 'function') loadPropertyNotes(editingPropertyId);
+      else { const ns = $('#propertyNotesSection'); if (ns) ns.style.display = 'none'; }
       clearPropLocation();
       _propMapPendingCoords = (data.latitude != null && data.longitude != null)
         ? { lat: Number(data.latitude), lng: Number(data.longitude) }
@@ -1409,7 +1417,10 @@
       openModal('propertyModal');
       openPropMapRefresh();
     } catch (err) {
-      showToast('Error al cargar propiedad', 'error');
+      /* P3 (2026-12-19): el error también se loguea — un toast solo no deja
+         rastro en producción (auditoría del módulo Propiedades). */
+      logError('Error loading property:', err);
+      showToast('Error al cargar propiedad: ' + (err && err.message ? err.message : 'error desconocido'), 'error');
     }
   };
 
@@ -1437,6 +1448,7 @@
       loadProperties();
       updateSidebarBadges();
     } catch (err) {
+      logError('Error moving property to trash:', err); /* P3 */
       showToast('Error al eliminar: ' + err.message, 'error');
     }
   };
@@ -1453,6 +1465,7 @@
       loadProperties();
       updateSidebarBadges();
     } catch (err) {
+      logError('Error restoring property:', err); /* P3 */
       showToast('Error al restaurar: ' + err.message, 'error');
     }
   };
@@ -1465,7 +1478,11 @@
     /* Doble confirmacion (siempre con el dialogo del panel). */
     const ok1 = await showConfirmDialog({
       title: 'Eliminación definitiva',
-      message: '⚠️ ELIMINACIÓN DEFINITIVA\n\nSe borra la propiedad y todos sus documentos, y NO se puede recuperar.\n¿Confirmás?',
+      /* P1 (2026-12-19): la FK tasaciones→properties ahora es SET NULL
+         (migración 20261219000002) — el borrado ya NO falla con tasaciones
+         vinculadas: estas (y los leads) sobreviven "sin vincular". El mensaje
+         lo dice explícitamente para que el super_admin sepa qué pasa. */
+      message: '⚠️ ELIMINACIÓN DEFINITIVA\n\nSe borra la propiedad, sus documentos y sus registros vinculados (notas, fotos, historial de precios, visitas, avisos de portales), y NO se puede recuperar.\n\nLas tasaciones y los leads vinculados SOBREVIVEN (quedan "sin vincular").\n\n¿Confirmás?',
       icon: 'fas fa-triangle-exclamation',
       confirmText: 'Eliminar definitivamente',
       danger: true,
@@ -1480,6 +1497,12 @@
     });
     if (!ok2) return;
     try {
+      /* P5 (2026-12-19, limitación conocida): se limpian los documentos del
+         bucket property-documents, pero las FOTOS subidas a Cloudinary quedan
+         huérfanas (el borrado vía API de Cloudinary exige firma con el
+         api_secret → requeriría una Edge Function dedicated; decisión de la
+         auditoría: no justifica el alcance por ahora). El texto del botón ya
+         no promete "borra fotos". */
       const { data: propDocs } = await window.supabaseClient
         .from('property_documents')
         .select('storage_path')
@@ -1493,6 +1516,7 @@
       loadProperties();
       updateSidebarBadges();
     } catch (err) {
+      logError('Error destroying property:', err); /* P3 */
       showToast('Error al eliminar definitivamente: ' + err.message, 'error');
     }
   };
@@ -1587,6 +1611,7 @@
       openPropMapRefresh();
       showToast('Completá y guardá — se crea como borrador con código nuevo', 'info');
     } catch (err) {
+      logError('Error duplicating property:', err); /* P3 */
       showToast('Error al duplicar: ' + err.message, 'error');
     }
   };
@@ -1631,6 +1656,13 @@
   async function propBulkAction(action) {
     const ids = [..._propSelected];
     if (!ids.length) return;
+    /* P4 (2026-12-19): la barra bulk ya se oculta en la papelera
+       (updatePropBulkBar), pero esto evita que UNA acción bulk llegue a
+       propiedades en trash por cualquier otro camino (defensa en profundidad). */
+    if (_propViewTrash) {
+      showToast('Las acciones masivas no aplican a la papelera: restaurá las propiedades primero.', 'warning');
+      return;
+    }
     if (action === 'assign_agent') {
       const sel = $('#propBulkAgentSelect');
       const agentId = sel ? sel.value : '';
@@ -2078,34 +2110,13 @@
     return window.BH_Cloudinary.uploadImage(file, 'bienenhaus/properties');
   }
 
-  function computeLeadScore(lead) {
-    let score = 0;
-
-    const sourceScores = { walkin: 15, referido: 13, tasacion: 12, chat: 10, ml: 8, landing: 6, manual: 4 };
-    score += sourceScores[lead.source] || 4;
-
-    if (lead.budget_usd > 0) score += 5;
-    if (lead.budget_usd > 100000) score += 5;
-    if (lead.budget_usd > 300000) score += 5;
-    if (lead.budget_usd > 500000) score += 5;
-
-    if (lead.phone || lead.whatsapp) score += 5;
-    if (lead.email) score += 5;
-    if (lead.full_name) score += 5;
-
-    if (lead.preferred_type) score += 4;
-    if (lead.preferred_zone) score += 4;
-    if (lead.preferred_rooms) score += 3;
-    if (lead.notes && lead.notes.length > 10) score += 5;
-
-    const stageScores = { nuevo: 4, contactado: 8, visita: 14, oferta: 18, cerrado: 20, perdido: 2 };
-    score += stageScores[lead.stage] || 4;
-
-    if (lead.assigned_to) score += 3;
-    if (lead.property_id) score += 2;
-
-    return Math.min(100, Math.max(0, score));
-  }
+  /* P2 (2026-12-19): computeLeadScore fue ELIMINADO — era código muerto
+     (cero llamadores en todo el repo) y su mapa usaba labels de etapa que NO
+     existen en el enum real lead_stage ('visita'/'oferta'/'cerrado'/'perdido')
+     y le faltaban orígenes (rela_zonaprop, lavoz, gvamax, youtube, whatsapp,
+     landing_page): si alguien lo conectara, cada lead puntuaría con fallback
+     EN SILENCIO. El scoring real vive en la DB (trigger compute_lead_score)
+     y en el CRM. NO re-agregar una copia JS del scoring. */
 
 
   /* ============================================================
@@ -2462,8 +2473,7 @@
   if (!Object.prototype.hasOwnProperty.call(window, '_newImageFiles')) Object.defineProperty(window, '_newImageFiles', { get: () => _newImageFiles, set: (v) => { _newImageFiles = v; }, configurable: true });
   window.__BH.uploadToCloudinary = uploadToCloudinary;
   if (!Object.prototype.hasOwnProperty.call(window, 'uploadToCloudinary')) Object.defineProperty(window, 'uploadToCloudinary', { get: () => uploadToCloudinary, set: (v) => { uploadToCloudinary = v; }, configurable: true });
-  window.__BH.computeLeadScore = computeLeadScore;
-  if (!Object.prototype.hasOwnProperty.call(window, 'computeLeadScore')) Object.defineProperty(window, 'computeLeadScore', { get: () => computeLeadScore, set: (v) => { computeLeadScore = v; }, configurable: true });
+
   /* G1 (2026-12-19): la sincronización de copropietarios se expone para el
      test conductual (tests/helpers/prop-coowners-harness.html). */
   window.__BH.loadPropCoOwners = loadPropCoOwners;
