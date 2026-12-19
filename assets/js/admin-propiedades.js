@@ -44,6 +44,11 @@
      properties.owner_id sigue siendo el titular; los copropietarios viven en
      property_co_owners y entran al portal con su propio token. */
   let _propCoOwners = []; // [{owner_id, full_name, status}]
+  /* M1 (2026-12-19): la carga de copropietarios al abrir la ficha puede fallar
+     (red/500) y dejar _propCoOwners=[] SIN ser la realidad. El flag marca ese
+     estado para que savePropCoOwners se niegue a sincronizar: el diff contra lo
+     existente borraría todos los copropietarios en silencio (pérdida de datos). */
+  let _propCoOwnersLoadFailed = false;
 
   function propCoOwnerName(ownerId) {
     const sel = $('#propOwnerSelect');
@@ -90,11 +95,13 @@
 
   function resetPropCoOwners() {
     _propCoOwners = [];
+    _propCoOwnersLoadFailed = false;
     renderPropCoOwners();
   }
 
   async function loadPropCoOwners(propertyId) {
     _propCoOwners = [];
+    _propCoOwnersLoadFailed = false;
     if (!propertyId) { renderPropCoOwners(); return; }
     try {
       const { data, error } = await window.supabaseClient
@@ -111,12 +118,26 @@
       // fail-soft: no romper la edición de la propiedad si la migración no está aplicada
       console.warn('[propiedades] co-owners no disponibles:', err?.message || err);
       _propCoOwners = [];
+      // M1 (2026-12-19): la carga falló → _propCoOwners=[] NO es la realidad.
+      // savePropCoOwners se niega a sincronizar en este estado (ver arriba).
+      _propCoOwnersLoadFailed = true;
     }
+    /* B2 (2026-12-19): si un copropietario cargado coincide con el titular actual
+       (fila redundante histórica — el titular no puede ser copropietario a la
+       vez), no se muestra: al guardar, el diff la elimina (self-healing). */
+    const ownerSelEl = $('#propOwnerSelect');
+    const titId = ownerSelEl ? String(ownerSelEl.value || '') : '';
+    if (titId) _propCoOwners = _propCoOwners.filter(c => String(c.owner_id) !== titId);
     renderPropCoOwners();
   }
 
   async function savePropCoOwners(propertyId) {
     if (!propertyId) return { ok: true };
+    /* M1 (2026-12-19): con la carga fallida, _propCoOwners=[] es un estado
+       desconocido — sincronizar igual borraría los copropietarios existentes
+       (diff desired vs existing). Nos negamos a tocar y la UI avisa con
+       loadFailed para recargar y reintentar. */
+    if (_propCoOwnersLoadFailed) return { ok: false, loadFailed: true };
     const desired = Array.from(new Set(_propCoOwners.map(c => String(c.owner_id)).filter(Boolean)));
     let existing = [];
     try {
@@ -655,7 +676,19 @@
     _propCoOwners = _propCoOwners.filter(c => String(c.owner_id) !== id);
     renderPropCoOwners();
   });
-  on($('#propOwnerSelect'), 'change', () => { syncCoOwnerSelect(); });
+  on($('#propOwnerSelect'), 'change', () => {
+    /* B2 (2026-12-19): si el nuevo titular ya era copropietario, su chip queda
+       redundante (el titular es el dueño principal) → se quita para que el
+       guardado no lo escriba como fila duplicada en property_co_owners. */
+    const ownerSel = $('#propOwnerSelect');
+    const titularId = ownerSel ? String(ownerSel.value || '') : '';
+    if (titularId && _propCoOwners.some(c => String(c.owner_id) === titularId)) {
+      _propCoOwners = _propCoOwners.filter(c => String(c.owner_id) !== titularId);
+      renderPropCoOwners();
+      showToast('El nuevo titular ya estaba en la lista de copropietarios: se quitó de ahí (el titular es el dueño principal).', 'info');
+    }
+    syncCoOwnerSelect();
+  });
 
   /* Create button */
   on($('#btnNewProp'), 'click', () => {
@@ -1203,11 +1236,17 @@
       }
 
       let coOwnerWarn = false;
+      let coOwnerLoadWarn = false;
       if (savedPropertyId) {
         const coRes = await savePropCoOwners(savedPropertyId);
         coOwnerWarn = !coRes.ok;
+        coOwnerLoadWarn = !!coRes.loadFailed;
       }
-      if (coOwnerWarn) {
+      if (coOwnerLoadWarn) {
+        /* M1: la carga al abrir falló → NO se tocaron los copropietarios existentes
+           (mejor no tocar que borrar por un diff contra un estado desconocido). */
+        showToast('Propiedad guardada, pero los copropietarios NO se tocaron: no se pudieron leer al abrir la ficha. Recargá (F5) y volvé a guardar; si persiste, verificá que la migración esté aplicada.', 'warning');
+      } else if (coOwnerWarn) {
         showToast('Propiedad guardada, pero no se pudieron guardar los copropietarios (verificá que la migración esté aplicada).', 'warning');
       } else {
         showToast(editingPropertyId ? 'Propiedad actualizada correctamente' : 'Propiedad creada correctamente', 'success');

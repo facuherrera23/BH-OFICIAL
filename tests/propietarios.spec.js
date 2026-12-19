@@ -834,4 +834,25 @@ test.describe('Portal del Propietario — ronda 7 (2026-12-17): KPI de portales 
     expect(crmJs).toContain('copropietario');
     expect(crmJs).toContain("from('property_co_owners')");
   });
+
+  test('copropietario fixes (2026-12-19): M1 carga fallida NO borra + B2 chip del titular se quita', async ({ request }) => {
+    const propJs = await (await request.get('/assets/js/admin-propiedades.js')).text();
+
+    // M1: flag de carga fallida. savePropCoOwners SE NIEGA a sincronizar en ese
+    // estado — el diff contra [] borraba todos los copropietarios existentes.
+    expect(propJs).toContain('_propCoOwnersLoadFailed = true');
+    expect(propJs).toMatch(/async function savePropCoOwners[\s\S]{0,700}if \(_propCoOwnersLoadFailed\) return \{ ok: false, loadFailed: true \}/);
+    // La UI distingue el caso: la propiedad se guardó, copropietarios NO tocados, recargar.
+    expect(propJs).toContain('coOwnerLoadWarn');
+    expect(propJs).toContain('NO se tocaron');
+    // resetPropCoOwners también limpia el flag (alta nueva / duplicar).
+    expect(propJs).toMatch(/function resetPropCoOwners\(\) \{[\s\S]{0,200}_propCoOwnersLoadFailed = false/);
+
+    // B2: al cambiar el titular, si ya era copropietario se le quita el chip
+    // (el titular no puede ser copropietario a la vez).
+    expect(propJs).toMatch(/\$\('#propOwnerSelect'\), 'change'[\s\S]{0,800}filter\(c => String\(c\.owner_id\) !== titularId\)/);
+    // Y loadPropCoOwners filtra filas redundantes (titular = copropietario):
+    // el guardado siguiente las elimina (self-healing de datos históricos).
+    expect(propJs).toMatch(/async function loadPropCoOwners[\s\S]{0,1600}String\(c\.owner_id\) !== titId/);
+  });
 });
