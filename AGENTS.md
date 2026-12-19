@@ -203,6 +203,17 @@ Cada HTML tiene su meta CSP propia. Al agregar cualquier recurso externo (API, t
 
 **Guards**: `tests/follow-vencido-unico.spec.js` (+10 estáticos: exclusión en `mi_bandeja`/badge, auto-resolve, backfill, limpieza sin DELETE, permisos, sincronía al crear tarea, filtrado de la nota, Supervisión) + `tests/mi-bandeja.spec.js` (versión vigente = 17/12) + `tests/operacion-diaria.spec.js` (el escalado vigente no mete nota) + conductual en `tests/crm-lead-panel.spec.js` (feed real: la nota mockeada no aparece).
 
+## CRM — auditoría completa 19/12/2026 (`admin-crm.js`, fixes C1-C10)
+
+> Auditoría de solo lectura del módulo más grande del panel (394 KB / 7.123 líneas): **cero bugs críticos** (13 tablas casan con el schema real, labels de enum correctos en todas partes, renders XSS-limpios, CSV ejemplar con `csvSafe`, `loadLeads` con guard de modo + `_loadSeq` + paginación server-side). Los hallazgos eran de higiene — todos corregidos, guards en `tests/crm-audit-fixes.spec.js` (9 tests):
+- **C1 — las 3 búsquedas sanitizan `[,()]` además de `%`** (leads `applyBaseFilters`, owners `loadOwners`, propiedades del panel `doSearch`): el texto de búsqueda NO puede formar/romper el `or()` de PostgREST. La decisión de conservar `_` (FIX 2026-10-21, emails con guión bajo) se mantiene. NO quitar `[,()]` de esos 3 `.replace()`.
+- **C2 — NINGÚN `.limit(500|1000|5000)` en queries que alimentan KPIs/alertas/filtros** (salidos 11: owners KPI, valor en exclusividad, lead_tasks KPI, owner_tasks, lead_properties/leads, filtro por agente). La clase de truncación silenciosa de AGENTS.md. Los límites legítimos quedan: paginación (PAGE_SIZE/TIMELINE_PAGE), `.limit(1)`, dropdowns (12 resultados; 200 ids por seguridad de URL del `or()`).
+- **C3 — "Asignarme" escapa el nombre del agente** (`esc(agentRes.data.full_name)` antes de innerHTML — la regla es "esc SIEMPRE").
+- **C4 — diálogos del panel en los 3 flujos que usaban nativo como PRIMARIO** (valor de cierre al ganar → `showInputPrompt`; eliminar lead y eliminar tarea → `showConfirmDialog`, siempre con guard `typeof` + fallback nativo). Typos corregidos ("Se marcará como baja lógica").
+- **C5 — fuera la referencia muerta `#crmDtlEstValue`** (el input inline ya no existe; el valor se pide por diálogo).
+- **C6/C7/C10 — cero catches silenciosos en mutaciones con sentido**: `markLeadContacted` de la plantilla "primer contacto" (console.warn), clipboard de la encuesta (el toast refleja el estado real vía `copied` — ya no afirma "copiado" si falló), 5 notas de actividad de visita best-effort (`console.warn('[crm] nota de actividad:'`) + búsqueda de propiedades del panel. Los silenciosos LEGÍTIMOS quedan (popup.close, localStorage, console.log, trasCerrarVisita/offerSurveyAfterVisit con manejo propio).
+- **C8/C9 — documentadas en código, SIN cambio de comportamiento** (decisiones de producto — no "arreglar" sin OK del dueño): el panel unifica teléfono/WhatsApp en un campo único (pre-llena `whatsapp || phone`; al guardar AMBAS columnas toman ese valor → si el lead tenía números distintos, el otro se sobrescribe) y la inferencia de contacto preferido se materializa en cualquier guardado (sin preferencia + con WhatsApp → el select pre-selecciona "WhatsApp").
+
 ## Fichas HTML (pipeline)
 
 - **Único camino de generación**: `scripts/generate-ficha.mjs` vía CI (`ficha-generate.yml`: cron cada 30 min + `repository_dispatch: generar-ficha`). Commitea `fichas/` + `sitemap.xml` a main con `[skip ci-pages]` y Cloudflare las sirve. No hay otro generador.

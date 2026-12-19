@@ -81,7 +81,7 @@
 | Edge Functions **en el repo** | **71** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (71 del repo + 3 legacy: `tmp-gen-jwt`, `cta-test`, `visits-reminders`) | `list_edge_functions` |
 | Migraciones SQL | **225** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **114** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único**) (+ 8 unitarios `node --test` + 18 harnesses browser) | `tests/` |
+| Specs Playwright | **115** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM**) (+ 8 unitarios `node --test` + 19 harnesses browser) | `tests/` |
 | Suite E2E | **1.411 passed · 3 skipped · 0 failed** (1.414 tests, corrida completa del 16/12/2026) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
@@ -2576,6 +2576,29 @@ del escalado, el backfill, la limpieza **sin DELETE**, los permisos, la sincron�
 y el no-duplicado de Supervisión) + `tests/mi-bandeja.spec.js` (versión vigente = la del 17/12) + `tests/operacion-diaria.spec.js`
 (el escalado vigente ya **no** mete nota en el timeline) + test **conductual** en `tests/crm-lead-panel.spec.js` (feed real
 en Chromium: con la nota mockeada, el feed **no** la muestra y el contador de registros sigue en 2).
+
+### ⚡ 19/12/2026 — Auditoría COMPLETA del módulo CRM (`admin-crm.js`, 394 KB / 7.123 líneas): hallazgos C1-C10 corregidos
+
+> Auditoría **de solo lectura** del módulo más grande del panel (leads + padrón de propietarios + timeline + tareas +
+> ofertas + bandeja + handoff + encuestas). **Cero bugs críticos o de lógica de negocio**: las 13 tablas que toca casan
+> 100% con el schema real (nada de columnas fantasma), los labels de enums son correctos en todas partes (cero riesgo
+> 22P02), las superficies de render (filas de leads/owners, timeline, handoff, picker de encuesta, modal de conversión,
+> "Mi día", razones de pérdida) están limpias de XSS, el CSV es ejemplar (`csvSafe` neutraliza inyección de fórmulas +
+> BOM + `revokeObjectURL`), `loadLeads` tiene guard de modo + guard de carrera (`_loadSeq`) + paginación server-side
+> con re-clamp + select explícito de columnas, y las clases históricas del proyecto (pisada de follow-ups, doble
+> conteo, `.limit()` en KPIs del dashboard, `preferred_contact_method`) siguen corregidas. Los hallazgos eran de higiene:
+
+| # | Fix aplicado |
+|---|---|
+| **C1** | Las 3 búsquedas (leads, owners, propiedades del panel) sanitizaban sólo `%` para el `or()` de PostgREST: un texto con `,` `(` `)` podía **formar predicados extra o romper la query** (RLS es el backstop de datos, pero la sintaxis no debe ser inyectable). Ahora sanitizan `[,()]` también — la decisión de CONSERVAR `_` como wildcard (FIX 2026-10-21) se mantiene. Mismo criterio que el módulo Propiedades. |
+| **C2** | Fuera **11 `.limit()`** de queries que alimentan KPIs/alertas/filtros (owners 500 · valor en exclusividad 500 · lead_tasks 1000 · owner_tasks 1000 · lead_properties/leads 5000 ×4 · filtro por agente 500 ×2): la clase de **truncación silenciosa** que AGENTS.md documenta como bug histórico. Sin impacto hoy (26 owners activos) pero errónea al crecer. Los límites legítimos quedan (paginación, single-row, dropdowns 12/200 por seguridad de URL). |
+| **C3** | "Asignarme" inyectaba el nombre del agente en `innerHTML` **sin `esc()`** → corregido (nombre gestionado por staff: vector self/insider; la regla es "esc SIEMPRE"). |
+| **C4** | 3 flujos usaban `confirm`/`prompt` nativo como **primario** (valor de cierre al ganar, eliminar lead, eliminar tarea) contra la convención del módulo (diálogo del panel con fallback `typeof` — ya usado en ~10 lugares). Unificados + 2 typos corregidos ("Se marcará como baja lógica"). |
+| **C5** | Referencia muerta a `#crmDtlEstValue` (input inline que ya no existe; era guarded → inofensiva) → fuera. |
+| **C6/C7/C10** | Catches silenciosos sin rastro: `markLeadContacted` de la plantilla "primer contacto" (dejaba al lead "sin contacto" sin traza), el clipboard de la encuesta (el toast **afirmaba "copiado" aunque hubiera fallado** → ahora refleja el estado real), y 6 best-effort (5 notas de actividad de visita + búsqueda de propiedades del panel). Todos ahora loguean. |
+| **C8/C9** | Observaciones **documentadas en el código** (NO cambia comportamiento — son decisiones de producto): el panel unifica teléfono/WhatsApp en un campo único (si el lead tenía números distintos, al guardar el otro se sobrescribe) y la inferencia de contacto preferido se materializa en cualquier guardado (sin preferencia + con WhatsApp → el select pre-selecciona "WhatsApp"). |
+
+**Guard**: `tests/crm-audit-fixes.spec.js` (9 tests estáticos, uno por hallazgo). **Sin migraciones** (todo client-side).
 
 ---
 

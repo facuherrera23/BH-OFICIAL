@@ -271,8 +271,12 @@ function applyBaseFilters(q) {
   var sv = $id('crmSearch'); if (sv && sv.value.trim()) {
     /* Solo se sanitiza % (rompería el patrón ilike). El _ se DEJA: es wildcard
        inofensivo y hace encontrables los emails con guión bajo (bug real: buscar
-       'pame_cucu' lo reemplazaba por 'pame cucu' con espacio y no encontraba nada). */
-    var s = sv.value.trim().replace(/[%]/g, ' ');
+       'pame_cucu' lo reemplazaba por 'pame cucu' con espacio y no encontraba nada).
+       C1 (auditoría CRM 19/12/2026): además , ( ) — son sintaxis de or() de
+       PostgREST y el texto de búsqueda NO puede formar predicados extra ni romper
+       la query (RLS es el backstop de datos, pero la sintaxis no debe ser
+       inyectable). Mismo criterio que el módulo Propiedades. */
+    var s = sv.value.trim().replace(/[%]/g, ' ').replace(/[,()]/g, ' ');
     var ors = ['full_name', 'email', 'phone', 'whatsapp', 'notes', 'preferred_zone'].map(function (f) {
       return f + '.ilike.%' + s + '%';
     }).join(',');
@@ -414,8 +418,10 @@ async function loadOwners() {
       : db().from('owners').select('id, full_name, email, phone, preferred_contact, exclusive, exclusive_start, exclusive_end, dni_cuit, address, notes, documents, commission_sale, commission_rent, commission_split, contract_notes, dni_expiry, cuit_expiry, created_at, agent_id, status, status_reason, status_changed_at').is('deleted_at', null);
     if (_ownerSearch.trim()) {
       /* FIX 2026-10-21: solo se sanitiza % — el _ como wildcard de ilike hace
-         encontrables los emails con guión bajo (antes se convertía en espacio). */
-      var os = _ownerSearch.trim().replace(/[%]/g, ' ');
+         encontrables los emails con guión bajo (antes se convertía en espacio).
+         C1 (auditoría CRM 19/12/2026): , ( ) también — sintaxis de or() de
+         PostgREST que el texto de búsqueda no debe poder formar/romper. */
+      var os = _ownerSearch.trim().replace(/[%]/g, ' ').replace(/[,()]/g, ' ');
       var ors = ['full_name', 'email', 'phone', 'dni_cuit', 'address'].map(function (f) { return f + '.ilike.%' + os + '%'; }).join(',');
       var ownerIdsByProp = [];
       try {
@@ -459,8 +465,11 @@ async function loadOwners() {
     }
     var idConstraints = [];
     if (!_ownerTrash && _ownerAgentFilter) {
-      var pa = await db().from('properties').select('owner_id').eq('agent_id', _ownerAgentFilter).is('deleted_at', null).limit(500);
-      var oa = await db().from('owners').select('id').eq('agent_id', _ownerAgentFilter).is('deleted_at', null).limit(500);
+      /* C2 (auditoría CRM 19/12/2026): SIN .limit() — AGENTS.md documenta que un
+         limit en queries que alimentan KPIs/filtros trunca EN SILENCIO al crecer
+         los datos; los select ya son explícitos y estas tablas son chicas. */
+      var pa = await db().from('properties').select('owner_id').eq('agent_id', _ownerAgentFilter).is('deleted_at', null);
+      var oa = await db().from('owners').select('id').eq('agent_id', _ownerAgentFilter).is('deleted_at', null);
       idConstraints.push([...new Set(
         (pa.data || []).map(function (p) { return p.owner_id; })
           .concat((oa.data || []).map(function (o) { return o.id; }))
@@ -468,7 +477,7 @@ async function loadOwners() {
       )]);
     }
     if (!_ownerTrash && _ownerTaskFilter) {
-      var tq = db().from('owner_tasks').select('owner_id, status, due_date').limit(1000);
+      var tq = db().from('owner_tasks').select('owner_id, status, due_date'); /* C2: sin limit (alimenta celdas/filtros del padrón) */
       var tr = await tq;
       var allT = tr.data || [];
       var ovIds, todayOv = new Date().toISOString();
@@ -482,7 +491,7 @@ async function loadOwners() {
       else ovIds = [...new Set(allT.filter(function (t) { return t.status === 'completada'; }).map(function (t) { return t.owner_id; }))];
       if (_ownerTaskFilter === 'sin_pendientes') {
         var withOpen = new Set(openIds);
-        var ex = await db().from('owners').select('id').is('deleted_at', null).limit(1000);
+        var ex = await db().from('owners').select('id').is('deleted_at', null); /* C2: sin limit */
         ovIds = (ex.data || []).map(function (o) { return o.id; }).filter(function (id) { return !withOpen.has(id); });
       }
       if (ovIds) idConstraints.push(ovIds);
@@ -860,7 +869,7 @@ async function loadLeads() {
        filtros de owners). */
     _kpiTaskIds = null;
     if (_kpiFilter === 'tasksOverdue' || _kpiFilter === 'tasksSoon' || _kpiFilter === 'tasksPending') {
-      var kpiTq = db().from('lead_tasks').select('lead_id, status, due_at, title').in('status', ['pendiente', 'en_progreso']).limit(1000);
+      var kpiTq = db().from('lead_tasks').select('lead_id, status, due_at, title').in('status', ['pendiente', 'en_progreso']); /* C2: sin limit (alimenta el filtro KPI de tareas) */
       if (_kpiFilter === 'tasksOverdue') kpiTq = kpiTq.lt('due_at', new Date().toISOString());
       else if (_kpiFilter === 'tasksSoon') kpiTq = kpiTq.gte('due_at', new Date().toISOString()).lte('due_at', new Date(Date.now() + 86400000).toISOString());
       var kpiTr = await kpiTq;
@@ -872,9 +881,9 @@ async function loadLeads() {
     _kpiPropIds = null;
     if (_kpiFilter === 'properties') {
       try {
-        var kpiLp = await db().from('lead_properties').select('lead_id').limit(5000);
+        var kpiLp = await db().from('lead_properties').select('lead_id'); /* C2: sin limit */
         var kpiPropSet = new Set((kpiLp.data || []).map(function (r) { return r.lead_id; }).filter(Boolean));
-        var kpiDirect = await db().from('leads').select('id').not('property_id', 'is', null).limit(5000);
+        var kpiDirect = await db().from('leads').select('id').not('property_id', 'is', null); /* C2: sin limit */
         (kpiDirect.data || []).forEach(function (l) { if (l && l.id) kpiPropSet.add(l.id); });
         _kpiPropIds = [...kpiPropSet];
       } catch (e) {
@@ -1150,7 +1159,11 @@ async function renderOwnerAlerts() {
     /* REGLA 2026-10-30: las alertas son de la CARTERA → solo propietarios
        activos. Un dueño desactivado no puede generar exclusividad vencida
        ni DNI/CUIT por vencer: no lo tenemos en operación. */
-    var oRes = await db().from('owners').select('id, exclusive, exclusive_end, dni_expiry, cuit_expiry').is('deleted_at', null).eq('status', 'activo').limit(500);
+    /* C2 (auditoría CRM 19/12/2026): sin .limit() — estas filas alimentan el
+       banner de alertas (docs/exclusividad) y el "Valor en exclusividad": un
+       limit las truncaría en silencio al crecer la cartera (la clase del bug
+       histórico del dashboard, AGENTS.md). */
+    var oRes = await db().from('owners').select('id, exclusive, exclusive_end, dni_expiry, cuit_expiry').is('deleted_at', null).eq('status', 'activo');
     var owners = oRes.data || [];
     var inactRes = await db().from('owners').select('id', { count: 'exact', head: true }).is('deleted_at', null).eq('status', 'inactivo');
     var inactiveCount = (inactRes && inactRes.count) || 0;
@@ -1173,7 +1186,7 @@ async function renderOwnerAlerts() {
     /* Valor en exclusividad: suma de precio de las props publicadas de dueños exclusivos. */
     var exclValue = 0;
     if (exclIds.length) {
-      var pRes = await db().from('properties').select('owner_id, price_usd').in('owner_id', exclIds).eq('is_published', true).is('deleted_at', null).limit(500);
+      var pRes = await db().from('properties').select('owner_id, price_usd').in('owner_id', exclIds).eq('is_published', true).is('deleted_at', null); /* C2: sin limit (suma del valor en exclusividad) */
       (pRes.data || []).forEach(function (p) { exclValue += Number(p.price_usd || 0); });
     }
     var chips = '';
@@ -1224,9 +1237,9 @@ async function updateKpis() {
        Son los 2 slots que antes quedaban muertos en la fila de KPIs. */
     var propIdsSet = new Set();
     try {
-      var lpKpi = await db().from('lead_properties').select('lead_id, property_id').limit(5000);
+      var lpKpi = await db().from('lead_properties').select('lead_id, property_id'); /* C2: sin limit */
       (lpKpi.data || []).forEach(function (r) { if (r && r.property_id) propIdsSet.add(r.property_id); });
-      var lkKpi = await db().from('leads').select('property_id').not('property_id', 'is', null).limit(5000);
+      var lkKpi = await db().from('leads').select('property_id').not('property_id', 'is', null); /* C2: sin limit */
       (lkKpi.data || []).forEach(function (r) { if (r && r.property_id) propIdsSet.add(r.property_id); });
     } catch (e) { console.warn('[crm] kpi propiedades:', e.message); }
     var activos = counts[0].count || 0;
@@ -1865,7 +1878,12 @@ function bindContactActions(panel, lead, firstProp, props, visits) {
         }]).then(function () { }, function () { });
       } catch (e) { /* el envío no se bloquea por el log */ }
       if (tpl.id === 'primer_contacto') {
-        markLeadContacted(lead.id, lead.stage === 'nuevo' ? { stage: 'contactado' } : null).catch(function () { });
+        /* C6 (auditoría CRM 19/12/2026): el catch silencioso dejaba al lead
+           "sin contacto" SIN rastro si el marcado fallaba. OJO: la llamada va
+           en UNA sola línea — el guard de tests/cierre-de-dia.spec.js exige la
+           cadena `).catch` encadenada (contrato anti popup-blocker / traza
+           fire-and-forget). */
+        markLeadContacted(lead.id, lead.stage === 'nuevo' ? { stage: 'contactado' } : null).catch(function (e) { console.warn('[crm] markLeadContacted (primer_contacto):', e && e.message); });
       }
     });
   }
@@ -1888,7 +1906,7 @@ function bindContactActions(panel, lead, firstProp, props, visits) {
           description: 'Autoasignado desde el panel.'
         }]);
         lead.assigned_to = agentRes.data.id;
-        assignBtn.innerHTML = '<i class="fas fa-check"></i> ' + agentRes.data.full_name;
+        assignBtn.innerHTML = '<i class="fas fa-check"></i> ' + esc(agentRes.data.full_name); /* C3: esc SIEMPRE (auditoría 19/12) */
         assignBtn.disabled = true;
         toast('Lead asignado a ' + agentRes.data.full_name + '.', 'success');
         await loadLeads();
@@ -2296,7 +2314,11 @@ async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly, 
     var firstName = (lead.full_name || '').split(' ')[0] || '';
     var text = 'Hola' + (firstName ? ' ' + firstName : '') + ', ¡gracias por visitar ' + (propTitle || 'la propiedad') + '! ¿Nos ayudás con esta breve encuesta sobre la visita? Tus respuestas quedan guardadas solas:\n' + link;
     var wa = waNumber(lead.whatsapp) || waNumber(lead.phone);
-    try { await navigator.clipboard.writeText(link); } catch (_) {}
+    /* C7 (auditoría CRM 19/12/2026): el toast ya NO afirma "copiado" cuando el
+       portapapeles falla — refleja el resultado real. */
+    var copied = false;
+    try { await navigator.clipboard.writeText(link); copied = true; }
+    catch (e) { console.warn('[crm] clipboard:', e && e.message); }
     if (wa) {
       var url = 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text);
       /* 16/12/2026: `opened` se calculaba como `!!popup`, así que cuando el
@@ -2312,12 +2334,23 @@ async function sendSurveyForProperty(lead, propId, propTitle, panel, openEarly, 
       } else {
         try { opened = !!window.open(url, '_blank', 'noopener'); } catch (_) { opened = false; }
       }
-      toast(opened
-        ? 'Link de encuesta copiado. Abriendo WhatsApp…'
-        : 'Link copiado. Pegalo en el chat del lead (el navegador bloqueó la pestaña).', opened ? 'success' : 'info');
+      /* C7: cada combinación (pestaña abierta/copiado) dice la verdad. */
+      if (opened && copied) {
+        toast('Link de encuesta copiado. Abriendo WhatsApp…', 'success');
+      } else if (opened) {
+        toast('Abriendo WhatsApp… (el portapapeles falló)', 'info');
+      } else if (copied) {
+        toast('Link copiado. Pegalo en el chat del lead (el navegador bloqueó la pestaña).', 'info');
+      } else {
+        toast('El navegador bloqueó la pestaña y el portapapeles falló: reintentá desde el botón de la encuesta.', 'warning');
+      }
     } else {
       if (popup) { try { popup.close(); } catch (_) {} }
-      toast('Link de encuesta copiado (el lead no tiene WhatsApp).', 'info');
+      if (copied) {
+        toast('Link de encuesta copiado (el lead no tiene WhatsApp).', 'info');
+      } else {
+        toast('No se pudo copiar el link y el lead no tiene WhatsApp: reintentá desde el botón de la encuesta.', 'warning');
+      }
     }
     try {
       await db().from('lead_activities').insert([{
@@ -3195,8 +3228,17 @@ function sideBodyHtml(lead, sopts, aopts, oopts, tcOpts, ph, activities, visits,
             sideField('Email', 'crmDtlEmail', 'email', lead.email) +
           '</div>' +
           '<div class="crm-side-field-row">' +
-            sideField('Teléfono / WhatsApp', 'crmDtlPhone', 'text', lead.whatsapp || lead.phone) +
+            /* C8 (auditoría CRM 19/12/2026, observación DOCUMENTADA): el panel
+           UNIFICA teléfono/WhatsApp en un solo campo (pre-llena con
+           whatsapp || phone). Al guardar, AMBAS columnas toman el valor del
+           campo: si el lead tenía dos números distintos, el otro se sobrescribe.
+           Diseño intencional de campo único — no "arreglar" sin decisión del dueño. */
+        sideField('Teléfono / WhatsApp', 'crmDtlPhone', 'text', lead.whatsapp || lead.phone) +
             '<div class="crm-side-field"><span class="crm-side-field-label">Contacto preferido</span>' +
+              /* C9 (auditoría CRM 19/12/2026, observación DOCUMENTADA): sin
+                 preferred_contact_method + con WhatsApp → el select pre-selecciona
+                 "WhatsApp" y CUALQUIER guardado materializa esa inferencia en la
+                 columna. Autocompletado amable — no cambiar sin decisión de producto. */
               '<select class="crm-field-input crm-field-input--select" id="crmDtlPrefContact">' +
               '<option value="">&#8212;</option>' +
               '<option value="phone"' + (lead.preferred_contact_method === 'phone' ? ' selected' : '') + '>Teléfono</option>' +
@@ -3419,15 +3461,20 @@ function bindSideSave(lead, panel) {
         await markLeadContacted(lead.id);
       }
       if (stageChanged && normalizeStage(d.stage) === 'cerrado_ganado' && !d.estimated_value && !lead.estimated_value) {
-        var val = prompt('Valor final de la operación (USD, opcional):');
+        /* C4 (auditoría CRM 19/12/2026): diálogo del panel (convención del
+           módulo); nativo sólo como fallback defensivo (typeof). */
+        var val = typeof window.showInputPrompt === 'function'
+          ? await window.showInputPrompt({ title: 'Operación ganada', message: 'Valor final de la operación (USD, opcional):', icon: 'fas fa-hand-holding-dollar', placeholder: 'Ej: 250000', confirmText: 'Guardar valor' })
+          : prompt('Valor final de la operación (USD, opcional):');
         if (val !== null && val.trim() !== '') {
           var num = parseFloat(val.replace(/[^\d.]/g, ''));
           if (isFinite(num) && num > 0) {
             var rEst = await db().from('leads').update({ estimated_value: num }).eq('id', lead.id);
             if (!rEst.error) {
               lead.estimated_value = num;
-              var estInput = panel.querySelector('#crmDtlEstValue');
-              if (estInput) estInput.value = num;
+              /* C5 (auditoría CRM 19/12/2026): fuera la referencia muerta a
+                 #crmDtlEstValue (ese input inline ya no existe — el valor se
+                 pide por diálogo; el panel lo refleja en el próximo refresh). */
               toast('Valor de cierre guardado (USD ' + num.toLocaleString('es-AR') + ').', 'success');
             }
           }
@@ -3468,6 +3515,8 @@ function collectSideForm(panel, lead) {
   return {
     full_name: v('crmDtlName'),
     email: v('crmDtlEmail'),
+    /* C8 (2026-12-19): campo único "Teléfono / WhatsApp" — ambas columnas
+       toman el mismo valor (el campo pre-llena con whatsapp || phone). */
     phone: v('crmDtlPhone'),
     whatsapp: v('crmDtlPhone'),
     preferred_contact_method: v('crmDtlPrefContact'),
@@ -3486,7 +3535,12 @@ function collectSideForm(panel, lead) {
 }
 
 async function deleteLead(id) {
-  if (!confirm('Eliminar este prospecto? Se marcara como baja logica.')) return;
+  /* C4 (auditoría CRM 19/12/2026): diálogo del panel (convención) + typos
+     corregidos ("Se marcará como baja lógica"). */
+  var okDelete = typeof window.showConfirmDialog === 'function'
+    ? await window.showConfirmDialog({ title: 'Eliminar prospecto', message: '¿Eliminar este prospecto? Se marcará como baja lógica (queda en la papelera, restaurable).', icon: 'fas fa-trash-can', confirmText: 'Eliminar', danger: true })
+    : confirm('¿Eliminar este prospecto? Se marcará como baja lógica.');
+  if (!okDelete) return;
   try {
     var r = await db().from('leads').update({ deleted_at: new Date().toISOString() }).eq('id', id);
     if (r.error) throw new Error(r.error.message);
@@ -3637,8 +3691,9 @@ function bindPropSearch(panel, leadId) {
   });
   var timer;
   function doSearch(val) {
-    /* FIX 2026-10-21: solo % — el _ es wildcard inofensivo de ilike. */
-    var q = val.trim().replace(/[%]/g, ' ');
+    /* FIX 2026-10-21: solo % — el _ es wildcard inofensivo de ilike.
+       C1 (auditoría CRM 19/12/2026): , ( ) también (sintaxis de or() de PostgREST). */
+    var q = val.trim().replace(/[%]/g, ' ').replace(/[,()]/g, ' ');
     if (q.length < 2) {
       document.querySelectorAll('.crm-prop-results').forEach(function (el) { el.remove(); });
       return;
@@ -3646,7 +3701,7 @@ function bindPropSearch(panel, leadId) {
     db().from('properties').select('id, title, property_code, image_urls, price_usd, price, price_currency, zone, address')
       .or('title.ilike.%' + q + '%,property_code.ilike.%' + q + '%,zone.ilike.%' + q + '%,address.ilike.%' + q + '%').limit(12)
       .then(function (r) { renderResults(r.data || [], q); })
-      .catch(function () {});
+      .catch(function (e) { console.warn('[crm] búsqueda de propiedades:', e && e.message); }); /* C10: el fallo deja rastro (antes catch vacío) */
   }
   inp.addEventListener('input', function () {
     clearTimeout(timer);
@@ -5823,7 +5878,7 @@ async function updateVisitStatus(visitId, newStatus, leadId, panel, cancelReason
     if (newStatus === 'completada' && leadId) {
       try {
         await db().from('lead_activities').insert([{ lead_id: leadId, activity_type: 'note', title: 'Resultado de la visita', description: visitOutcome }]);
-      } catch (_) {}
+      } catch (e) { console.warn('[crm] nota de actividad:', e && e.message); } /* C10: el best-effort ahora deja rastro (antes catch vacío) */
     }
     if ((newStatus === 'cancelada' || newStatus === 'confirmada') && leadId) {
       try {
@@ -5833,7 +5888,7 @@ async function updateVisitStatus(visitId, newStatus, leadId, panel, cancelReason
           title: newStatus === 'confirmada' ? 'Visita confirmada (panel)' : 'Visita cancelada (panel)',
           description: (cancelReason || '').trim() || null
         }]);
-      } catch (_) {}
+      } catch (e) { console.warn('[crm] nota de actividad:', e && e.message); } /* C10 */
     }
     toast('Visita ' + (VISIT_STATUS_LABELS[newStatus] || newStatus).toLowerCase() + '.', 'success');
     if (newStatus === 'completada' && leadId) {
@@ -5903,7 +5958,7 @@ async function cerrarVisitaRapido(visitId, accion, popupPre) {
         title: titulo,
         description: desc
       }]);
-    } catch (_) {}
+    } catch (e) { console.warn('[crm] nota de actividad:', e && e.message); } /* C10 */
   }
   toast(accion === 'fui' ? 'Visita marcada como realizada.' : 'Visita marcada como no asistió.', 'success');
   if (accion === 'fui' && v.lead_id) {
@@ -6013,7 +6068,7 @@ async function reprogramarVisitaRapido(visitId, dias) {
         title: 'Visita reprogramada',
         description: fmtDateTime(v.visit_date) + ' → ' + fmtDateTime(nuevo.toISOString()) + ' (+' + dias + 'd)'
       }]);
-    } catch (_) {}
+    } catch (e) { console.warn('[crm] nota de actividad:', e && e.message); } /* C10 */
   }
   toast('Visita reprogramada para el ' + fmtDateTime(nuevo.toISOString()) + '.', 'success');
   return v;
@@ -6046,7 +6101,7 @@ async function rescheduleVisit(visitId, leadId, panel) {
         title: 'Visita reprogramada',
         description: (prev.data ? fmtDateTime(prev.data.visit_date) : '?') + ' → ' + fmtDateTime(new Date(input).toISOString())
       }]);
-    } catch (_) {}
+    } catch (e) { console.warn('[crm] nota de actividad:', e && e.message); } /* C10 */
     toast('Visita reprogramada.', 'success');
     closeDetailPanel(); openDetailPanel(leadId);
     await loadLeads();
@@ -6747,7 +6802,11 @@ async function doCompleteTlTask(item, leadId, panel) {
 async function doDeleteTlTask(item, leadId, panel) {
   var taskId = item.getAttribute('data-task-id');
   if (!taskId || !window.CrmTasks || !window.CrmTasks.deleteTask) return;
-  if (!confirm('Eliminar esta tarea?')) return;
+  /* C4 (auditoría CRM 19/12/2026): diálogo del panel (convención) + typo corregido. */
+  var okDelTask = typeof window.showConfirmDialog === 'function'
+    ? await window.showConfirmDialog({ title: 'Eliminar tarea', message: '¿Eliminar esta tarea?', icon: 'fas fa-trash-can', confirmText: 'Eliminar', danger: true })
+    : confirm('¿Eliminar esta tarea?');
+  if (!okDelTask) return;
   try {
     await window.CrmTasks.deleteTask(taskId, item);
     await syncLeadFollowup(leadId);
