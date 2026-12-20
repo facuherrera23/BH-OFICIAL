@@ -12,24 +12,13 @@
 // ============================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL') ?? '',
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
   { auth: { persistSession: false } }
 );
-
-function jsonResponse(status: number, body: object, req: Request) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': req.headers.get('Origin') || '*',
-      'Access-Control-Allow-Headers': 'Content-Type, x-sync-secret',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    },
-  });
-}
 
 async function getSyncSecret(): Promise<string> {
   const { data } = await supabase.from('zernio_config').select('value').eq('key', 'sync_secret').maybeSingle();
@@ -53,11 +42,17 @@ async function sendBrevoEmail(toEmail: string, toName: string, subject: string, 
         htmlContent: html,
       }),
     });
-    const data = await resp.json();
-    if (!resp.ok) return { success: false, error: data.message || `HTTP ${resp.status}` };
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      /* Detalle de Brevo a los logs; el error devuelto/auditado es genérico +
+         status (auditoría 20/12/2026, M2). */
+      console.error('[exclusive-expiry-alert] Brevo error:', resp.status, JSON.stringify(data).slice(0, 300));
+      return { success: false, error: `Brevo error ${resp.status}` };
+    }
     return { success: true, messageId: data.messageId };
   } catch (e) {
-    return { success: false, error: e.message };
+    console.error('[exclusive-expiry-alert] Brevo exception:', e);
+    return { success: false, error: 'Brevo exception' };
   }
 }
 
@@ -105,23 +100,19 @@ function buildExpiryEmail(ownerName: string, daysLeft: number, expiryDate: strin
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        'Access-Control-Allow-Origin': req.headers.get('Origin') || '*',
-        'Access-Control-Allow-Headers': 'Content-Type, x-sync-secret',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      },
-    });
-  }
+  if (req.method === 'OPTIONS') return optionsResponse(req);
 
   if (req.method !== 'POST') {
     return jsonResponse(405, { error: 'Method not allowed' }, req);
   }
 
+  /* Auth estricta fail-closed (auditoría 20/12/2026, M2): antes, si el secret
+     NO estaba configurado, la puerta se saltaba (fail-open). Ahora: sin secret
+     o header incorrecto → 401. El cron exclusive-expiry-alert-daily ya manda
+     x-sync-secret leído de zernio_config. CORS por _shared/http.ts (allowlist,
+     sin reflejar el Origin). */
   const secret = await getSyncSecret();
-  if (secret && req.headers.get('x-sync-secret') !== secret) {
+  if (!secret || req.headers.get('x-sync-secret') !== secret) {
     return jsonResponse(401, { error: 'No autorizado' }, req);
   }
 
@@ -262,7 +253,8 @@ Deno.serve(async (req: Request) => {
       timestamp: new Date().toISOString(),
     }, req);
   } catch (err) {
+    /* Detalle a los logs; al cliente mensaje genérico (sin internals). */
     console.error('[exclusive-expiry-alert] error:', err);
-    return jsonResponse(500, { success: false, error: err.message }, req);
+    return jsonResponse(500, { success: false, error: 'Error interno' }, req);
   }
 });

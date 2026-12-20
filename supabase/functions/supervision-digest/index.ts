@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { corsHeaders, jsonResponse, optionsResponse } from '../_shared/http.ts';
+import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 
 interface DigestConfig {
   brevo_api_key?: string;
@@ -65,15 +65,19 @@ async function sendBrevoEmail(
       }),
     });
 
-    const result = await res.json();
+    const result = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      return { success: false, error: `Brevo error: ${res.status} ${JSON.stringify(result)}` };
+      /* El detalle de Brevo (puede traer internals) va a los logs; el error
+         que se devuelve/audita es genérico + el status (no sensible). */
+      console.error("supervision-digest Brevo error:", res.status, JSON.stringify(result).slice(0, 300));
+      return { success: false, error: `Brevo error ${res.status}` };
     }
 
     return { success: true, messageId: result.messageId };
   } catch (err) {
-    return { success: false, error: `Brevo exception: ${err.message}` };
+    console.error("supervision-digest Brevo exception:", err);
+    return { success: false, error: "Brevo exception" };
   }
 }
 
@@ -723,30 +727,25 @@ Deno.serve(async (req: Request) => {
     { auth: { persistSession: false } }
   );
 
-  /* Auth: x-sync-secret (compartido con zernio-sync/backup-snapshot, en
-     zernio_config key='sync_secret' — solo pg_cron lo conoce) o Authorization
-     (disparo manual). Fix 2026-10-15: el cron semanal armaba Authorization con
-     current_setting('app.settings.service_role_key'), que es NULL en este
-     proyecto (mismo bug del incidente 2026-10-08 con la URL) → 401 silencioso:
-     el digest nunca llegó por cron, solo en los disparos manuales. */
+  /* Auth ESTRICTA (auditoría 20/12/2026, M2): SOLO x-sync-secret, fail-closed.
+     Antes se aceptaba CUALQUIER request que trajera un header Authorization
+     (aun sin validarlo) → la puerta era decorativa y el digest (KPIs + datos
+     de leads) podía gatillarse desde fuera. El cron semanal
+     (supervision-digest-weekly) ya manda x-sync-secret leído de
+     zernio_config(key='sync_secret'). Fix histórico 2026-10-15: el cron armaba
+     Authorization con una setting de app.settings inexistente (NULL en este
+     proyecto) → 401 silencioso. */
   const syncSecret: string = await supabase
     .from("zernio_config")
     .select("value")
     .eq("key", "sync_secret")
     .maybeSingle()
     .then((r: any) => r.data?.value?.secret || "");
-  const secretOk = !!syncSecret && req.headers.get("x-sync-secret") === syncSecret;
-  const authHeader = req.headers.get("Authorization");
-  if (!secretOk && !authHeader) {
-    return jsonResponse(401, { error: 'Missing authorization' }, req);
+  if (!syncSecret || req.headers.get("x-sync-secret") !== syncSecret) {
+    return jsonResponse(401, { error: 'No autorizado' }, req);
   }
 
   try {
-    let body: { force_run?: boolean; test_mode?: boolean; test_email?: string } = {};
-    try {
-      body = await req.json();
-    } catch {}
-
     const config = await getConfig(supabase);
 
     if (!config.brevo_api_key) {
@@ -755,10 +754,12 @@ Deno.serve(async (req: Request) => {
 
     const digestData = await fetchDigestData(supabase);
 
+    /* Destinatarios: los de config (integrations.supervision_digest_recipients)
+       o, si no hay, los super_admin activos. Se quitó el modo de prueba con
+       casilla libre (auditoría 20/12/2026, M2): permitía redirigir el digest
+       —con KPIs y datos de leads— a una dirección arbitraria. */
     let recipients = config.recipients;
-    if (body.test_mode && body.test_email) {
-      recipients = [body.test_email];
-    } else if (!recipients.length) {
+    if (!recipients.length) {
       const { data: admins } = await supabase
         .from("profiles")
         .select("email")
@@ -791,15 +792,18 @@ Deno.serve(async (req: Request) => {
       },
     }).select().single();
 
+    /* La respuesta NO lleva `kpis`: el digest ya envió el detalle por email y
+       la respuesta al cron sólo necesita el resultado del envío (auditoría
+       20/12/2026, M2 — minimizar datos en la respuesta). */
     return jsonResponse(200, {
       success: result.success,
       recipients: recipients.length,
       period: `${digestData.period.start} – ${digestData.period.end}`,
-      kpis: digestData.kpis,
       error: result.error,
     }, req);
   } catch (err) {
+    /* Detalle a los logs; al cliente mensaje genérico. */
     console.error("supervision-digest error:", err);
-    return jsonResponse(500, { error: err.message }, req);
+    return jsonResponse(500, { error: 'Error interno' }, req);
   }
 });

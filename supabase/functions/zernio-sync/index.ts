@@ -186,8 +186,11 @@ Deno.serve(async (req: Request) => {
         });
     }
 
+    /* Fail-CLOSED (auditoría 20/12/2026, M2): antes, si el secret no estaba
+       configurado, la puerta se saltaba. Ahora: sin secret o header incorrecto
+       → 401. */
     const syncSecret = await getConfig('sync_secret');
-    if (syncSecret && req.headers.get('x-sync-secret') !== syncSecret) {
+    if (!syncSecret || req.headers.get('x-sync-secret') !== syncSecret) {
         return new Response(JSON.stringify({ error: 'No autorizado' }), {
             status: 401,
             headers: { 'content-type': 'application/json' },

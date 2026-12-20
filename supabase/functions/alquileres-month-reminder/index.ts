@@ -12,7 +12,7 @@
 // verify_jwt OFF (está en NO_VERIFY de deploy.yml): el cron no manda JWT.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { corsHeaders, jsonResponse, optionsResponse } from '../_shared/http.ts';
+import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 
 interface ReminderConfig {
   brevo_api_key?: string;
@@ -63,12 +63,16 @@ async function sendBrevoEmail(
       }),
     });
     if (!res.ok) {
+      /* Detalle de Brevo a los logs; el error que se audita/devuelve es
+         genérico + status (auditoría 20/12/2026, M2). */
       const result = await res.json().catch(() => ({}));
-      return { success: false, error: `Brevo error: ${res.status} ${JSON.stringify(result)}` };
+      console.error("alquileres-month-reminder Brevo error:", res.status, JSON.stringify(result).slice(0, 300));
+      return { success: false, error: `Brevo error ${res.status}` };
     }
     return { success: true };
   } catch (e) {
-    return { success: false, error: String(e) };
+    console.error("alquileres-month-reminder Brevo exception:", e);
+    return { success: false, error: "Brevo exception" };
   }
 }
 
@@ -103,17 +107,19 @@ Deno.serve(async (req: Request) => {
     { auth: { persistSession: false } }
   );
 
-  /* Mismo patrón de auth que supervision-digest (fix 20261015000004). */
+  /* Auth ESTRICTA (auditoría 20/12/2026, M2): SOLO x-sync-secret, fail-closed.
+     Se quitó el bypass por Authorization (cualquier header, sin validar) — el
+     cron alquileres-month-reminder ya manda x-sync-secret leído de
+     zernio_config (migración 20261115000002). Mismo patrón estricto que
+     supervision-digest. */
   const syncSecret: string = await supabase
     .from("zernio_config")
     .select("value")
     .eq("key", "sync_secret")
     .maybeSingle()
     .then((r: any) => r.data?.value?.secret || "");
-  const secretOk = !!syncSecret && req.headers.get("x-sync-secret") === syncSecret;
-  const authHeader = req.headers.get("Authorization");
-  if (!secretOk && !authHeader) {
-    return jsonResponse(401, { error: 'Missing authorization' }, req);
+  if (!syncSecret || req.headers.get("x-sync-secret") !== syncSecret) {
+    return jsonResponse(401, { error: 'No autorizado' }, req);
   }
 
   try {
@@ -161,11 +167,14 @@ Deno.serve(async (req: Request) => {
     const yaSet = new Set((yaEnviados || []).map((a: any) => a.user_id));
 
     let reminded = 0;
-    const detalles: Array<{ user_id: string; email?: string; ok: boolean; error?: string }> = [];
+    /* La respuesta NO lleva user_id/email (PII): la traza por usuario queda en
+       audit_log (con control de acceso). Acá sólo ok/error (auditoría
+       20/12/2026, M2). */
+    const detalles: Array<{ ok: boolean; error?: string }> = [];
 
     for (const r of pendientes) {
       if (yaSet.has(r.user_id)) {
-        detalles.push({ user_id: r.user_id, ok: false, error: 'ya notificado este mes' });
+        detalles.push({ ok: false, error: 'ya notificado este mes' });
         continue;
       }
 
@@ -175,7 +184,7 @@ Deno.serve(async (req: Request) => {
         email = userData?.user?.email || '';
       } catch (_) { /* sin email → skip */ }
       if (!email) {
-        detalles.push({ user_id: r.user_id, ok: false, error: 'sin email' });
+        detalles.push({ ok: false, error: 'sin email' });
         continue;
       }
 
@@ -210,7 +219,7 @@ Deno.serve(async (req: Request) => {
       });
 
       reminded++;
-      detalles.push({ user_id: r.user_id, email, ok: sent.success, error: sent.error });
+      detalles.push({ ok: sent.success, error: sent.error });
     }
 
     return jsonResponse(200, {
@@ -221,6 +230,8 @@ Deno.serve(async (req: Request) => {
       detalles,
     }, req);
   } catch (e) {
-    return jsonResponse(500, { error: String(e) }, req);
+    /* Detalle a los logs; al cliente mensaje genérico (sin internals). */
+    console.error("alquileres-month-reminder error:", e);
+    return jsonResponse(500, { error: 'Error interno' }, req);
   }
 });

@@ -1,37 +1,41 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 import { processReminders } from '../_shared/visits.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
+/* Supabase inyecta SUPABASE_SERVICE_ROLE_KEY en toda edge function; SERVICE_ROLE_KEY
+   queda como fallback por compatibilidad con despliegues viejos que la usaban. */
+const SUPABASE_SERVICE_ROLE_KEY =
+  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SERVICE_ROLE_KEY') || '';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
-const CORS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
-  'access-control-allow-methods': 'POST, OPTIONS',
-};
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return optionsResponse(req);
+  if (req.method !== 'POST') return jsonResponse(405, { error: 'Method not allowed' }, req);
 
-/* `unknown` y no `Record<string, unknown>`: una INTERFAZ (RemindersResult)
-   no tiene index signature, así que `Record<string, unknown>` la rechazaba
-   (TS2345) aunque el runtime fuera correcto. */
-function respond(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, 'content-type': 'application/json' },
-  });
-}
-
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return respond(405, { error: 'Method not allowed' });
+  /* Auth estricta (auditoría 20/12/2026, C1): x-sync-secret fail-closed. Esta
+     función ENVÍA EMAILS de recordatorio de visita y estaba abierta (sin gate
+     y con CORS=*). El cron visits-reminders manda el header (migración
+     20261220000002). CORS gestionado por _shared/http.ts (allowlist, no `*`). */
+  const { data: secretRow } = await supabase
+    .from('zernio_config')
+    .select('value')
+    .eq('key', 'sync_secret')
+    .maybeSingle();
+  const syncSecret = secretRow?.value?.secret || '';
+  if (!syncSecret || req.headers.get('x-sync-secret') !== syncSecret) {
+    return jsonResponse(401, { error: 'No autorizado' }, req);
+  }
 
   try {
     const result = await processReminders();
-    return respond(200, result);
+    return jsonResponse(200, result, req);
   } catch (err) {
-    return respond(500, { error: (err as Error).message });
+    /* Detalle a los logs; al cliente mensaje genérico. */
+    console.error('visits-process-reminders error:', err);
+    return jsonResponse(500, { error: 'Error interno' }, req);
   }
 });

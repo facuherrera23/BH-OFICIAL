@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { corsHeaders, jsonResponse, optionsResponse } from "../_shared/http.ts";
+import { jsonResponse, optionsResponse } from "../_shared/http.ts";
 import { registrarEnvio } from "../_shared/envios.ts";
 
 Deno.serve(async (req: Request) => {
@@ -10,6 +10,21 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
+
+  /* Auth estricta (auditoría 20/12/2026, C1): esta función GENERA comisiones
+     y estaba en NO_VERIFY sin ninguna puerta → cualquiera en internet podía
+     hacer POST. El trigger de properties (migración 20261220000001) manda
+     x-sync-secret leído de zernio_config; acá se valida fail-closed:
+     sin secret configurado o header incorrecto → 401. */
+  const { data: secretRow } = await supabase
+    .from("zernio_config")
+    .select("value")
+    .eq("key", "sync_secret")
+    .maybeSingle();
+  const syncSecret = secretRow?.value?.secret || "";
+  if (!syncSecret || req.headers.get("x-sync-secret") !== syncSecret) {
+    return jsonResponse(401, { success: false, error: "No autorizado" }, req);
+  }
 
   try {
     const body = await req.json();
@@ -98,7 +113,16 @@ Deno.serve(async (req: Request) => {
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      /* 23505 = unique_violation sobre commissions_property_id_key (índice
+         único de la migración 20261220000001): el SELECT de arriba y este
+         INSERT corrieron en paralelo y otra corrida ya creó la comisión. El
+         dedup pasa a ser ATÓMICO en la DB — no es un error, se salta. */
+      if ((error as { code?: string }).code === "23505") {
+        return jsonResponse(200, { skipped: "already exists" }, req);
+      }
+      throw error;
+    }
 
     // Notificar al broker si existe
     if (broker?.email) {
@@ -114,8 +138,10 @@ Deno.serve(async (req: Request) => {
 
     return jsonResponse(200, { success: true, commission_id: inserted.id }, req);
   } catch (err) {
+    /* El detalle va a los logs (edge_logs); al cliente sólo un mensaje
+       genérico — err.message puede traer nombres de tablas/columnas. */
     console.error("trigger_commission_on_close error:", err);
-    return jsonResponse(500, { success: false, error: err.message }, req);
+    return jsonResponse(500, { success: false, error: "Error interno" }, req);
   }
 });
 

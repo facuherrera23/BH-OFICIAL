@@ -59,8 +59,11 @@ interface CollectedLead {
 Deno.serve(async (req: Request) => {
     if (req.method !== 'POST') return respond(405, { error: 'Método no permitido' });
 
+    /* Fail-CLOSED (auditoría 20/12/2026, M2): antes, si el secret no estaba
+       configurado, la puerta se saltaba. Ahora: sin secret o header incorrecto
+       → 401. */
     const secret = await getSyncSecret();
-    if (secret && req.headers.get('x-sync-secret') !== secret) {
+    if (!secret || req.headers.get('x-sync-secret') !== secret) {
         return respond(401, { error: 'No autorizado' });
     }
 

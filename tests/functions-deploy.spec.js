@@ -96,7 +96,10 @@ const CALLED_WITHOUT_JWT = [
   { fn: 'ml-webhook', caller: 'notificaciones de Mercado Libre' },
   { fn: 'social-webhook-meta', caller: 'webhook de Meta (firma X-Hub-Signature-256)' },
   { fn: 'zernio-webhook', caller: 'webhook de Zernio (HMAC)' },
-  { fn: 'zernio-webhook-test', caller: 'test de configuración Zernio' },
+  // 20/12/2026 (auditoría M4): zernio-webhook-test SALIÓ del mapa — era una
+  // copia de test de zernio-webhook (el real es el que está arriba). Sacada del
+  // repo, de NO_VERIFY (deploy.yml) y de config.toml. Su versión desplegada en
+  // producción espera borrado manual del dueño en el dashboard.
   // — Callbacks OAuth (la red externa redirige sin JWT) —
   // 19/12/2026 (auditoría global N1): ml-callback SALIÓ del mapa — el par
   // legacy ml-auth→ml-callback fue eliminado del repo (0 llamadores; el flujo

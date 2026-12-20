@@ -80,9 +80,6 @@ verify_jwt = false
 [functions.zernio-webhook]
 verify_jwt = false
 
-[functions.zernio-webhook-test]
-verify_jwt = false
-
 # ---------------- Panel / utilidades ----------------
 [functions.cloudinary-sign]
 verify_jwt = false

@@ -1,6 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { jsonResponse, optionsResponse } from '../_shared/http.ts';
-import { checkRateLimit } from '../_shared/rate-limit.ts';
 import { getMlAccessToken } from '../_shared/auto_reply.ts';
 import { ML_API, getMlCredentials, fetchWithTimeout } from '../_shared/ml.ts';
 import { writeCapturaHeartbeat } from '../_shared/captura-heartbeat.ts';
@@ -17,12 +16,21 @@ Deno.serve(async (req) => {
         jsonResponse(status, body, req);
     if (req.method !== 'POST') return respond(405, { error: 'Method not allowed' });
 
-    const clientIp =
-        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-        req.headers.get('x-real-ip') ??
-        'cron';
-    const rl = await checkRateLimit('ml-questions-sweep', clientIp);
-    if (!rl.allowed) return respond(429, { error: 'Rate limited' });
+    /* Auth estricta (auditoría 20/12/2026, C1): x-sync-secret fail-closed. El
+       cron ml-questions-sweep lo manda (migración 20261220000002). Se quitó el
+       rate-limit por IP spooﬁable (leía los headers de forwarding del request,
+       default 'cron'): con la puerta del secret, sólo el cron llega hasta acá
+       — el rate-limit por IP no agregaba nada y se evadía falsificando el
+       header. */
+    const { data: secretRow } = await supabase
+        .from('zernio_config')
+        .select('value')
+        .eq('key', 'sync_secret')
+        .maybeSingle();
+    const syncSecret = secretRow?.value?.secret || '';
+    if (!syncSecret || req.headers.get('x-sync-secret') !== syncSecret) {
+        return respond(401, { error: 'No autorizado' });
+    }
 
     /* HEARTBEAT (blindaje de captación): la señal de vida del barrido de
        preguntas. Sin esto, un sweep que deja de correr es indistinguible de
@@ -54,8 +62,11 @@ Deno.serve(async (req) => {
     try {
         token = await getMlAccessToken(supabase);
     } catch (err) {
-        await hb(false, { motivo: 'token ML', error: (err as Error).message.slice(0, 200) });
-        return respond(200, { ok: false, error: `ML token: ${(err as Error).message}` });
+        /* El mensaje crudo de ML va a los logs; al heartbeat/respuesta sólo la
+           causa (auditoría 20/12/2026 — no filtrar internals de la API). */
+        console.error('ml-questions-sweep token ML:', err);
+        await hb(false, { motivo: 'token ML' });
+        return respond(200, { ok: false, error: 'ML token' });
     }
     if (!token) {
         await hb(false, { motivo: 'sin token ML' });
@@ -70,9 +81,10 @@ Deno.serve(async (req) => {
     );
     if (!qRes.ok) {
         await hb(false, { motivo: 'ML questions HTTP', status: qRes.status });
+        /* Sólo el status HTTP (no el body crudo de ML) — auditoría 20/12/2026. */
         return respond(200, {
             ok: false,
-            error: `ML questions HTTP ${qRes.status}: ${(await qRes.text()).slice(0, 200)}`,
+            error: `ML questions HTTP ${qRes.status}`,
         });
     }
     const qData = (await qRes.json()) as {
@@ -112,7 +124,10 @@ Deno.serve(async (req) => {
                 errors.push(`${id}: HTTP ${wRes.status}`);
             }
         } catch (err) {
-            errors.push(`${id}: ${(err as Error).message}`);
+            /* Detalle a los logs; el array errors (que viaja en heartbeat y
+               respuesta) sólo lleva el id + causa genérica. */
+            console.error(`ml-questions-sweep replay ${id}:`, err);
+            errors.push(`${id}: replay error`);
         }
         await new Promise((r) => setTimeout(r, 250));
     }

@@ -78,10 +78,10 @@
 | Crons `pg_cron` | **43 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
-| Edge Functions **en el repo** | **68** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
-| Edge Functions **desplegadas** | **73** (67 del repo — `convert-image` está excluida del deploy — + 6 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders` y, desde el 19/12/2026, `ml-api`, `ml-auth`, `ml-callback` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
-| Migraciones SQL | **228** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **116** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12**) (+ 8 unitarios `node --test` + 19 harnesses browser) | `tests/` |
+| Edge Functions **en el repo** | **67** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
+| Edge Functions **desplegadas** | **73** (66 del repo — `convert-image` está excluida del deploy — + 7 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback` y, desde el 20/12/2026, `zernio-webhook-test` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
+| Migraciones SQL | **232** archivos en `supabase/migrations/` | conteo de archivos |
+| Specs Playwright | **117** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12**) (+ 8 unitarios `node --test` + 19 harnesses browser) | `tests/` |
 | Suite E2E | **1.463 passed · 3 skipped · 0 failed** (1.466 tests, corrida completa del 19/12/2026 — incluye el guard de la auditoría global) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
@@ -407,7 +407,7 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 68 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 228 migraciones SQL versionadas
+│   └── migrations/               # 232 migraciones SQL versionadas
 │
 ├── tests/                        # Suite E2E Playwright (116 specs + 8 unitarios + 19 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
@@ -3277,7 +3277,6 @@ duplica en el motor: `rela-leads.ts` la importa.
 |---|---|---|
 | Webhook receptor | `supabase/functions/zernio-webhook` | ✅ `verify_jwt` OFF |
 | Proxy API | `supabase/functions/zernio-proxy` | ✅ `verify_jwt` ON |
-| Test de webhook | `supabase/functions/zernio-webhook-test` | ✅ |
 | Frontend | tab Chat Redes (`admin-app.js`) | ✅ `super_admin` y `broker` |
 | Base de datos | 5 tablas `zernio_*` | ✅ RLS + triggers |
 | Guía | `docs/integrations/CONECTAR_ZERNIO_CHAT.md` | ✅ |
@@ -3411,7 +3410,6 @@ listas tiene nombres zombie.
 | `zernio-proxy` | **OFF** (valida JWT + rol staff dentro) | Chat: `send_message`, `mark_read`, `typing`, `list_accounts`, `backfill_*`, `diagnose` (super_admin; broker: send/typing/mark_read en conversaciones propias) |
 | `zernio-sync` | **OFF** (cron) | Pull incremental de Zernio cada 2 min → INSERTs que disparan el realtime del panel (secret `x-sync-secret` en `zernio_config`) |
 | `zernio-webhook` | **OFF** (webhook externo) | Recibe webhooks de Zernio (HMAC timing-safe, dedup, persistencia) — **pendiente registrar** en el dashboard de Zernio |
-| `zernio-webhook-test` | **OFF** | Test de configuración del webhook de Zernio |
 
 ### Crons activos verificados (15/12/2026, `pg_cron` — 43 jobs, todos activos)
 

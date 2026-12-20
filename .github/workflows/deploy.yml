@@ -265,7 +265,6 @@ jobs:
             "zernio-proxy"
             "zernio-sync"
             "zernio-webhook"
-            "zernio-webhook-test"
           )
           in_list() {
             local needle="$1"; shift

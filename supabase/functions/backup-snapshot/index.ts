@@ -44,8 +44,11 @@ async function getSyncSecret(): Promise<string> {
 Deno.serve(async (req: Request) => {
     if (req.method !== 'POST') return respond(405, { error: 'Method not allowed' });
 
+    /* Fail-CLOSED (auditoría 20/12/2026, M2): antes, si el secret no estaba
+       configurado, la puerta se saltaba. Ahora: sin secret o header incorrecto
+       → 401. */
     const secret = await getSyncSecret();
-    if (secret && req.headers.get('x-sync-secret') !== secret) {
+    if (!secret || req.headers.get('x-sync-secret') !== secret) {
         return respond(401, { error: 'No autorizado' });
     }
 
@@ -99,7 +102,9 @@ Deno.serve(async (req: Request) => {
         log('info', summary);
         return respond(200, summary);
     } catch (err) {
+        /* Detalle al log estructurado; la respuesta sólo lleva un mensaje
+           genérico (auditoría 20/12/2026). */
         log('error', { op: 'handler', error: (err as Error).message });
-        return respond(500, { ok: false, error: (err as Error).message });
+        return respond(500, { ok: false, error: 'Error interno' });
     }
 });

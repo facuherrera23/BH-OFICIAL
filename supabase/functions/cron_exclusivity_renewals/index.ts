@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { corsHeaders, jsonResponse, optionsResponse } from "../_shared/http.ts";
+import { jsonResponse, optionsResponse } from "../_shared/http.ts";
 
 interface ExpiringExclusivity {
   id: string;
@@ -18,6 +18,22 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
+
+  /* Auth estricta (auditoría 20/12/2026, C1): esta función AVISA POR EMAIL a
+     propietarios y estaba en NO_VERIFY sin ninguna puerta → cualquiera en
+     internet podía gatillarla (spam de mails). x-sync-secret fail-closed,
+     mismo patrón que los crons del proyecto (owner-tasks-reminder, etc.).
+     ⚠️ Si se agenda un cron para ella, el comando debe mandar el header
+     x-sync-secret leído de zernio_config (patrón de 20261128000005). */
+  const { data: secretRow } = await supabase
+    .from("zernio_config")
+    .select("value")
+    .eq("key", "sync_secret")
+    .maybeSingle();
+  const syncSecret = secretRow?.value?.secret || "";
+  if (!syncSecret || req.headers.get("x-sync-secret") !== syncSecret) {
+    return jsonResponse(401, { success: false, error: "No autorizado" }, req);
+  }
 
   const now = new Date();
   const results = { alerts_60: 0, alerts_30: 0, alerts_7: 0, expired: 0, errors: [] as string[] };
@@ -80,8 +96,10 @@ Deno.serve(async (req: Request) => {
 
     return jsonResponse(200, { success: true, ...results }, req);
   } catch (err) {
+    /* Detalle a los logs; al cliente mensaje genérico (sin nombres de
+       tablas/columnas). */
     console.error("cron_exclusivity_renewals error:", err);
-    return jsonResponse(500, { success: false, error: err.message }, req);
+    return jsonResponse(500, { success: false, error: "Error interno" }, req);
   }
 });
 
