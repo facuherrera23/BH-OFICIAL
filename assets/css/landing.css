@@ -326,7 +326,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   position: absolute; left: 0; right: 0; bottom: 0; height: 110px;
   background: rgba(4, 6, 9, 0.9); backdrop-filter: blur(24px);
   border-top: 1px solid var(--border-subtle); z-index: 3;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(3, 1fr);
 }
 .feature-item {
   display: flex; align-items: center; gap: 16px;
