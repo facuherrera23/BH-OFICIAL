@@ -54,7 +54,6 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
   const navbar = document.getElementById('mainNavbar');
   const mobileToggle = document.getElementById('mobileToggle');
   const mobileMenu = document.getElementById('mobileMenu');
-  const mobileLinks = mobileMenu ? mobileMenu.querySelectorAll('a') : [];
 
   function onScrollNavbar() {
     if (!navbar) return;
@@ -70,12 +69,25 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
     });
   }
 
-  mobileLinks.forEach(link => {
-    link.addEventListener('click', () => {
+  // Delegación: renderNavbarItems() re-escribe .mobile-nav-items cuando carga el CMS
+  // y los listeners por-link se perdían (el menú quedaba abierto y el body bloqueado
+  // al tocar un link). Con delegación sobrevive a cualquier re-render.
+  // (auditoría 21/12/2026)
+  mobileMenu?.addEventListener('click', (e) => {
+    if (!e.target.closest('a')) return;
+    mobileToggle?.setAttribute('aria-expanded', 'false');
+    mobileMenu.classList.remove('is-open');
+    document.body.style.overflow = '';
+  });
+
+  // Al agrandar más allá del breakpoint mobile la hamburguesa se oculta: si el menú
+  // quedó abierto, se cierra para no dejar el overlay tapando la página.
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 1100 && mobileMenu?.classList.contains('is-open')) {
       mobileToggle?.setAttribute('aria-expanded', 'false');
-      mobileMenu?.classList.remove('is-open');
+      mobileMenu.classList.remove('is-open');
       document.body.style.overflow = '';
-    });
+    }
   });
 
   /* ------------------------------------------------
@@ -2103,8 +2115,19 @@ function renderSocialLinks(social) {
       ? document.querySelector('.mobile-nav-items')
       : document.querySelector('.desktop-nav-items');
     if (!container) return;
-    container.innerHTML = items.filter(i => i.enabled).sort((a, b) => a.order - b.order).map(item => `
-      <a href="${escAttr(item.url)}" class="nav-item">${esc(item.label)}</a>
+    // Merge con el link estático de "Videos": el CMS gestiona el menú, pero el
+    // HTML inicial trae /canal.html y no debe desaparecer si site_content no lo
+    // tiene (auditoría 21/12/2026: la nav se renderizaba con 5 ítems sin Videos).
+    const list = Array.isArray(items) ? items.filter(i => i && i.enabled) : [];
+    list.sort((a, b) => (a.order || 0) - (b.order || 0));
+    // Se inserta POR ÍNDICE después de ordenar (no con un order propio): el item
+    // fallback no trae order y terminado en 0 se colaba antes que Propiedades.
+    if (!list.some(i => /canal\.html/i.test(String(i.url || '')))) {
+      const pos = list.findIndex(i => /propiedades/i.test(String(i.url || '')));
+      list.splice(pos >= 0 ? pos + 1 : 0, 0, { url: '/canal.html', label: 'Videos', enabled: true });
+    }
+    container.innerHTML = list.map((item, idx) => `
+      <a href="${escAttr(item.url)}" class="nav-item${idx === 0 ? ' is-active' : ''}"${type === 'desktop' ? ' role="menuitem"' : ''}>${esc(item.label)}</a>
     `).join('');
   }
 
