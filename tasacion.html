@@ -89,6 +89,14 @@
     cursor:pointer; user-select:none; display:flex; align-items:center; justify-content:space-between; gap:10px;
   }
   section.card h2:hover{color:var(--teal);}
+  /* El título de la solicitud pública es <h1> (accesibilidad/SEO, auditoría
+     21/12/2026): mismo aspecto que el h2 de las cards del wizard, sin cursor
+     de acordeón (no es plegable). */
+  section.card h1{
+    margin:0 0 18px; font-size:13px; letter-spacing:1.6px; text-transform:uppercase;
+    color:var(--teal-dark); border-bottom:2px solid var(--line); padding-bottom:10px;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+  }
   .accordion-arrow{
     font-family:'Poppins',sans-serif; font-size:12px; transition:transform .2s ease; flex:none;
     display:inline-block;
@@ -307,7 +315,7 @@
     /* Observaciones y Plan de Marketing jamás partidos a mitad (h6 completa) */
     #sectionObservaciones,
     section.card:has(.marketing-text){break-inside:avoid; page-break-inside:avoid;}
-    section.card h2{color:var(--teal-dark) !important; border-bottom-color:#ccc !important; break-after:avoid; page-break-after:avoid; break-before:avoid; page-break-before:avoid;}
+    section.card h2, section.card h1{color:var(--teal-dark) !important; border-bottom-color:#ccc !important; break-after:avoid; page-break-after:avoid; break-before:avoid; page-break-before:avoid;}
     .field label, .char-cell .label, .valor-box label, .valuation-summary .box .lbl{color:#555 !important;}
     .comp-block{background:#fff !important; border-color:var(--teal) !important;}
     .comp-block h3{color:var(--teal-dark) !important; break-after:avoid; page-break-after:avoid;}
@@ -528,32 +536,32 @@
        sin sesión NO hace la tasación — pide que un agente la realice. Este
        formulario es lo único que ve el público (el wizard se oculta por JS). -->
   <section class="card" id="publicRequestCard" hidden>
-    <h2>Pedí tu tasación gratuita</h2>
+    <h1>Pedí tu tasación gratuita</h1>
     <p style="margin:-6px 0 18px;font-size:14.5px;line-height:1.6;color:var(--muted);">
       Dejanos los datos de tu propiedad y <b style="color:var(--ink);">un tasador de nuestro equipo</b> realiza
       el análisis comparativo de mercado y te entrega un informe con respaldo de datos. Sin costo y sin compromiso.
     </p>
     <div class="grid cols-2">
-      <div class="field"><label>Tu nombre *</label><input type="text" id="pr_nombre" autocomplete="name"></div>
-      <div class="field"><label>WhatsApp / Teléfono *</label><input type="tel" id="pr_telefono" autocomplete="tel" placeholder="+54 9 351 ..."></div>
-      <div class="field"><label>Email (opcional)</label><input type="email" id="pr_email" autocomplete="email"></div>
-      <div class="field"><label>Dirección de la propiedad *</label><input type="text" id="pr_direccion" placeholder="Calle, número, barrio, ciudad"></div>
-      <div class="field"><label>Tipo de propiedad</label>
-        <select id="pr_tipo">
+      <div class="field"><label for="pr_nombre">Tu nombre *</label><input type="text" id="pr_nombre" name="nombre" autocomplete="name"></div>
+      <div class="field"><label for="pr_telefono">WhatsApp / Teléfono *</label><input type="tel" id="pr_telefono" name="telefono" autocomplete="tel" placeholder="+54 9 351 ..."></div>
+      <div class="field"><label for="pr_email">Email (opcional)</label><input type="email" id="pr_email" name="email" autocomplete="email"></div>
+      <div class="field"><label for="pr_direccion">Dirección de la propiedad *</label><input type="text" id="pr_direccion" name="direccion" placeholder="Calle, número, barrio, ciudad"></div>
+      <div class="field"><label for="pr_tipo">Tipo de propiedad</label>
+        <select id="pr_tipo" name="tipo">
           <option value="">— Seleccionar —</option>
           <option>Casa</option><option>Departamento</option><option>PH</option>
           <option>Terreno / Lote</option><option>Oficina</option><option>Local comercial</option>
           <option>Campo / Quinta</option><option>Cochera</option><option>Otro</option>
         </select>
       </div>
-      <div class="field"><label>¿Querés vender o alquilar?</label>
-        <select id="pr_operacion">
+      <div class="field"><label for="pr_operacion">¿Querés vender o alquilar?</label>
+        <select id="pr_operacion" name="operacion">
           <option value="">— Seleccionar —</option>
           <option>Vender</option><option>Alquilar</option><option>Solo saber cuánto vale</option>
         </select>
       </div>
-      <div class="field"><label>Superficie aprox. (opcional)</label><input type="text" id="pr_superficie" placeholder="ej: 80 m² cubiertos"></div>
-      <div class="field"><label>Mensaje (opcional)</label><input type="text" id="pr_mensaje" placeholder="Contanos algo más de la propiedad"></div>
+      <div class="field"><label for="pr_superficie">Superficie aprox. (opcional)</label><input type="text" id="pr_superficie" name="superficie" placeholder="ej: 80 m² cubiertos"></div>
+      <div class="field"><label for="pr_mensaje">Mensaje (opcional)</label><input type="text" id="pr_mensaje" name="mensaje" placeholder="Contanos algo más de la propiedad"></div>
     </div>
     <div style="position:absolute;left:-9999px;top:-9999px;height:0;overflow:hidden;" aria-hidden="true">
       <label>Sitio web <input type="text" id="pr_website" tabindex="-1" autocomplete="off"></label>
