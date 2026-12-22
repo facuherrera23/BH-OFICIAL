@@ -217,6 +217,15 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
     if (!mainImg || !counter || !url) return;
     mainImg.src = safeImageUrl(cloudinaryThumb(url, 1400));
     mainImg.alt = `${currentProperty?.title || 'Propiedad'} — imagen ${currentImageIndex + 1}`;
+    /* Placeholder de marca en la galería (auditoría 21/12/2026): onerror por
+       asignación (no acumula listeners) + clase contain para el logo. */
+    mainImg.onerror = () => {
+      if (mainImg.dataset.fallbackApplied) return;
+      mainImg.dataset.fallbackApplied = '1';
+      mainImg.src = FALLBACK_IMG;
+      mainImg.classList.add('gallery-main--fallback');
+    };
+    mainImg.classList.toggle('gallery-main--fallback', url === FALLBACK_IMG);
     counter.textContent = `${currentImageIndex + 1} / ${currentGalleryImages.length}`;
     document.querySelectorAll('#propertyGalleryThumbs .gallery-thumb').forEach((thumb, i) => {
       thumb.classList.toggle('is-active', i === currentImageIndex);
@@ -619,7 +628,11 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
     }
   }
 
-  const FALLBACK_IMG = 'assets/images/hero-bg.webp';
+  /* Placeholder de marca (auditoría 21/12/2026): el logo en vez de hero-bg —
+     una foto de casa ajena en una card sin foto parecía un error de carga.
+     Cada <img> lleva un listener de 'error' que lo aplica (nunca onerror
+     inline: CSP script-src 'self'). */
+  const FALLBACK_IMG = 'assets/img/logo-bh.png';
 
   // Cloudinary sirve el original (hasta 3000px) si no se acota el ancho:
   // cada contexto pide solo los px que necesita (cards 800, thumbs 240, modal 1400).
@@ -1172,6 +1185,14 @@ function renderSocialLinks(social) {
       img.src = safeImageUrl(cloudinaryThumb(mainImg, 800));
       img.alt = p.title || 'Propiedad';
       img.loading = 'lazy';
+      /* URL rota o sin foto → placeholder de marca (listener, no onerror inline).
+         El guard por dataset evita bucles si el propio logo fallara. */
+      img.addEventListener('error', () => {
+        if (img.dataset.fallbackApplied) return;
+        img.dataset.fallbackApplied = '1';
+        img.src = FALLBACK_IMG;
+        img.classList.add('card-img--fallback');
+      });
 
       if (fichaHref) {
         const imgLink = document.createElement('a');
@@ -1485,6 +1506,29 @@ function renderSocialLinks(social) {
       const targetTop = grid.getBoundingClientRect().top + window.scrollY - 110;
       window.scrollTo({ top: Math.max(targetTop, 0), behavior: 'smooth' });
     });
+
+    /* Catálogo mobile (auditoría 21/12/2026): colapsar el panel de filtros en
+       ≤768px (ocupaba ~1.5 pantallas antes de la primera propiedad). Sin JS el
+       panel queda visible — la clase is-collapsed solo la administra este bloque. */
+    const searchToggle = document.getElementById('searchToggle');
+    const searchBar = document.getElementById('catalogSearchBar');
+    if (searchToggle && searchBar) {
+      const mobileQuery = window.matchMedia('(max-width: 768px)');
+      const setCollapsed = (collapsed) => {
+        searchBar.classList.toggle('is-collapsed', collapsed);
+        searchToggle.setAttribute('aria-expanded', String(!collapsed));
+      };
+      setCollapsed(mobileQuery.matches);
+      searchToggle.addEventListener('click', () => {
+        setCollapsed(!searchBar.classList.contains('is-collapsed'));
+      });
+      const onMobileChange = (e) => setCollapsed(e.matches);
+      if (typeof mobileQuery.addEventListener === 'function') {
+        mobileQuery.addEventListener('change', onMobileChange);
+      } else if (typeof mobileQuery.addListener === 'function') {
+        mobileQuery.addListener(onMobileChange);
+      }
+    }
   }
 
   initSearchBar();
@@ -2035,8 +2079,11 @@ function renderSocialLinks(social) {
         }
         if (c.consent) setText('.form-consent', c.consent);
         if (c.button_text) setText('.form-submit-btn .btn-text', c.button_text);
-        if (c.success_title) setText('.form-success-title', c.success_title);
-        if (c.success_description) setText('.form-success-description', c.success_description);
+        /* Selectores reales del HTML (index.html): .success-title / .success-description.
+           Antes escribía .form-success-* (clases que no existen) → el CMS no
+           personalizaba el mensaje de éxito (auditoría 21/12/2026). */
+        if (c.success_title) setText('.success-title', c.success_title);
+        if (c.success_description) setText('.success-description', c.success_description);
         if (c.options && Array.isArray(c.options)) {
           renderFormOptions(c.options);
         }

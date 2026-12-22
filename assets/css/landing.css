@@ -35,6 +35,12 @@
   --radius-card: 26px;
   --radius-input: 16px;
   --radius-btn: 60px;
+  /* CTAs unificados (auditoría 21/12/2026): 2 roles (sólido / outline) con un
+     mismo radio y una altura común. --radius-btn (60px) queda para píldoras. */
+  --radius-cta: 16px;
+  --h-cta: 52px;
+  --icon-bg: rgba(31, 200, 195, 0.1);
+  --icon-border: rgba(31, 200, 195, 0.22);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --transition: all 0.35s var(--ease-out-expo);
@@ -276,7 +282,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .hero-actions { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 
 .btn-primary {
-  height: 56px; padding: 0 36px; border-radius: 16px;
+  height: var(--h-cta); padding: 0 32px; border-radius: var(--radius-cta);
   background: linear-gradient(135deg, var(--accent), #159a95); color: var(--bg-void);
   font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px;
   display: inline-flex; align-items: center; gap: 12px; transition: var(--transition);
@@ -311,7 +317,8 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 }
 .stat-row:first-child { padding-top: 0; }
 .stat-icon {
-  width: 48px; height: 48px; border-radius: 14px; background: var(--glow-soft);
+  width: 48px; height: 48px; border-radius: 50%; background: var(--icon-bg);
+  border: 1px solid var(--icon-border);
   color: var(--accent); font-size: 20px; display: flex; align-items: center;
   justify-content: center; flex-shrink: 0;
 }
@@ -345,7 +352,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .feature-item:hover { background: rgba(255, 255, 255, 0.02); }
 .feature-icon {
   width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
-  background: rgba(31, 200, 195, 0.1); border: 1px solid rgba(31, 200, 195, 0.22);
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
   color: var(--accent); font-size: 17px;
   display: flex; align-items: center; justify-content: center;
 }
@@ -369,14 +376,16 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 
 /* --- Catálogo / Properties --- */
 .catalog { padding: 130px 0 100px; position: relative; }
-.catalog-header {
-  display: grid; grid-template-columns: 1fr auto; gap: 40px;
-  align-items: flex-end; margin-bottom: 50px;
-}
+/* Headers unificados (auditoría 21/12/2026): todos centrados, con el CTA
+   debajo del título (mismo criterio que Servicios / MVV / Footer). */
+.catalog-header { text-align: center; margin-bottom: 56px; }
 /* CTA del catálogo: link al hub estático (/propiedades.html) + botón de contacto.
    El link existe para el crawler: el catálogo de la home se arma por JS, así que
    sin este <a href> en el HTML inicial no había NI UN link a las fichas. */
-.catalog-cta-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.catalog-cta-wrap {
+  display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center;
+  align-items: center; gap: 16px; margin-top: 20px;
+}
 .catalog-link-all {
   font-size: 13px; font-weight: 600; color: var(--accent); text-decoration: none;
   display: inline-flex; align-items: center; gap: 7px;
@@ -393,9 +402,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 }
 .catalog-title .highlight { color: var(--accent); font-style: italic; }
 
+/* Rol SECUNDARIO unificado (.btn-outline / .btn-team / .btn-stats / .btn-process):
+   misma altura, radio y borde; hover teal con glow (sin relleno). */
 .btn-outline {
-  background: rgba(255, 255, 255, 0.03); border: 1.5px solid var(--border-subtle);
-  color: var(--text-main); padding: 14px 30px; border-radius: var(--radius-btn);
+  height: var(--h-cta); background: rgba(255, 255, 255, 0.03);
+  border: 1.5px solid var(--border-accent);
+  color: var(--text-main); padding: 0 30px; border-radius: var(--radius-cta);
   font-size: 13px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase;
   display: inline-flex; align-items: center; gap: 12px; transition: var(--transition);
 }
@@ -448,6 +460,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .card-image-wrapper img {
   width: 100%; height: 100%; object-fit: cover;
   transition: transform 0.8s var(--ease-out-expo);
+}
+/* Placeholder de marca (auditoría 21/12/2026): cards sin foto muestran el logo
+   con contain en vez de una foto ajena (hero-bg) como si fuera la casa. */
+.card-image-wrapper img.card-img--fallback {
+  object-fit: contain; padding: 17%;
+  background: radial-gradient(circle at 50% 45%, rgba(31, 200, 195, 0.1), transparent 70%);
 }
 .property-card:hover .card-image-wrapper img { transform: scale(1.08); }
 
@@ -515,7 +533,10 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   grid-column: 1 / -1; text-align: center; padding: 80px 20px;
 }
 .empty-state-icon {
-  font-size: 64px; color: rgba(31, 200, 195, 0.2); margin-bottom: 20px;
+  width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 20px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
+  color: var(--accent); font-size: 26px;
 }
 .empty-state-title {
   font-family: var(--font-heading); font-size: 28px; font-weight: 700; color: #fff; margin-bottom: 8px;
@@ -548,7 +569,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   transform: translateY(-8px); border-color: var(--border-accent);
   box-shadow: 0 20px 50px rgba(0,0,0,0.4), 0 0 30px var(--glow-soft);
 }
-.service-icon { font-size: 38px; color: var(--accent); margin-bottom: 22px; }
+.service-icon {
+  width: 54px; height: 54px; border-radius: 50%; margin-bottom: 22px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
+  color: var(--accent); font-size: 22px;
+}
 .service-card h3 { font-family: var(--font-heading); font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 12px; }
 .service-card p { font-size: 14px; line-height: 1.7; color: var(--text-secondary); margin-bottom: 22px; }
 .service-link {
@@ -559,10 +585,8 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 
 /* --- Equipo --- */
 .team { padding: 120px 0; position: relative; }
-.team-header {
-  display: grid; grid-template-columns: 1fr auto; gap: 40px;
-  align-items: flex-end; margin-bottom: 60px;
-}
+.team-header { text-align: center; margin-bottom: 56px; }
+.team-header .btn-team { display: flex; width: fit-content; margin: 20px auto 0; }
 .team-label {
   font-size: 13px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
   color: var(--accent); display: block; margin-bottom: 12px;
@@ -570,11 +594,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .team-title { font-family: var(--font-heading); font-size: clamp(34px, 4vw, 58px); font-weight: 700; line-height: 1.05; }
 .team-title .highlight { color: var(--accent); font-style: italic; }
 .btn-team {
-  border: 1.5px solid var(--accent); color: var(--text-main); padding: 14px 30px;
-  border-radius: var(--radius-btn); font-size: 13px; font-weight: 700; letter-spacing: 1px;
+  height: var(--h-cta); border: 1.5px solid var(--border-accent);
+  background: rgba(255, 255, 255, 0.03); color: var(--text-main); padding: 0 30px;
+  border-radius: var(--radius-cta); font-size: 13px; font-weight: 700; letter-spacing: 1px;
   text-transform: uppercase; display: inline-flex; align-items: center; gap: 10px; transition: var(--transition);
 }
-.btn-team:hover { background: var(--accent); color: var(--bg-void); box-shadow: 0 0 30px var(--glow-soft); }
+.btn-team:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 30px var(--glow-soft); transform: translateY(-2px); }
 
 .team-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 36px; }
 .team-card {
@@ -642,20 +667,27 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   display: flex; justify-content: space-between; align-items: center; gap: 24px;
 }
 .stats-cta-icon {
-  font-size: 28px; color: var(--accent); display: flex; align-items: center; gap: 12px;
+  font-size: 20px; color: var(--accent); display: flex; align-items: center; gap: 14px;
+}
+.stats-cta-icon i {
+  width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0;
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
+  display: flex; align-items: center; justify-content: center;
 }
 .stats-cta-icon span { font-family: var(--font-heading); font-size: 18px; font-weight: 700; color: #fff; }
 .btn-stats {
-  background: transparent; border: 1.5px solid var(--accent); color: var(--text-main);
-  padding: 12px 28px; border-radius: var(--radius-btn); font-size: 13px; font-weight: 700;
+  height: var(--h-cta); background: rgba(255, 255, 255, 0.03);
+  border: 1.5px solid var(--border-accent); color: var(--text-main);
+  padding: 0 30px; border-radius: var(--radius-cta); font-size: 13px; font-weight: 700;
   letter-spacing: 1px; text-transform: uppercase; display: inline-flex; align-items: center;
   gap: 10px; transition: var(--transition);
 }
-.btn-stats:hover { background: var(--accent); color: var(--bg-void); box-shadow: 0 0 30px var(--glow-soft); }
+.btn-stats:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 30px var(--glow-soft); transform: translateY(-2px); }
 
 /* --- Proceso --- */
 .process { padding: 120px 0; position: relative; }
-.process-header { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: flex-end; margin-bottom: 60px; }
+.process-header { text-align: center; margin-bottom: 56px; }
+.process-header .btn-process { display: flex; width: fit-content; margin: 20px auto 0; }
 .process-label {
   font-size: 13px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
   color: var(--accent); display: block; margin-bottom: 12px;
@@ -663,14 +695,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .process-title { font-family: var(--font-heading); font-size: clamp(34px, 4vw, 58px); font-weight: 700; line-height: 1.05; }
 .process-title .highlight { color: var(--accent); font-style: italic; }
 .btn-process {
-  border: 1.5px solid var(--accent); color: var(--text-main); padding: 14px 30px;
-  border-radius: var(--radius-btn); font-size: 13px; font-weight: 700; letter-spacing: 1px;
+  height: var(--h-cta); border: 1.5px solid var(--border-accent);
+  background: rgba(255, 255, 255, 0.03); color: var(--text-main); padding: 0 30px;
+  border-radius: var(--radius-cta); font-size: 13px; font-weight: 700; letter-spacing: 1px;
   text-transform: uppercase; display: inline-flex; align-items: center; gap: 10px; transition: var(--transition);
-  /* .process-header es grid 1fr 1fr: sin esto el botón se estiraba a la columna
-     entera (626px). justify-self lo deja a ancho de contenido, alineado a la derecha. */
-  justify-self: end;
 }
-.btn-process:hover { background: var(--accent); color: var(--bg-void); box-shadow: 0 0 30px var(--glow-soft); }
+.btn-process:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 30px var(--glow-soft); transform: translateY(-2px); }
 
 .timeline { position: relative; margin-top: 50px; }
 .timeline-line {
@@ -695,6 +725,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 
 .steps-grid, .process-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 24px; position: relative; z-index: 2; margin-top: 40px; }
 .step-card {
+  position: relative;
   background: var(--card-bg); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card); padding: 30px 22px; display: flex; flex-direction: column;
   transition: var(--transition);
@@ -709,7 +740,13 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   font-family: var(--font-heading); font-size: 20px; font-weight: 700; color: var(--accent);
   margin-bottom: 20px; box-shadow: 0 0 20px var(--glow-soft);
 }
-.step-icon { font-size: 24px; color: var(--accent); margin-bottom: 12px; }
+.step-icon {
+  position: absolute; top: 30px; right: 22px;
+  width: 44px; height: 44px; border-radius: 50%;
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
+  color: var(--accent); font-size: 17px;
+  display: flex; align-items: center; justify-content: center;
+}
 .step-title { font-family: var(--font-heading); font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 8px; }
 .step-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
 
@@ -719,7 +756,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   display: grid; grid-template-columns: 1.2fr 2fr 1fr; gap: 28px; align-items: center;
 }
 .commitment-icon {
-  font-size: 32px; color: var(--accent); display: flex; align-items: center; gap: 14px;
+  font-size: 20px; color: var(--accent); display: flex; align-items: center; gap: 14px;
+}
+.commitment-icon i {
+  width: 48px; height: 48px; border-radius: 50%; flex-shrink: 0;
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
+  display: flex; align-items: center; justify-content: center;
 }
 .commitment-icon span { font-family: var(--font-heading); font-size: 18px; font-weight: 700; color: #fff; }
 .commitment-text { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
@@ -730,7 +772,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 
 /* --- Contacto --- */
 .contact { padding: 130px 0; position: relative; background: var(--bg-secondary); }
-.contact-header { max-width: 760px; margin-bottom: 60px; }
+.contact-header { max-width: 760px; margin: 0 auto 60px; text-align: center; }
 .contact-label {
   font-size: 13px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
   color: var(--accent); display: block; margin-bottom: 12px;
@@ -757,7 +799,8 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 }
 .contact-info-item:last-child { border-bottom: none; }
 .contact-info-item .icon {
-  width: 42px; height: 42px; border-radius: 50%; background: rgba(31, 200, 195, 0.1);
+  width: 42px; height: 42px; border-radius: 50%; background: var(--icon-bg);
+  border: 1px solid var(--icon-border);
   color: var(--accent); display: flex; align-items: center; justify-content: center;
   font-size: 16px; flex-shrink: 0;
 }
@@ -792,7 +835,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   justify-content: center; position: relative; overflow: hidden;
 }
 .map-placeholder { color: var(--text-tertiary); font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.map-placeholder i { font-size: 26px; color: var(--accent); }
+.map-placeholder i {
+  width: 44px; height: 44px; border-radius: 50%;
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; color: var(--accent);
+}
 
 .contact-form-wrapper {
   background: var(--card-bg); border: 1px solid var(--border-subtle);
@@ -847,7 +895,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 
 .btn-submit {
   width: 100%; height: 56px; background: linear-gradient(135deg, var(--accent), #159a95);
-  border-radius: 16px; color: var(--bg-void); font-size: 14px; font-weight: 700;
+  border-radius: var(--radius-cta); color: var(--bg-void); font-size: 14px; font-weight: 700;
   letter-spacing: 1.2px; text-transform: uppercase; display: flex; align-items: center;
   justify-content: center; gap: 10px; transition: var(--transition);
   box-shadow: 0 0 30px var(--glow-soft); margin-top: 10px;
@@ -857,7 +905,9 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .submit-success.show { display: block; }
 .submit-success .success-icon { font-size: 54px; color: var(--accent); margin-bottom: 12px; }
 .submit-success .success-title { font-family: var(--font-heading); font-size: 26px; color: #fff; margin-bottom: 6px; }
-.submit-success .success-text { font-size: 14px; color: var(--text-secondary); }
+/* El HTML usa .success-description (index.html): el selector viejo .success-text
+   no matcheaba nada → la descripción no recibía estilo (auditoría 21/12/2026). */
+.submit-success .success-description { font-size: 14px; color: var(--text-secondary); }
 
 .spinner {
   display: none; width: 20px; height: 20px; border: 2px solid rgba(0,0,0,0.2);
@@ -921,12 +971,15 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .footer-newsletter-title { font-family: var(--font-heading); font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 6px; }
 .footer-newsletter-text { font-size: 13px; color: var(--text-tertiary); margin-bottom: 14px; }
 .footer-newsletter-form { display: flex; flex-direction: column; gap: 10px; }
+/* Rol PRIMARIO unificado (auditoría 21/12/2026): mismo radio/altura/gradiente
+   que .btn-primary / .btn-search / .btn-submit. */
 .btn-newsletter {
-  height: 44px; background: var(--accent); border-radius: 12px; color: var(--bg-void);
-  font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+  height: var(--h-cta); background: linear-gradient(135deg, var(--accent), #159a95);
+  border-radius: var(--radius-cta); color: var(--bg-void);
+  font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
   display: flex; align-items: center; justify-content: center; gap: 8px; transition: var(--transition);
 }
-.btn-newsletter:hover { box-shadow: 0 0 20px var(--glow-soft); }
+.btn-newsletter:hover { box-shadow: 0 0 25px var(--glow-soft); transform: translateY(-2px); }
 
 .footer-bottom {
   padding-top: 30px; border-top: 1px solid var(--border-subtle);
@@ -1003,6 +1056,8 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 }
 .property-gallery-main { position: relative; aspect-ratio: 16 / 10; background: #000; overflow: hidden; }
 .property-gallery-main img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Placeholder de marca en la galería del modal (auditoría 21/12/2026). */
+.property-gallery-main img.gallery-main--fallback { object-fit: contain; padding: 14%; }
 .gallery-nav {
   position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px;
   border-radius: 50%; background: rgba(2, 3, 5, 0.65); color: var(--text-main); border: 1px solid var(--border-subtle);
@@ -1117,15 +1172,10 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 @media (max-width: 768px) {
   :root { --container-pad: 20px; }
   .catalog-grid, .services-grid, .stats-grid, .steps-grid, .process-steps { grid-template-columns: 1fr; }
-  /* El header del catálogo pedía 207+40+153=400px dentro de un container de 350px
-     en mobile → el CTA quedaba 30px fuera del viewport (auditoría 21/12/2026). */
-  .catalog-header { grid-template-columns: 1fr; gap: 24px; align-items: flex-start; }
-  .catalog-cta-wrap { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
-  /* El header del proceso (título + CTA "Empezar") en 2 columnas con gap 60px dejaba
-     al botón 29px fuera del viewport a 360px (auditoría 21/12/2026). */
-  .process-header { grid-template-columns: 1fr; gap: 24px; align-items: flex-start; }
-  /* En 1 columna el botón del proceso va a la izquierda (no estirado). */
-  .btn-process { justify-self: start; }
+  /* Los overrides de .catalog-header / .catalog-cta-wrap / .process-header /
+     .btn-process de este bloque fueron eliminados (auditoría 21/12/2026): los
+     headers ya no son grid — son bloque centrado y el CTA va debajo con margin
+     auto (mismo criterio en todos los breakpoints). */
   .team-card { grid-template-columns: 1fr; }
   .commitment-bar { grid-template-columns: 1fr; text-align: center; }
   .commitment-signature { text-align: center; }
@@ -1306,15 +1356,19 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   outline-offset: 2px;
 }
 
+/* Rol PRIMARIO unificado (auditoría 21/12/2026): radio 16 / altura 52 / gradiente
+   igual que .btn-primary — antes era píldora 60px de 48px. */
 .btn-search {
-  height: 48px;
-  padding: 0 28px;
-  background: var(--accent);
+  height: var(--h-cta);
+  padding: 0 30px;
+  background: linear-gradient(135deg, var(--accent), #159a95);
   border: none;
-  border-radius: var(--radius-btn);
-  color: var(--bg-primary);
+  border-radius: var(--radius-cta);
+  color: var(--bg-void);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
   font-family: var(--font-body);
   display: inline-flex;
   align-items: center;
@@ -1328,12 +1382,35 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .btn-search i { transition: transform 0.35s ease; }
 
 .btn-search:hover {
-  background: var(--accent-hover);
-  transform: scale(1.04);
+  transform: translateY(-2px);
   box-shadow: 0 0 40px var(--glow-soft), 0 0 80px rgba(31, 200, 195, 0.05);
 }
 
 .btn-search:hover i { transform: translateX(4px); }
+
+/* Catálogo mobile (auditoría 21/12/2026): el panel de filtros abierto ocupaba
+   ~1.5 pantallas antes de la primera propiedad → en ≤768px se colapsa en un
+   botón toggle. Sin JS el panel queda visible (mejora progresiva: la clase
+   is-collapsed solo la pone el JS de initSearchBar). */
+.search-toggle { display: none; }
+
+@media (max-width: 768px) {
+  .search-toggle {
+    display: flex; align-items: center; gap: 12px;
+    width: 100%; height: 48px; padding: 0 18px; margin-bottom: 14px;
+    background: #0a0d12; border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-cta); color: var(--text-main);
+    font-family: var(--font-body); font-size: 13px; font-weight: 600;
+    letter-spacing: 1px; text-transform: uppercase; cursor: pointer;
+    transition: border-color 0.3s ease;
+  }
+  .search-toggle:hover { border-color: var(--border-accent); }
+  .search-toggle > i:first-child { color: var(--accent); font-size: 14px; }
+  .search-toggle-text { flex: 1; text-align: left; }
+  .search-toggle-chevron { color: var(--text-tertiary); font-size: 12px; transition: transform 0.3s ease; }
+  .search-toggle[aria-expanded="true"] .search-toggle-chevron { transform: rotate(180deg); }
+  .search-bar.is-collapsed { display: none; }
+}
 
 @media (max-width: 1100px) {
   .search-bar {
@@ -1341,10 +1418,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
     padding: 24px;
   }
   .search-group:last-of-type { grid-column: span 2; }
-  .btn-search {
-    grid-column: span 2;
-    height: 52px;
-  }
+  .btn-search { grid-column: span 2; }
 }
 
 @media (max-width: 768px) {
@@ -1353,10 +1427,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
     padding: 20px;
   }
   .search-group:last-of-type { grid-column: span 1; }
-  .btn-search {
-    grid-column: span 1;
-    height: 48px;
-  }
+  .btn-search { grid-column: span 1; }
 }
 
 /* --- Catalog Pagination --- */
@@ -1408,7 +1479,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .mvv-value-icon {
   width: 54px; height: 54px; border-radius: 50%; margin: 0 auto 18px;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(31, 200, 195, 0.12); border: 1px solid rgba(31, 200, 195, 0.35);
+  background: var(--icon-bg); border: 1px solid var(--icon-border);
   color: var(--accent); font-size: 20px;
 }
 .mvv-value h4 { font-family: var(--font-heading); font-size: 18px; font-weight: 700; color: var(--text-main); margin-bottom: 10px; }
@@ -1432,8 +1503,10 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 /* ==========================================
    CARRUSEL VENDIDAS — marquee infinito
    ========================================== */
-.sold-carousel-section { padding: 70px 0 60px; position: relative; overflow: hidden; }
-.sold-carousel-header { text-align: center; margin-bottom: 40px; }
+/* Ritmo unificado (auditoría 21/12/2026): el resto de las secciones respiran a
+   120px; 70/60 hacía que "Recién vendidas" se leyera como una tira accidental. */
+.sold-carousel-section { padding: 120px 0; position: relative; overflow: hidden; }
+.sold-carousel-header { text-align: center; margin-bottom: 56px; }
 .sold-label {
   display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 4px;
   text-transform: uppercase; color: var(--accent); margin-bottom: 16px;
@@ -1445,8 +1518,10 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 }
 .sold-carousel {
   position: relative; overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+  /* Fade más amplio (10% vs 6%): las cards cortadas en los bordes se leen como
+     marquee intencional en vez de contenido roto (auditoría 21/12/2026). */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
 }
 .sold-carousel-track {
   display: flex; gap: 18px; width: max-content; will-change: transform;
@@ -1479,3 +1554,13 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 }
 .sold-card-info span { display: block; font-size: 10px; color: var(--text-dim, #9aa0a6); font-weight: 500; }
 @media (max-width: 700px) { .sold-card { width: 210px; height: 145px; } }
+
+/* Link de cierre bajo el carrusel (auditoría 21/12/2026): lleva al hub estático
+   (/propiedades.html) — la sección ya no queda como una tira sin salida. */
+.sold-carousel-footer { display: flex; justify-content: center; margin-top: 48px; }
+.sold-carousel-link {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
+  font-size: 13px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--accent); text-decoration: none; transition: var(--transition);
+}
+.sold-carousel-link:hover { color: #fff; gap: 14px; }

@@ -162,7 +162,7 @@
   <link rel="stylesheet" href="assets/vendor/fontawesome/css/all.min.css?v=1" referrerpolicy="no-referrer" media="print">
   <noscript><link rel="stylesheet" href="assets/vendor/fontawesome/css/all.min.css?v=1"></noscript>
   <link rel="preload" as="image" href="https://res.cloudinary.com/jpyigjrh/image/upload/w_1920,f_auto,q_auto:good/v1787342486/bienenhaus/hero/vw5avqpsqxgyohazfvir.jpg" fetchpriority="high">
-  <link rel="stylesheet" href="assets/css/landing.css?v=512">
+  <link rel="stylesheet" href="assets/css/landing.css?v=513">
   <link rel="stylesheet" href="/assets/vendor/fonts/plus-jakarta-sans.css">
 </head>
 <body class="is-loading">
@@ -357,7 +357,14 @@
           </div>
         </div>
 
-        <div class="search-bar" role="search" aria-label="Buscar propiedades">
+        <!-- Toggle mobile del buscador (auditoría 21/12/2026): el panel abierto
+             ocupaba ~1.5 pantallas. Sin JS el panel queda visible. -->
+        <button type="button" class="search-toggle" id="searchToggle" aria-expanded="false" aria-controls="catalogSearchBar">
+          <i class="fas fa-sliders-h" aria-hidden="true"></i>
+          <span class="search-toggle-text">Filtros y búsqueda</span>
+          <i class="fas fa-chevron-down search-toggle-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="search-bar" id="catalogSearchBar" role="search" aria-label="Buscar propiedades">
           <div class="search-group search-group--query">
             <label for="catalogSearchInput">Buscar</label>
             <div class="search-input-wrapper">
@@ -434,6 +441,13 @@
       </div>
       <div class="sold-carousel" id="soldCarousel">
         <div class="sold-carousel-track" id="soldCarouselTrack"></div>
+      </div>
+      <div class="container">
+        <div class="sold-carousel-footer">
+          <a href="/propiedades.html" class="sold-carousel-link">
+            Ver propiedades disponibles <i class="fas fa-arrow-right" aria-hidden="true"></i>
+          </a>
+        </div>
       </div>
     </section>
 
@@ -852,7 +866,7 @@
         </div>
 
         <div class="footer-col">
-          <h3>Navegación</h4>
+          <h3>Navegación</h3>
           <ul class="footer-nav-links">
             <li><a href="#propiedades">Propiedades</a></li>
             <li><a href="/propiedades.html">Todas las propiedades</a></li>
@@ -991,6 +1005,6 @@
 <script src="assets/js/wa-handoff.js?v=1" defer></script>
 <script src="assets/js/analytics.js?v=6" defer></script>
 <script src="assets/js/cookie-banner.js?v=1" defer></script>
-<script src="assets/js/landing-app.js?v=520"></script>
+<script src="assets/js/landing-app.js?v=521"></script>
 </body>
 </html>
