@@ -6134,3 +6134,42 @@ input[type="range"]::-moz-range-thumb {
   background: rgba(167, 139, 250, 0.16); color: #a78bfa;
   border: 1px solid rgba(167, 139, 250, 0.35);
 }
+/* Banner del panel del lead (paso 3): chip del vínculo confirmado o propuesta
+   del detector lead↔propietario. Violeta = propietario (mismo código de color
+   que el badge de la lista unificada). */
+.crm-persona-banner {
+  display: flex; align-items: flex-start; gap: 10px;
+  margin: 0 0 14px; padding: 10px 14px; border-radius: 12px;
+  font-size: 12.5px; line-height: 1.5;
+}
+.crm-persona-banner i { margin-top: 2px; flex-shrink: 0; }
+.crm-persona-banner--link {
+  background: rgba(167, 139, 250, 0.1);
+  border: 1px solid rgba(167, 139, 250, 0.3);
+  color: var(--text-secondary);
+}
+.crm-persona-banner--link i { color: #a78bfa; }
+.crm-persona-banner--suggest {
+  background: rgba(250, 204, 21, 0.08);
+  border: 1px solid rgba(250, 204, 21, 0.3);
+  color: var(--text-secondary);
+}
+.crm-persona-banner--suggest > i { color: #facc15; }
+.crm-persona-suggest-txt { display: flex; flex-direction: column; gap: 6px; }
+.crm-persona-suggest-txt strong { color: var(--text-main); }
+.crm-persona-suggest-prop { color: var(--text-dim); font-size: 12px; }
+.crm-persona-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.crm-persona-linkbtn,
+.crm-persona-dismiss {
+  padding: 6px 12px; border-radius: 9px; font-family: inherit;
+  font-size: 11.5px; font-weight: 700; cursor: pointer;
+  border: 1px solid transparent; transition: filter 0.2s ease, opacity 0.2s ease;
+}
+.crm-persona-linkbtn { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; border-color: rgba(167, 139, 250, 0.4); }
+.crm-persona-linkbtn:hover { filter: brightness(1.2); }
+.crm-persona-linkbtn:disabled { opacity: 0.5; cursor: default; }
+.crm-persona-dismiss { background: transparent; color: var(--text-dim); border-color: var(--border-subtle); }
+.crm-persona-dismiss:hover { color: var(--text-main); }
+/* Chip del expediente del propietario: "también es interesado". */
+.crm-persona-ownerchip { white-space: normal; text-align: left; }
+.crm-persona-ownerchip i { color: var(--accent); }

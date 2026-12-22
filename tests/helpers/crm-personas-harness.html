@@ -96,6 +96,19 @@
         created_at: '2026-12-19T10:00:00Z', updated_at: '2026-12-21T10:00:00Z'
       },
       {
+        /* Lead cuyo teléfono es EL MISMO que el del propietario Roberto y que
+           NO tiene vínculo resuelto: el banner del panel debe proponerlo
+           (nunca vincular solo). Creado el más viejo para no alterar el orden
+           por created_at de la lista. */
+        id: '44444444-4444-4444-4444-444444444444', tipo: 'lead',
+        full_name: 'Mismo Telefono que Roberto', email: 'mismo@test.com',
+        phone: '3515550003', whatsapp: '3515550003', notes: '', preferred_zone: null,
+        dni_cuit: null, address: null, stage: 'nuevo', source: 'manual', operation_type: null,
+        owner_status: null, exclusive: null, exclusive_start: null, exclusive_end: null,
+        agent_id: null, next_followup_at: null, last_contacted_at: null,
+        created_at: '2026-12-18T09:00:00Z', updated_at: '2026-12-18T09:00:00Z'
+      },
+      {
         id: '33333333-3333-3333-3333-333333333333', tipo: 'propietario',
         full_name: 'Roberto Activo', email: null, phone: '3515550003',
         whatsapp: null, notes: '', preferred_zone: null, dni_cuit: '20-12345678-9',
@@ -112,9 +125,16 @@
     agents: [
       { id: 'agente-1', full_name: 'Agente Uno', email: 'agente1@test.com', role: 'broker', status: 'activo', deleted_at: null }
     ],
+    /* El detector lee owners (RLS real filtra; acá el fake es el proxy):
+       Roberto es el propietario con el que coinciden los teléfonos del
+       fixture (Diego ya está vinculado; 'Mismo Telefono' lo va a proponer). */
+    owners: [
+      { id: '33333333-3333-3333-3333-333333333333', full_name: 'Roberto Activo', phone: '3515550003', whatsapp: null, status: 'activo', deleted_at: null }
+    ],
     leads: [
       { id: '11111111-1111-1111-1111-111111111111', full_name: 'Lucia Interesada', email: 'lucia@test.com', phone: '3515550001', whatsapp: '3515550001', stage: 'nuevo', source: 'ml', assigned_to: 'agente-1', last_contacted_at: null, next_followup_at: null, created_at: '2026-12-20T12:00:00Z', deleted_at: null, property_id: null, lead_score: 50, notes: '', ml_lead_id: null, tipo_cliente: null },
-      { id: '22222222-2222-2222-2222-222222222222', full_name: 'Diego Comprador', email: 'diego@test.com', phone: '3515550002', whatsapp: null, stage: 'calificado', source: 'web', assigned_to: null, last_contacted_at: '2026-12-21T10:00:00Z', next_followup_at: '2026-12-23T12:00:00Z', created_at: '2026-12-19T10:00:00Z', deleted_at: null, property_id: null, lead_score: 80, notes: '', ml_lead_id: null, tipo_cliente: null }
+      { id: '22222222-2222-2222-2222-222222222222', full_name: 'Diego Comprador', email: 'diego@test.com', phone: '3515550002', whatsapp: null, stage: 'calificado', source: 'web', assigned_to: null, last_contacted_at: '2026-12-21T10:00:00Z', next_followup_at: '2026-12-23T12:00:00Z', created_at: '2026-12-19T10:00:00Z', deleted_at: null, property_id: null, lead_score: 80, notes: '', ml_lead_id: null, tipo_cliente: null },
+      { id: '44444444-4444-4444-4444-444444444444', full_name: 'Mismo Telefono que Roberto', email: 'mismo@test.com', phone: '3515550003', whatsapp: '3515550003', stage: 'nuevo', source: 'manual', assigned_to: null, last_contacted_at: null, next_followup_at: null, created_at: '2026-12-18T09:00:00Z', deleted_at: null, property_id: null, lead_score: 10, notes: '', ml_lead_id: null, tipo_cliente: null }
     ],
     lead_properties: [
       { lead_id: '11111111-1111-1111-1111-111111111111', property_id: 'aaaaaaaa-1111-1111-1111-111111111111' }
@@ -123,8 +143,12 @@
       { id: 'aaaaaaaa-1111-1111-1111-111111111111', owner_id: '33333333-3333-3333-3333-333333333333', title: 'Casa de Roberto', property_code: 'ML-777', price_usd: 120000, price_currency: 'USD', status: 'publicada', agent_id: null, is_published: true, deleted_at: null, image_urls: [] },
       { id: 'bbbbbbbb-1111-1111-1111-111111111111', owner_id: '33333333-3333-3333-3333-333333333333', title: 'Departamento de Roberto', property_code: 'DA-P0001', price_usd: 90000, price_currency: 'USD', status: 'publicada', agent_id: null, is_published: true, deleted_at: null, image_urls: [] }
     ],
-    lead_tasks: [], lead_activities: [], visits: [], lead_offers: [], visit_surveys: [], owner_portal_tokens: [], owner_tasks: []
-  }, window.__HARNESS_LOG);
+    lead_tasks: [], lead_activities: [], visits: [], lead_offers: [], visit_surveys: [], owner_portal_tokens: [], owner_tasks: [],
+    owner_timeline_entries: []
+    /* mutate:true (igual que crm-lead-panel-harness): el fake SOLO aplica las
+       mutaciones al store con esa opción — sin ella el upsert del vínculo del
+       banner no se persiste y el re-render no ve la fila. */
+  }, window.__HARNESS_LOG, { mutate: true });
 
   window.currentProfile = { role: 'super_admin', full_name: 'Harness' };
 

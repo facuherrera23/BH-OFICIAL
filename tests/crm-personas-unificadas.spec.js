@@ -81,6 +81,36 @@ test.describe('Personas unificadas (Idea 1) — guards estáticos', () => {
     expect(md).toContain('persona_links');
     expect(md).toContain('security_invoker = true');
   });
+
+  test('paso 3: el detector NUNCA vincula solo — propone y un humano confirma', () => {
+    const js = read('assets/js/admin-crm.js');
+    // El detector solo LEE: _findOwnerMatch no escribe vínculos.
+    const matcher = js.slice(js.indexOf('async function _findOwnerMatch'), js.indexOf('async function _getPersonaLinks'));
+    expect(matcher).not.toContain('_setPersonaLink');
+    // La escritura existe y es un upsert sobre el UNIQUE (lead_id, owner_id).
+    expect(js).toContain("{ onConflict: 'lead_id,owner_id' }");
+    // La propuesta del panel exige clic explícito (botones data-persona-*).
+    expect(js).toContain('data-persona-vincular');
+    expect(js).toContain('data-persona-descartar');
+    // El diálogo del alta usa showConfirmDialog (nunca confirm() nativo).
+    const suggest = js.slice(js.indexOf('async function suggestOwnerLinkForLead'), js.indexOf('renderPersonaBannerAsync'));
+    expect(suggest).toContain('showConfirmDialog');
+    expect(suggest).not.toContain('window.confirm(');
+  });
+
+  test('paso 3: el alta manual propone solo en leads NUEVOS (nunca en edición)', () => {
+    const app = read('assets/js/admin-app.js');
+    expect(app).toContain('const wasNew = !editingLeadId;');
+    const hook = app.slice(app.indexOf('if (wasNew && savedLeadId'), app.indexOf('if (wasNew && savedLeadId') + 400);
+    expect(hook).toContain('window.BH_CRM.suggestOwnerLinkForLead');
+  });
+
+  test('paso 3: el expediente del propietario tiene su chip cruzado', () => {
+    const op = read('assets/js/admin-propietarios.js');
+    expect(op).toContain('_paintOwnerPersonaRow');
+    expect(op).toContain("from('persona_links')");
+    expect(op).toContain("window.BH_CRM.open(b.dataset.personaLead)");
+  });
 });
 
 test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-postgrest)', () => {
@@ -91,7 +121,8 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
     await page.waitForFunction(() => window.__HARNESS_READY === true);
     await page.evaluate(() => { window.initCrm(); });
     await page.waitForSelector('.crm-role-chip');
-    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 3);
+    /* 4 personas en el fixture: 3 leads (Lucia, Diego, Mismo Tel) + Roberto. */
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 4);
 
     const estado = await page.evaluate(() => {
       const active = document.querySelector('.crm-view-switch-btn.is-active');
@@ -122,11 +153,11 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
     expect(estado.activeView).toBe('personas');
     /* Los data-role son los valores de `tipo` de la vista (lead/propietario). */
     expect(estado.chips).toEqual([
-      { role: 'todos', count: '3', active: true },
-      { role: 'lead', count: '2', active: false },
+      { role: 'todos', count: '4', active: true },
+      { role: 'lead', count: '3', active: false },
       { role: 'propietario', count: '1', active: false }
     ]);
-    expect(estado.badges).toEqual({ lead: 2, owner: 1 });
+    expect(estado.badges).toEqual({ lead: 3, owner: 1 });
     expect(estado.kpiLabels).toEqual(['Personas', 'Interesados', 'Propietarios', 'Vínculos']);
     expect(estado.kpiVisible).toBe(4);
     // Los filtros y botones de un rol NO aparecen en la vista unificada.
@@ -142,7 +173,7 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
     await page.goto('/tests/helpers/crm-personas-harness.html');
     await page.waitForFunction(() => window.__HARNESS_READY === true);
     await page.evaluate(() => { window.initCrm(); });
-    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 4);
 
     // Chip Propietarios → sólo el padrón.
     await page.click('.crm-role-chip[data-role="propietario"]');
@@ -158,7 +189,7 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
 
     // Volver a Todos y buscar por nombre en UNA caja (casa a los dos roles).
     await page.click('.crm-role-chip[data-role="todos"]');
-    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 4);
     await page.fill('#crmSearch', 'Diego');
     await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 1);
     const searched = await page.evaluate(() => document.querySelector('.crm-row .crm-client-row strong').textContent.trim());
@@ -190,7 +221,7 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
     await page.goto('/tests/helpers/crm-personas-harness.html');
     await page.waitForFunction(() => window.__HARNESS_READY === true);
     await page.evaluate(() => { window.initCrm(); });
-    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 4);
 
     // Fila de propietario → editOwner (expediente del padrón).
     await page.click('.crm-row[data-kind="propietario"] [data-action="openPersonaFicha"]');
@@ -211,5 +242,42 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
     });
     const panelOpen = await page.evaluate(() => document.getElementById('crmSidePanel').classList.contains('open'));
     expect(panelOpen).toBe(true);
+  });
+
+  test('banner del panel: chip del vínculo confirmado, propuesta del detector y vincular', async ({ page }) => {
+    await page.goto('/tests/helpers/crm-personas-harness.html');
+    await page.waitForFunction(() => window.__HARNESS_READY === true);
+    await page.evaluate(() => { window.initCrm(); });
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 4);
+
+    /* Diego YA tiene vínculo vinculado con Roberto → chip cruzado en su panel
+       (la misma persona en las dos listas se ve desde las dos fichas). */
+    await page.evaluate(() => { window.BH_CRM.open('22222222-2222-2222-2222-222222222222'); });
+    await page.waitForSelector('.crm-persona-banner--link');
+    const chipTxt = await page.evaluate(() => document.querySelector('.crm-persona-banner--link').textContent);
+    expect(chipTxt).toContain('propietario');
+    expect(chipTxt).toContain('Roberto Activo');
+
+    /* 'Mismo Telefono que Roberto' comparte teléfono con Roberto y NO tiene
+       vínculo → el banner PROPONE (nunca vincula solo). */
+    await page.evaluate(() => { window.BH_CRM.close(); window.BH_CRM.open('44444444-4444-4444-4444-444444444444'); });
+    await page.waitForSelector('.crm-persona-banner--suggest');
+    const sugTxt = await page.evaluate(() => document.querySelector('.crm-persona-banner--suggest').textContent);
+    expect(sugTxt).toContain('Roberto Activo');
+    expect(sugTxt).toContain('Vincular');
+
+    /* Confirmar el vínculo: upsert en persona_links + la propuesta se
+       convierte en chip (el par queda resuelto y no se vuelve a proponer). */
+    await page.click('.crm-persona-banner--suggest [data-persona-vincular]');
+    await page.waitForSelector('.crm-persona-banner--link');
+    const upserts = await page.evaluate(() =>
+      (window.__HARNESS_LOG || []).filter((e) => e.table === 'persona_links' && e.op === 'upsert').length);
+    expect(upserts).toBeGreaterThan(0);
+
+    /* Y el chip del expediente del propietario lo consume admin-propietarios:
+       aquí sólo se verifica que la fila de persona_links quedó vinculado. */
+    const linked = await page.evaluate(() =>
+      (window.__HARNESS_LOG || []).some((e) => e.table === 'persona_links'));
+    expect(linked).toBe(true);
   });
 });

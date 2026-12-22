@@ -3272,6 +3272,7 @@ function esc(s) {
           }
         }
       }
+      const wasNew = !editingLeadId;
       let savedLeadId = editingLeadId;
       if (editingLeadId) {
         await mutate('leads', async () => {
@@ -3289,6 +3290,18 @@ function esc(s) {
         showToast('Lead registrado', 'success');
       }
       await linkLeadProperty(savedLeadId, data.property_id);
+
+      /* Idea 1, paso 3 (22/12/2026): sugerencia lead↔propietario tras el ALTA
+         manual (nunca en edición). Nunca automática: el detector propone y el
+         agente confirma con el diálogo. Best-effort: un fallo del detector no
+         afecta el alta (el lead ya quedó guardado y el toast ya salió). */
+      if (wasNew && savedLeadId && window.BH_CRM && window.BH_CRM.suggestOwnerLinkForLead) {
+        try {
+          await window.BH_CRM.suggestOwnerLinkForLead({
+            id: savedLeadId, full_name: data.full_name, phone: data.phone, whatsapp: data.whatsapp
+          });
+        } catch (e) { console.warn('[persona-link]', e && e.message); }
+      }
 
       closeModal('leadModal');
       loadCRM(); // delega en el nuevo módulo si está cargado

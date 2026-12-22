@@ -148,6 +148,12 @@ function esc(s) {
   if (s === null || s === undefined) return '';
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
+/* Wrapper del escAttr global (BHUtils) con el mismo fallback de esc(): los
+   atributos data-* del banner de persona (Idea 1, paso 3) llevan ids. */
+function escAttr(s) {
+  if (window.BHUtils && typeof window.BHUtils.escAttr === 'function') return window.BHUtils.escAttr(s);
+  return esc(s);
+}
 function safeCssUrl(u) {
   if (window.BHUtils && typeof window.BHUtils.safeCssUrl === 'function') return window.BHUtils.safeCssUrl(u);
   return '';
@@ -843,6 +849,229 @@ function bindPersonaPaging(c) {
       e.stopPropagation();
       _page = parseInt(this.dataset.page, 10) || 1;
       loadPersonas();
+    });
+  });
+}
+
+/* -- Detector y vínculo lead ↔ propietario (Idea 1, paso 3, 22/12/2026) --
+   La MISMA persona puede existir en las dos tablas (medido el 14/12: 2 cruces
+   posibles entre 167 personas). El detector compara el teléfono normalizado
+   (normalizeArPhone — el mismo que el dedup del alta) contra los propietarios
+   VISIBLES (la RLS de owners manda: un broker nunca ve un propietario ajeno).
+
+   REGLA DURO: NUNCA hay vinculación automática silenciosa. Los 2 cruces
+   medidos tienen nombres DISTINTOS (pueden ser familiares): el sistema
+   propone, un humano confirma (diálogo en el alta, banner en el panel). Lo
+   descartado queda trazado en persona_links y NO se vuelve a proponer. */
+var _ownerPhoneIndex = null;
+
+function _phoneKeys(phone, whatsapp) {
+  return [normalizeArPhone(phone), normalizeArPhone(whatsapp)].filter(Boolean);
+}
+
+async function _loadOwnerPhoneIndex(force) {
+  if (_ownerPhoneIndex && !force) return _ownerPhoneIndex;
+  try {
+    var r = await db().from('owners').select('id, full_name, phone, whatsapp, status').is('deleted_at', null);
+    _ownerPhoneIndex = (r.data || []).map(function (o) {
+      return { owner: o, keys: _phoneKeys(o.phone, o.whatsapp) };
+    }).filter(function (x) { return x.keys.length > 0; });
+  } catch (e) {
+    _ownerPhoneIndex = [];
+    if (window.__BH && window.__BH.logError) window.__BH.logError('CRM owner phone index:', e);
+  }
+  return _ownerPhoneIndex;
+}
+
+async function _findOwnerMatch(lead) {
+  var idx = await _loadOwnerPhoneIndex();
+  var keys = _phoneKeys(lead.phone, lead.whatsapp);
+  if (!keys.length) return null;
+  for (var i = 0; i < idx.length; i++) {
+    for (var j = 0; j < idx[i].keys.length; j++) {
+      if (keys.indexOf(idx[i].keys[j]) !== -1) return idx[i].owner;
+    }
+  }
+  return null;
+}
+
+async function _getPersonaLinks(leadId) {
+  try {
+    var r = await db().from('persona_links').select('lead_id, owner_id, status, note').eq('lead_id', leadId);
+    return r.data || [];
+  } catch (e) { return []; }
+}
+
+/* Escritura del vínculo: upsert sobre el UNIQUE (lead_id, owner_id) — el mismo
+   par nunca se duplica; 'descartado' silencia la propuesta futura. Al confirmar
+   deja traza en AMBAS fichas (actividad del lead + timeline del propietario);
+   las trazas son best-effort: el vínculo ya quedó guardado. */
+async function _setPersonaLink(leadId, ownerId, status, note, leadName) {
+  var uid = null;
+  try {
+    var u = await db().auth.getUser();
+    uid = (u && u.data && u.data.user && u.data.user.id) || null;
+  } catch (_) { /* sin sesión legible: created_by queda null */ }
+  var r = await db().from('persona_links').upsert(
+    [{ lead_id: leadId, owner_id: ownerId, status: status, note: note || null, created_by: uid }],
+    { onConflict: 'lead_id,owner_id' }
+  );
+  if (r.error) throw new Error(r.error.message);
+  if (status === 'vinculado') {
+    var ownerName = 'propietario';
+    try {
+      var or = await db().from('owners').select('full_name').eq('id', ownerId).maybeSingle();
+      if (or.data && or.data.full_name) ownerName = or.data.full_name;
+    } catch (_) { /* best-effort */ }
+    try {
+      await db().from('lead_activities').insert([{
+        lead_id: leadId, activity_type: 'note',
+        title: 'Vínculo lead↔propietario',
+        description: 'Teléfono coincide con el propietario ' + ownerName + ': la misma persona está en las dos listas (persona_links).'
+      }]);
+    } catch (e) { /* best-effort: la traza no bloquea el vínculo */ }
+    try {
+      await db().from('owner_timeline_entries').insert([{
+        owner_id: ownerId, type: 'note',
+        text: 'Consulta vinculada: el lead "' + (leadName || 'sin nombre') + '" coincide por teléfono con este propietario (persona_links).',
+        created_by: uid
+      }]);
+    } catch (e) { /* best-effort */ }
+  }
+  return true;
+}
+
+/* Alta manual del lead (admin-app.js lo llama tras el INSERT): propone el
+   vínculo si el teléfono coincide con un propietario visible. Devuelve true si
+   quedó vinculado. Nunca falla el alta: el llamador envuelve en try/catch. */
+async function suggestOwnerLinkForLead(lead) {
+  var idx = await _loadOwnerPhoneIndex(true);
+  var keys = _phoneKeys(lead.phone, lead.whatsapp);
+  if (!keys.length || !idx.length) return false;
+  var hit = null;
+  for (var i = 0; i < idx.length && !hit; i++) {
+    for (var j = 0; j < idx[i].keys.length; j++) {
+      if (keys.indexOf(idx[i].keys[j]) !== -1) { hit = idx[i].owner; break; }
+    }
+  }
+  if (!hit) return false;
+  var ok = false;
+  if (window.__BH && typeof window.__BH.showConfirmDialog === 'function') {
+    ok = await window.__BH.showConfirmDialog({
+      title: '¿Misma persona?',
+      message: 'El teléfono de ' + (lead.full_name || 'este lead') + ' coincide con el del propietario ' + hit.full_name + '.\n\n¿Vincularlo a su ficha de propietario? (Se anota en ambas fichas; no se borra nada.)',
+      confirmText: 'Vincular',
+      cancelText: 'No vincular'
+    });
+  }
+  if (!ok) return false;
+  await _setPersonaLink(lead.id, hit.id, 'vinculado', 'Confirmado en el alta manual del lead', lead.full_name);
+  toast('Lead vinculado al propietario ' + hit.full_name + '.', 'success');
+  return true;
+}
+
+/* -- Banner del panel del lead: chip de vínculo confirmado o propuesta -- */
+function _leadPropIds(lead) {
+  return db().from('lead_properties').select('property_id').eq('lead_id', lead.id).then(function (r) {
+    var ids = (r.data || []).map(function (x) { return x.property_id; }).filter(Boolean);
+    if (lead.property_id && ids.indexOf(lead.property_id) === -1) ids.push(lead.property_id);
+    return ids;
+  }, function () { return lead.property_id ? [lead.property_id] : []; });
+}
+
+function renderPersonaBannerAsync(panel, lead, linksRes) {
+  if (!panel || !lead) return;
+  /* Acepta array (_getPersonaLinks) o {data} (shape de una query cruda). */
+  var links = Array.isArray(linksRes) ? linksRes : ((linksRes && linksRes.data) || []);
+  var linked = null;
+  for (var i = 0; i < links.length; i++) {
+    if (links[i].status === 'vinculado') { linked = links[i]; break; }
+  }
+  Promise.all([
+    _findOwnerMatch(lead),
+    linked
+      ? db().from('owners').select('id, full_name, status').eq('id', linked.owner_id).maybeSingle().then(function (r) { return r.data || null; }, function () { return null; })
+      : Promise.resolve(null),
+    _leadPropIds(lead)
+  ]).then(function (r) {
+    var match = r[0];
+    var linkedOwner = r[1];
+    var propIds = r[2] || [];
+    /* ¿El match es DUEÑO de alguna propiedad que consulta el lead? (el "al
+       revés": al vincular, la consulta queda anotada en su ficha). */
+    var matchOwnsLeadProp = null;
+    if (match && propIds.length) {
+      db().from('properties').select('id, owner_id, property_code').in('id', propIds).then(function (pr) {
+        var own = (pr.data || []).some(function (p) { return p.owner_id === match.id; });
+        renderPersonaBanner(panel, lead, links, linked, linkedOwner, match, own ? (pr.data || []).filter(function (p) { return p.owner_id === match.id; })[0] : null);
+      }, function () {
+        renderPersonaBanner(panel, lead, links, linked, linkedOwner, match, null);
+      });
+      return;
+    }
+    renderPersonaBanner(panel, lead, links, linked, linkedOwner, match, null);
+  }).catch(function (e) {
+    if (window.__BH && window.__BH.logError) window.__BH.logError('CRM persona banner:', e);
+  });
+}
+
+function renderPersonaBanner(panel, lead, links, linked, linkedOwner, match, matchProp) {
+  var body = panel.querySelector('.crm-side-body');
+  if (!body) return;
+  var old = body.querySelector('.crm-persona-banner');
+  if (old) old.remove();
+  var html = '';
+  if (linked && linkedOwner) {
+    /* Chip cruzado: la persona también está en el padrón → abrir su ficha. */
+    html = '<div class="crm-persona-banner crm-persona-banner--link">' +
+      '<i class="fas fa-user-tie"></i>' +
+      '<span>También es <strong>propietario</strong>: ' +
+      '<button type="button" class="crm-persona-linkbtn" data-persona-owner="' + escAttr(linkedOwner.id) + '">' + esc(linkedOwner.full_name || 'propietario') + '</button>' +
+      ' — abrir su ficha</span></div>';
+  } else if (match && !links.some(function (l) { return l.owner_id === match.id; })) {
+    /* Propuesta: el teléfono coincide y el par nunca se resolvió. */
+    html = '<div class="crm-persona-banner crm-persona-banner--suggest">' +
+      '<i class="fas fa-user-plus"></i>' +
+      '<div class="crm-persona-suggest-txt">' +
+      '<span><strong>¿No es este el propietario ' + esc(match.full_name || '—') + '?</strong> El teléfono del lead coincide con el suyo.</span>' +
+      (matchProp ? '<span class="crm-persona-suggest-prop">Además es dueño de la propiedad que consulta (' + esc(matchProp.property_code || 'sin código') + '): al vincular, la consulta queda anotada en su ficha de propietario.</span>' : '') +
+      '<div class="crm-persona-actions">' +
+      '<button type="button" class="crm-persona-linkbtn" data-persona-vincular="' + escAttr(match.id) + '">Vincular</button>' +
+      '<button type="button" class="crm-persona-dismiss" data-persona-descartar="' + escAttr(match.id) + '">No es la misma persona</button>' +
+      '</div></div></div>';
+  }
+  if (!html) return;
+  body.insertAdjacentHTML('afterbegin', html);
+  var banner = body.querySelector('.crm-persona-banner');
+  banner.querySelectorAll('[data-persona-owner]').forEach(function (b) {
+    b.addEventListener('click', function () { openOwners(b.dataset.personaOwner); });
+  });
+  banner.querySelectorAll('[data-persona-vincular]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      var ownerId = this.dataset.personaVincular;
+      this.disabled = true;
+      try {
+        await _setPersonaLink(lead.id, ownerId, 'vinculado', 'Confirmado por el agente en el panel del lead', lead.full_name);
+        toast('Vínculo confirmado: la misma persona en las dos listas.', 'success');
+        var fresh = await _getPersonaLinks(lead.id);
+        renderPersonaBannerAsync(panel, lead, { data: fresh });
+      } catch (e) {
+        this.disabled = false;
+        toast('No se pudo vincular: ' + e.message, 'error');
+      }
+    });
+  });
+  banner.querySelectorAll('[data-persona-descartar]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      var ownerId = this.dataset.personaDescartar;
+      this.disabled = true;
+      try {
+        await _setPersonaLink(lead.id, ownerId, 'descartado', 'Descartado por el agente en el panel del lead', lead.full_name);
+        banner.remove();
+      } catch (e) {
+        this.disabled = false;
+        toast('No se pudo descartar: ' + e.message, 'error');
+      }
     });
   });
 }
@@ -3118,7 +3347,10 @@ function openDetailPanel(id) {
 
   Promise.all([getLeadFull(id), getLeadActivities(id), getLeadProps(id), getLeadVisits(id), getLeadTasks(id), getLeadSurveys(id),
     db().from('properties').select('id, title, property_code, zone, property_type, rooms, price_usd, price_currency, status, is_published, image_urls, deleted_at').eq('is_published', true).is('deleted_at', null),
-    db().from('lead_offers').select('id, lead_id, property_id, offer_type, amount, currency, counterparty, status, conditions, created_at, updated_at').eq('lead_id', id).order('created_at', { ascending: false }).limit(10)
+    db().from('lead_offers').select('id, lead_id, property_id, offer_type, amount, currency, counterparty, status, conditions, created_at, updated_at').eq('lead_id', id).order('created_at', { ascending: false }).limit(10),
+    /* Idea 1, paso 3: vínculos lead↔propietario del panel (chip o propuesta).
+       Best-effort: si la tabla no está o RLS rechaza, _getPersonaLinks = []. */
+    _getPersonaLinks(id)
   ])
     .then(function (results) {
       var leadRes = results[0];
@@ -3159,10 +3391,13 @@ function openDetailPanel(id) {
                 price_currency: pr.data.price_currency || null
               }].concat(props);
             }
-            renderSide(panel, lead, activities, props, visits, tasks, surveys, matches, offers); return null;
+            renderSide(panel, lead, activities, props, visits, tasks, surveys, matches, offers);
+            renderPersonaBannerAsync(panel, lead, results[8]);
+            return null;
           });
       }
       renderSide(panel, lead, activities, props, visits, tasks, surveys, matches, offers);
+      renderPersonaBannerAsync(panel, lead, results[8]);
       return null;
     })
     .catch(function (e) { toast('Error al cargar prospecto: ' + e.message, 'error'); closeDetailPanel(); });
@@ -5937,7 +6172,10 @@ async function openDuplicados() {
    de tareas de admin-crm-tasks.js crea tareas y debe recalcular
    `leads.next_followup_at` (si no, el lead queda fuera de la cola de
    seguimientos: caso medido con el lead "Lucrecia"). */
-window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, refreshOwners: function () { return _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
+window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, refreshOwners: function () { return _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView,
+  /* Idea 1, paso 3 (22/12/2026): el detector/vínculo lo consume admin-app.js
+     (alta manual de lead) y admin-propietarios.js (chips del expediente). */
+  suggestOwnerLinkForLead: suggestOwnerLinkForLead, personaLinksFor: _getPersonaLinks, stageLabel: function (s) { var st = normalizeStage(s || 'nuevo'); return STATUS_LABELS[st] || st; }, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
 
 /* --- Generación de token portal desde CRM (en modo propietarios) --- */
 (function () {
