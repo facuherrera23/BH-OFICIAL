@@ -64,23 +64,24 @@
 
 > Cifras medidas **contra producción** el **15/12/2026** (SQL de sólo lectura vía MCP) y **contra el repo**
 > (conteo de archivos); tras la migración `property_co_owners_portal` (18/12/2026) se re-verificaron
-> tablas/policies/RLS. Este bloque es la referencia única: el guard `tests/readme-freshness.spec.js`
-> falla si el README declara un número que ya no coincide con el repo.
+> tablas/policies/RLS, y **re-verificado el 22/12/2026** tras `crm_personas_unificadas` (+1 tabla
+> `persona_links`, +4 policies, +1 vista `security_invoker`). Este bloque es la referencia única: el guard
+> `tests/readme-freshness.spec.js` falla si el README declara un número que ya no coincide con el repo.
 
 | Métrica | Valor real | Cómo se midió |
 |---|---|---|
-| Tablas en el esquema `public` | **95** (94 tablas + `audit_log`, que ahora es **particionada**) | `information_schema.tables` + `pg_class` |
-| Tablas con RLS | **95 / 95** (100 %) | `relrowsecurity` |
-| Políticas RLS | **151** | `pg_policies` |
+| Tablas en el esquema `public` | **96** (`information_schema.tables` BASE TABLE: 95 anteriores + `persona_links`; incluye el padre particionado `audit_log` — `pg_class` relkind `r` suma 95 porque el padre es `p`) | `information_schema.tables` + `pg_class` |
+| Tablas con RLS | **96 / 96** (100 %) | `relrowsecurity` |
+| Políticas RLS | **157** | `pg_policies` |
 | Tablas "club service_role" (RLS ON, 0 policies) | **23** | lista exacta abajo |
 | Funciones en `public` | **201** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
-| Vistas con `security_invoker=true` | 4 | `pg_class.reloptions` |
+| Vistas con `security_invoker=true` | **5** (las 4 anteriores + `crm_personas`, 22/12/2026) | `pg_class.reloptions` |
 | Crons `pg_cron` | **43 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **67** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (66 del repo — `convert-image` está excluida del deploy — + 7 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback` y, desde el 20/12/2026, `zernio-webhook-test` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
-| Migraciones SQL | **232** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **234** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **117** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12**) (+ 8 unitarios `node --test` + 19 harnesses browser) | `tests/` |
 | Suite E2E | **1.463 passed · 3 skipped · 0 failed** (1.466 tests, corrida completa del 19/12/2026 — incluye el guard de la auditoría global) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
@@ -560,7 +561,7 @@ Los usuarios se crean desde el propio panel (**Usuarios & Permisos**) mediante l
 
 ## 🗄️ Base de datos
 
-PostgreSQL gestionado por Supabase. **94 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con 149 políticas RLS (verificado contra producción el **12/12/2026** vía SQL de sólo lectura: `pg_class` + `pg_policies`; además **43 jobs de `pg_cron` activos**, **152 funciones** en `public` —18 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
+PostgreSQL gestionado por Supabase. **96 tablas en el esquema `public`, todas con RLS activada (100 % de cobertura)** con **157** políticas RLS (verificado contra producción el **22/12/2026** vía SQL de sólo lectura: `information_schema` + `pg_class` + `pg_policies`; además **43 jobs de `pg_cron` activos**, **201 funciones** en `public` —18 de ellas `SECURITY DEFINER` ejecutables por `anon`—, y **17 tablas** en la publicación `supabase_realtime`).
 
 > ⚠️ El conteo de 94 incluye `audit_log`, que desde el 17/11/2026 es una **tabla particionada** (padre +
 > 7 particiones mensuales + `audit_log_default`) y las 4 tablas de archivo `*_archive`. Ver
@@ -660,10 +661,10 @@ erDiagram
 
 ### Tablas por dominio
 
-> Catálogo **exhaustivo** de las **94 tablas** del esquema `public` verificadas en producción el 12/12/2026.
+> Catálogo **exhaustivo** de las **96 tablas** del esquema `public` verificadas en producción el 22/12/2026.
 > La columna "Policies" es el número real de `pg_policies` por tabla (0 = tabla club "sólo `service_role`").
 
-#### 🏢 Núcleo de negocio (26)
+#### 🏢 Núcleo de negocio (27)
 
 | Tabla | Policies | Descripción |
 |---|---|---|
@@ -683,6 +684,7 @@ erDiagram
 | `owner_notifications` | 2 | Notificaciones dirigidas al propietario (email/WhatsApp) |
 | `document_requirements` | 1 | Requisitos documentales por tipo de operación |
 | `leads` | 4 | Pipeline CRM: `source`, `stage` (enum `lead_stage`), `full_name`/`phone`/`email`, `preferred_contact_method`, `assigned_to`, `consent_at`, `next_followup_at` |
+| `persona_links` | 4 | Vínculo lead ↔ propietario (CRM unificado, Idea 1 del 22/12/2026): `lead_id`+`owner_id` UNIQUE, `status` ∈ `propuesto`/`vinculado`/`descartado`, `note`, `created_by`. RLS: lectura/escritura sólo para quien ve el lado `owners` del vínculo (la subconsulta recursa la RLS: hereda `owners_select` exacto); DELETE sólo `super_admin`. La capa de lectura de la lista unificada es la vista `crm_personas` |
 | `lead_activities` | 3 | Timeline del lead (`created_by`, no `user_id`) |
 | `lead_properties` | 3 | Vinculación lead ↔ propiedad (incluye propiedades extra de ML) |
 | `lead_offers` | 3 | Ofertas/contraofertas del deal room (`status`: pending/accepted/rejected, `counterparty`) |
@@ -841,8 +843,9 @@ erDiagram
 
 ### Vistas
 
-**En producción (4, todas con `security_invoker = true`)**: `purge_audit_log`, `supervision_anomalies_recent`,
-`staff_profiles_view`, `staff_agents_view`.
+**En producción (5, todas con `security_invoker = true`)**: `purge_audit_log`, `supervision_anomalies_recent`,
+`staff_profiles_view`, `staff_agents_view` y `crm_personas` (22/12/2026: leads + owners vivos con columna
+`tipo`, la capa de lectura de la lista unificada del CRM; sólo SELECT por contrato).
 
 **Declaradas en las migraciones del repo pero sin aplicar en producción (7)**: `daily_user_activity`,
 `daily_module_activity`, `open_alerts_by_user`, `alerts_by_module`, `my_assigned_alerts`,
@@ -861,6 +864,7 @@ erDiagram
 | `visits` | `SELECT/UPDATE` anónimo por `confirmation_token`; el **agente asignado al lead** también ve y gestiona las visitas de ese lead (handoff del 01/12/2026); `DELETE` sólo `super_admin` |
 | `visit_surveys` | `SELECT` a authenticated; `INSERT/UPDATE` solo agente del lead o super_admin; público **solo** vía RPC por token (ver sección Encuesta) |
 | `owners` | `SELECT` super_admin/broker; `INSERT/UPDATE/DELETE` solo super_admin |
+| `persona_links` | Lectura/escritura sólo para quien ve el lado `owners` del vínculo (hereda `owners_select` por recursión de RLS); DELETE sólo `super_admin` |
 | `tasaciones` | Solo `authenticated` y `service_role` (sin acceso anónimo) |
 | `portal_settings` | Lectura solo autenticada (sin fuga de secretos) |
 | `zernio_config` | 3 policies gated: `key='api_key'` y `role='super_admin'` → el `sync_secret` queda inaccesible para `authenticated` |
@@ -1217,7 +1221,7 @@ El permiso se resuelve con `profiles.role` (enum `user_role`):
 
 ## 🔒 Seguridad
 
-- **RLS en las 94 tablas (100 %)** y **149 policies**; lectura pública solo donde corresponde.
+- **RLS en las 96 tablas (100 %)** y **157 policies**; lectura pública solo donde corresponde.
 - **Hardening de funciones**: `search_path` fijo (`SET search_path = ''`), `REVOKE ALL` a `PUBLIC`, `anon` y `authenticated` en toda función nueva + `GRANT` explícitos al invocador real. Hoy: **152 funciones** en `public`, de las cuales **18** son `SECURITY DEFINER` ejecutables por `anon` (16 RPC por token del portal/encuesta/visitas + `compute_lead_score`/`notify_new_lead`, triggers sobre `leads` — tabla anon-writable) y **89** `SECURITY DEFINER` **sin** acceso para `anon`.
 - **⚠️ `SECURITY DEFINER` + `search_path` mutable = fuga de datos**: todo `CREATE FUNCTION` nuevo nace con `EXECUTE TO PUBLIC` por defecto (y `ALTER DEFAULT PRIVILEGES` le da también a `anon`/`authenticated`) → hay que **revocar los tres roles explícitamente** en la misma migración. Guard: `tests/security.spec.js` + re-escaneo del advisor de Supabase.
 - **XSS**: `esc()` obligatorio antes de todo `innerHTML`; `safeUrl` / `safeImageUrl` / `safeCssUrl` para atributos; `sanitizeRichText` con allowlist estricta para el CMS. Guards de regresión en `tests/security.spec.js` (CSP por página, cero handlers inline en admin, delegación `data-action`, sin secretos en `config.js`).
@@ -1294,6 +1298,34 @@ Un solo campo en el alta: **tipo de cliente**; la **operación se deriva** de é
 6. **Siguiente mejor acción** (`siguientesAccionesDe`): tarjeta al tope de la ficha del lead que sugiere hasta 3 acciones por prioridad (sin dueño → tarea vencida → ML sin responder → sin contacto → visita próxima → contacto viejo → sugerencias → tarea nueva) y cada botón ejecuta un flujo que ya existía (`openVisitModal`, `CrmTasks.showTaskForm`, `markLeadContacted`, asignación, WhatsApp). Behavioral de la prioridad en `tests/siguiente-accion.spec.js`.
 7. **WhatsApp deja rastro**: el botón `wa.me` de la ficha era el único canal sin registro (plantilla, campaña y encuesta sí registraban). Ahora cada apertura se loguea en `lead_activities` con la propiedad vinculada — fire-and-forget: el chat se abre igual aunque falle el insert.
 8. **Conversión por origen** (`conversion_por_origen(p_dias)`): RELA 69% de supervivencia vs ML 21.7% vs GVAmax 6.1% (365 días) — la señal de dónde conviene buscar, antes sólo en el digest del lunes. Overlay con toggle 7/30/90; clamp de días `GREATEST(LEAST(x,365),1)` en el orden CORRECTO (la inversa era el bug de `bh_web_metrics` que ignoraba el parámetro).
+
+### 🧑‍🤃‍ Personas unificadas — una sola lista (Idea 1, 22/12/2026)
+
+> Pedido del dueño sobre `docs/UNIFICAR-LEADS-PROPIETARIOS-20261214.md` (Opción A + bonus D). **Cero cambios de
+> datos**: `leads` y `owners` siguen vivos donde están; esto es una capa de LECTURA + un vínculo explícito.
+
+- **Vista `crm_personas`** (`WITH (security_invoker = true)`, migración `20261222000001`): leads + owners vivos con
+  columna `tipo` (`lead`/`propietario`) y las columnas de display (nombre, teléfono, email, etapa, origen, estado
+  comercial, exclusividad, agente, timestamps). `security_invoker` es obligatorio: la vista hereda las DOS reglas de
+  RLS tal cual (owners SELECT acotado a super_admin/broker, leads SELECT abierto) — verificado en producción el
+  22/12: como super_admin ve **172 filas** (146 leads + 26 owners), como `anon` recibe **42501**, y los contadores
+  casan con las tablas base (146/146 y 26/26). Sólo SELECT por contrato (la migración `20261222000002` corrigió que
+  los `ALTER DEFAULT PRIVILEGES` de Supabase habían dejado INSERT/UPDATE/DELETE a `authenticated` en la vista).
+- **Tabla `persona_links`**: vínculo lead ↔ propietario con estado `propuesto` (sugerencia del sistema esperando
+  confirmación) / `vinculado` (confirmado por un humano) / `descartado` (no se vuelve a proponer); UNIQUE
+  (lead_id, owner_id). **Nunca hay vinculación automática silenciosa**: los 2 cruces medidos el 14/12 tienen nombres
+  distintos (pueden ser familiares), así que el vínculo siempre lo confirma una persona.
+- **Detección** (mismo patrón que el dedup del alta de leads): teléfono normalizado con
+  `BH_CRM.normalizeArPhone` + comparación en memoria contra los propietarios visibles. Puntos: diálogo al crear un
+  lead a mano en el CRM, banner de sugerencia al abrir el panel del lead ("Vincular / Descartar"), y chips cruzados
+  en las dos fichas ("También es propietario / También es interesado") cuando existe un vínculo confirmado.
+- **Al revés (consulta de un propietario por su propiedad)**: la ingesta pública NO se toca (un match por teléfono
+  solo no puede borrar el pipeline de la persona: el lead se crea igual con su SLA/tareas); lo que hace el sistema es
+  avisar en el panel del lead que la consulta es sobre una propiedad del propietario X y, al confirmar el vínculo,
+  anotar la consulta en su ficha de propietario. Decisión registrada el 22/12/2026 (ver also
+  [Changelog](#-changelog)).
+- **Reversible**: `DROP VIEW crm_personas` + `DROP TABLE persona_links` y nada más; ningún dato de `leads`/`owners`
+  se tocó en ningún paso.
 
 ### 🚑 P0 + P1 del CRM (2026-11-27 — del diagnóstico de fallas del sistema)
 
