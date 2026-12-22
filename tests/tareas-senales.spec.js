@@ -13,14 +13,20 @@ test.describe('Tareas vencidas / próximas 24h — sistema de señales', () => {
     expect(html).toContain('<option value="vencen_24">');
   });
 
-  test('admin-crm.js: botón toggle del modo con señal de la OTRA vista', async ({ request }) => {
+  test('admin-crm.js: switch segmentado con señal de la OTRA vista', async ({ request }) => {
     const js = await (await request.get('/assets/js/admin-crm.js')).text();
     expect(js).toContain('bc.lead_tasks_overdue');
     expect(js).toContain('bc.owner_tasks_overdue');
-    expect(js).toContain('crm-toggle--alert');
-    expect(js).toContain("venc.' : (otherSoon > 0 ? ' · ' + otherSoon + ' próx.' : '')");
-    // Tooltip del botón:
-    expect(js).toContain("tareas de leads vencidas");
+    /* Idea 1 (22/12/2026): el toggle binario Leads↔Propietarios pasó a un
+       switch segmentado de 3 vistas (personas/leads/owners). La señal de
+       tareas vencidas sigue viva: el punto rojo vive en el segmento que NO
+       está activo (crm-switch-dot), leyendo el mismo cache del sidebar. */
+    expect(js).toContain('crm-switch-dot');
+    expect(js).toContain("if (v === 'leads' && !leadsMode) count = bc.lead_tasks_overdue || 0;");
+    expect(js).toContain("if (v === 'owners' && !ownersMode) count = bc.owner_tasks_overdue || 0;");
+    // El toggle viejo ya no existe (ni su clase ni su id):
+    expect(js).not.toContain('crm-toggle--alert');
+    expect(js).not.toContain('crmModeToggle');
   });
 
   test('admin-crm.js: KPIs con conteo de tareas vencidas y próximas 24h (leads + owners)', async ({ request }) => {

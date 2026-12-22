@@ -127,7 +127,7 @@ test.describe('Mi bandeja — lo que hay que atender hoy', () => {
     expect(crmSrc).toContain('window.__BH.lastBadgeCounts.mi_bandeja');
     // Se cablea en init + _syncHeader (mostrar sólo en modo leads) + export.
     expect(crmSrc).toContain("bandejaBtn.addEventListener('click', openBandeja);");
-    expect(crmSrc).toContain("if (bandejaBtn) bandejaBtn.style.display = ownersMode ? 'none' : '';");
+    expect(crmSrc).toContain("if (bandejaBtn) bandejaBtn.style.display = leadsMode ? '' : 'none';");
     expect(crmSrc).toContain('openBandeja: openBandeja');
     // Y el contador se pinta también en loadLeads (fresca con cada refresh).
     expect(crmSrc).toContain('pintarBadgeBandeja(); /* contador del botón con el cache del sidebar RPC */');

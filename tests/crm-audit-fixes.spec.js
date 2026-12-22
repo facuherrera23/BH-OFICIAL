@@ -15,11 +15,13 @@ const ROOT = path.resolve(__dirname, '..');
 const crmSrc = fs.readFileSync(path.join(ROOT, 'assets', 'js', 'admin-crm.js'), 'utf8');
 
 test.describe('CRM — fixes auditoría 2026-12-19 (C1-C10)', () => {
-  test('C1: las 3 búsquedas sanitizan , ( ) para el or() de PostgREST', () => {
+  test('C1: las búsquedas sanitizan , ( ) para el or() de PostgREST', () => {
     // OJO: los paréntesis del character class van ESCAPADOS en el regex del guard
     // (sin escape serían grupos de captura y el match daría falso 0).
     const hits = crmSrc.match(/replace\(\/\[,\(\)\]\/g, ' '\)/g) || [];
-    expect(hits.length).toBe(3); // leads + owners + propiedades del panel
+    // 4 búsquedas: leads + owners + propiedades del panel + la unificada de
+    // personas (Idea 1, 22/12/2026 — PERSONA_SEARCH_FIELDS).
+    expect(hits.length).toBe(4);
     // La decisión documentada de CONSERVAR `_` (wildcard de emails con guión bajo,
     // FIX 2026-10-21) se mantiene: solo se agregaron , ( ).
     expect(crmSrc).toContain("replace(/[%]/g, ' ')");

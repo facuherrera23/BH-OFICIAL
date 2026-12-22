@@ -91,8 +91,9 @@ test.describe('P1-8 — "Mi día" (las 3 acciones más urgentes)', () => {
     // 28/11: la bandeja sigue con visión global; el Dashboard pasa p_solo_propio.
     expect(crmSrc).toContain("db().rpc('mi_dia', soloPropio ? { p_solo_propio: true } : {})");
     expect(crmSrc).toContain("miDiaBtn.addEventListener('click', openMiDia);");
-    // Sólo en el modo leads (es la agenda del agente, no de los propietarios).
-    expect(crmSrc).toContain("if (miDiaBtn) miDiaBtn.style.display = ownersMode ? 'none' : '';");
+    // Sólo en el modo leads (es la agenda del agente, no de los propietarios ni
+    // de la vista unificada): desde la Idea 1 (22/12/2026) se ancla a leadsMode.
+    expect(crmSrc).toContain("if (miDiaBtn) miDiaBtn.style.display = leadsMode ? '' : 'none';");
     // Expuesta para los demás módulos.
     expect(crmSrc).toContain('openMiDia: openMiDia');
   });

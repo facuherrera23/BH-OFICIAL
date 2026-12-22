@@ -70,7 +70,7 @@ test.describe('Cierre de día — front', () => {
     expect(html).toContain('id="dashCierreDiaSub"');
     expect(html).toContain('data-action="openCierreDiaPanel"');
     expect(crm).toContain('cierreBtn.addEventListener(\'click\', openCierreDia);');
-    expect(crm).toContain("if (cierreBtn) cierreBtn.style.display = ownersMode ? 'none' : '';");
+    expect(crm).toContain("if (cierreBtn) cierreBtn.style.display = leadsMode ? '' : 'none';");
     expect(crm).toContain('openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel');
     expect(app).toContain('window.adminApp.openCierreDiaPanel = function () {');
     expect(app).toContain("window.BH_CRM.openCierreDia === 'function'");

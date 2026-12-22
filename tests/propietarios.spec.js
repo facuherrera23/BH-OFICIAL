@@ -13,8 +13,12 @@ test.describe('Propietarios — padrón dentro del CRM (post-migración)', () =>
     expect(html).not.toContain('id="sideBadgeOwners"');
     expect(html).not.toContain('id="ownersTableBody"');
     expect(html).not.toContain('id="ownerSearchInput"');
-    // El acceso por CRM sigue completo:
-    expect(html).toContain('id="crmModeToggle"');
+    // El acceso por CRM sigue completo (switch segmentado de vistas desde la
+    // Idea 1 del 22/12/2026: personas/leads/owners reemplaza al toggle viejo):
+    expect(html).toContain('id="crmViewSwitch"');
+    expect(html).toContain('data-view="personas"');
+    expect(html).toContain('data-view="leads"');
+    expect(html).toContain('data-view="owners"');
     expect(html).toContain('id="btnNewOwnerCrm"');
     expect(html).toContain('id="btnGenerateTokenCrm"');
     expect(html).toContain('id="btnExportOwnersCsvCrm"');

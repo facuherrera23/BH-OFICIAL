@@ -132,6 +132,15 @@ var _ownerTrash = false;
    (_ownerTrash = deleted_at), que es la baja lógica. */
 var _ownerStatusFilter = 'activos';
 var _loadSeq = 0; /* #27: distingue cargas disparadas por init vs deep-links (#tab-leads/owners) */
+/* Personas unificadas (Idea 1, 22/12/2026): tercer modo del CRM ('personas').
+   LEE la vista crm_personas (leads + owners, columna `tipo`); las escrituras
+   siguen yendo a cada tabla por su lado. _personaRoleFilter es el chip
+   Todos/Interesados/Propietarios; _personaCounts alimenta los chips y los KPI
+   neutros del modo. */
+var _personas = [];
+var _personaRoleFilter = 'todos';
+var _personaCounts = { lead: 0, owner: 0, total: 0 };
+var _personaBusy = false;
 
 function $id(id) { return document.getElementById(id); }
 function esc(s) {
@@ -614,6 +623,230 @@ applyOwnerSort();
 }
 
 
+/* -- Personas unificadas (Idea 1, 22/12/2026) --
+   Lee la vista crm_personas (WITH security_invoker = true): la RLS de `leads`
+   y `owners` aplica tal cual (SELECT de owners acotado, SELECT de leads
+   abierto). Paginación server-side igual que los leads; el filtro por rol es
+   el chip; la búsqueda sanitiza C1 ([,()%]) sobre las columnas comunes de las
+   dos tablas. Las escrituras NUNCA pasan por acá: la ficha sigue siendo la de
+   cada tabla (panel lateral del lead / expediente del propietario). */
+var PERSONA_SEARCH_FIELDS = ['full_name', 'email', 'phone', 'whatsapp', 'dni_cuit', 'address', 'notes', 'preferred_zone'];
+
+async function loadPersonas() {
+  /* Guard de modo + anti-ráfaga: el realtime llama refresh() Y refreshOwners()
+     en el mismo tick (admin-app.js); con el flag las dos llamadas convergen en
+     UNA carga (la lista no se refresca dos veces por un solo cambio). */
+  if (_viewMode !== 'personas' || _personaBusy) return;
+  _personaBusy = true;
+  _loadSeq++;
+  var c = $id('crmLeadList');
+  if (!c) { _personaBusy = false; return; }
+  c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);">Cargando personas...</div>';
+  closeDetailPanel();
+  try {
+    var sv = $id('crmSearch');
+    var s = sv && sv.value.trim() ? sv.value.trim().replace(/[%]/g, ' ').replace(/[,()]/g, ' ') : '';
+    var ors = s ? PERSONA_SEARCH_FIELDS.map(function (f) { return f + '.ilike.%' + s + '%'; }).join(',') : '';
+    var applySearch = function (q) { return ors ? q.or(ors) : q; };
+    var cols = 'id, tipo, full_name, phone, email, whatsapp, dni_cuit, address, stage, source, owner_status, exclusive, exclusive_start, exclusive_end, agent_id, next_followup_at, last_contacted_at, created_at';
+    var buildPage = function () {
+      var q = applySearch(db().from('crm_personas').select(cols));
+      if (_personaRoleFilter !== 'todos') q = q.eq('tipo', _personaRoleFilter);
+      return q.order('created_at', { ascending: false }).range((_page - 1) * PAGE_SIZE, _page * PAGE_SIZE - 1);
+    };
+    var buildCount = function (tipo) {
+      var q = applySearch(db().from('crm_personas').select('id', { count: 'exact', head: true }));
+      if (tipo) q = q.eq('tipo', tipo);
+      return q;
+    };
+    var res = await Promise.all([
+      applySearch(db().from('crm_personas').select('id', { count: 'exact', head: true })),
+      buildPage(),
+      buildCount('lead'),
+      buildCount('propietario'),
+      db().from('persona_links').select('id', { count: 'exact', head: true }).eq('status', 'vinculado')
+    ]);
+    var r = res[1];
+    if (r.error) throw new Error(r.error.message);
+    _totalRows = (res[0] && res[0].count) || 0;
+    _totalPages = Math.max(1, Math.ceil(_totalRows / PAGE_SIZE));
+    _personas = r.data || [];
+    _personaCounts.total = _totalRows;
+    _personaCounts.lead = (res[2] && res[2].count) || 0;
+    _personaCounts.owner = (res[3] && res[3].count) || 0;
+    var linksCount = (res[4] && res[4].count) || 0;
+    if (!_personas.length && _page > _totalPages) {
+      _page = _totalPages;
+      r = await buildPage();
+      if (r.error) throw new Error(r.error.message);
+      _personas = r.data || [];
+    }
+    /* Enriquecimiento de la página visible: agente (nombres) + propiedades por
+       fila. Leads: lead_properties ∪ leads.property_id (mismo merge que
+       loadLeads); propietarios: properties.owner_id. Dos queries por página,
+       sin N+1. */
+    _agents.forEach(function (a) { _agentMapById[a.id] = a.full_name; });
+    var leadIds = [];
+    var ownerIds = [];
+    _personas.forEach(function (p) { (p.tipo === 'lead' ? leadIds : ownerIds).push(p.id); });
+    var jobs = [];
+    if (leadIds.length) {
+      jobs.push(db().from('leads').select('id, property_id').in('id', leadIds));
+      jobs.push(db().from('lead_properties').select('lead_id, property_id').in('lead_id', leadIds));
+    }
+    if (ownerIds.length) jobs.push(db().from('properties').select('id, owner_id, property_code, title').in('owner_id', ownerIds).is('deleted_at', null));
+    var jr = await Promise.all(jobs);
+    var directProp = {};
+    if (leadIds.length && jr[0] && jr[0].data) jr[0].data.forEach(function (l) { if (l.property_id) directProp[l.id] = l.property_id; });
+    var linkProps = {};
+    if (leadIds.length && jr[1] && jr[1].data) jr[1].data.forEach(function (lp) {
+      if (!lp || !lp.property_id) return;
+      (linkProps[lp.lead_id] = linkProps[lp.lead_id] || []).push(lp.property_id);
+    });
+    var ownerProps = {};
+    if (ownerIds.length && jr[2] && jr[2].data) jr[2].data.forEach(function (p) {
+      (ownerProps[p.owner_id] = ownerProps[p.owner_id] || []).push(p);
+    });
+    var allPropIds = {};
+    Object.keys(directProp).forEach(function (id) { allPropIds[directProp[id]] = true; });
+    Object.keys(linkProps).forEach(function (lid) { linkProps[lid].forEach(function (pid) { allPropIds[pid] = true; }); });
+    var propsById = {};
+    var pidList = Object.keys(allPropIds);
+    if (pidList.length) {
+      var pr = await db().from('properties').select('id, property_code, title').in('id', pidList);
+      (pr.data || []).forEach(function (p) { propsById[p.id] = p; });
+    }
+    _personas.forEach(function (p) {
+      p.agent_name = _agentMapById[p.agent_id] || null;
+      /* Set (no indexOf en el loop): dedupe preservando el orden de inserción —
+         la propiedad DIRECTA primero, después las vinculadas. */
+      var idSet = new Set();
+      if (p.tipo === 'lead') {
+        if (directProp[p.id]) idSet.add(directProp[p.id]);
+        (linkProps[p.id] || []).forEach(function (pid) { idSet.add(pid); });
+      } else {
+        (ownerProps[p.id] || []).forEach(function (pr2) { idSet.add(pr2.id); });
+      }
+      p.props = Array.from(idSet).map(function (pid) { return propsById[pid]; }).filter(Boolean).slice(0, 3);
+    });
+    renderPersonaList(c);
+    updatePersonaKpis(linksCount);
+    var sub = $id('crmSubtitle');
+    if (sub) sub.textContent = _totalRows + ' personas' + (_personaRoleFilter !== 'todos' ? ' (' + (_personaRoleFilter === 'lead' ? 'interesados' : 'propietarios') + ')' : '') + (s ? ' · filtro' : '');
+  } catch (e) {
+    if (window.__BH && window.__BH.logError) window.__BH.logError('CRM personas load failed:', e);
+    c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--danger);">Error: ' + esc(e.message) + '</div>';
+  } finally {
+    _personaBusy = false;
+  }
+}
+
+function updatePersonaKpis(linksCount) {
+  /* 4 slots neutros (el resto de la fila se oculta vía setKpiLabels): el modo
+     unificado no tiene KPIs por rol — esos viven en sus modos. */
+  setKpiLabels(['Personas', 'Interesados', 'Propietarios', 'Vínculos']);
+  setKpiColors('personas');
+  var el;
+  el = $id('crmKpiTotal'); if (el) el.textContent = _personaCounts.total;
+  el = $id('crmKpiNuevo'); if (el) el.textContent = _personaCounts.lead;
+  el = $id('crmKpiGanados'); if (el) el.textContent = _personaCounts.owner;
+  el = $id('crmKpiPerdidos'); if (el) el.textContent = linksCount;
+}
+
+function renderPersonaList(c) {
+  var chip = function (role, label, count) {
+    var on = _personaRoleFilter === role;
+    return '<button type="button" class="crm-role-chip' + (on ? ' is-active' : '') + '" data-role="' + role + '" aria-pressed="' + on + '">' + label + ' <span class="crm-role-chip-count">' + count + '</span></button>';
+  };
+  var chips = '<div class="crm-role-chips" role="group" aria-label="Filtrar por rol de persona">' +
+    /* Los data-role SON los valores de `tipo` de la vista (lead/propietario):
+       el chip filtra con .eq('tipo', …) directo, sin mapa intermedio. */
+    chip('todos', 'Todos', _personaCounts.total) +
+    chip('lead', 'Interesados', _personaCounts.lead) +
+    chip('propietario', 'Propietarios', _personaCounts.owner) + '</div>';
+  if (!_personas.length) {
+    c.innerHTML = chips + '<div style="padding:40px;text-align:center;color:var(--text-dim);">' +
+      (_personaRoleFilter === 'lead' ? 'No hay interesados con esos filtros.'
+        : _personaRoleFilter === 'propietario' ? 'No hay propietarios con esos filtros.'
+        : 'No hay personas con esos filtros.') + '</div>';
+    bindPersonaChips(c);
+    bindPersonaPaging(c);
+    return;
+  }
+  var rows = '';
+  for (var i = 0; i < _personas.length; i++) {
+    var p = _personas[i];
+    var inits = getInitials(p.full_name);
+    var avColor = getAvatarColor(p.full_name);
+    var isLead = p.tipo === 'lead';
+    var roleBadge = '<span class="crm-role-badge crm-role-badge--' + (isLead ? 'lead' : 'owner') + '">' + (isLead ? 'INTERESADO' : 'PROPIETARIO') + '</span>';
+    var meta = [p.email, p.phone || p.whatsapp].filter(Boolean).join(' · ');
+    var stateCell;
+    if (isLead) {
+      var stage = normalizeStage(p.stage || 'nuevo');
+      stateCell = '<span class="crm-status-badge crm-status-badge--' + stage + '"><span class="crm-status-dot crm-status-dot--' + stage + '"></span>' + (STATUS_LABELS[stage] || stage) + '</span>' +
+        (p.source ? '<div class="crm-meta">' + esc(ORIGIN_LABELS[p.source] || p.source) + '</div>' : '');
+    } else if (p.owner_status === 'inactivo') {
+      stateCell = '<span class="crm-tipo-chip" style="background:rgba(148,163,184,0.16);color:#94a3b8;">DESACTIVADO</span>';
+    } else if (p.exclusive) {
+      stateCell = '<span class="crm-tipo-chip crm-tipo-chip--estado">EXCLUSIVO</span>' +
+        (p.exclusive_end ? '<div class="crm-meta">hasta ' + esc(fmtDate(p.exclusive_end)) + '</div>' : '');
+    } else {
+      stateCell = '<span class="crm-muted">—</span>';
+    }
+    var propCell = p.props && p.props.length
+      ? p.props.map(function (pr) { return '<span class="crm-prop-code" title="' + esc(pr.title || '') + '">' + esc(pr.property_code || '—') + '</span>'; }).join(' ')
+      : '<span class="crm-muted">—</span>';
+    var agentCell = p.agent_name
+      ? '<div class="crm-agent-row"><span class="crm-agent-avatar">' + getInitials(p.agent_name) + '</span><span>' + esc(p.agent_name) + '</span></div>'
+      : '<span class="crm-muted">—</span>';
+    var createdTxt = p.created_at ? fmtDate(p.created_at) : '—';
+    rows += '<tr class="crm-row" data-id="' + p.id + '" data-kind="' + p.tipo + '">' +
+      '<td><div class="crm-client-row"><span class="crm-client-avatar" style="background:' + avColor + '">' + inits + '</span><div><strong>' + esc(p.full_name) + '</strong> ' + roleBadge +
+        (meta ? '<div class="crm-meta">' + esc(meta) + '</div>' : '') + '</div></div></td>' +
+      '<td>' + propCell + '</td>' +
+      '<td>' + agentCell + '</td>' +
+      '<td>' + stateCell + '</td>' +
+      '<td>' + createdTxt + '</td>' +
+      '<td class="crm-td-actions"><button class="btn-action" data-action="openPersonaFicha" data-id="' + p.id + '" data-kind="' + p.tipo + '" title="' + (isLead ? 'Abrir ficha del interesado' : 'Abrir ficha del propietario') + '"><i class="fas fa-eye"></i></button></td>' +
+      '</tr>';
+  }
+  c.innerHTML = chips +
+    '<div class="crm-table-wrap luxury-table-wrap"><table class="luxury-table crm-table">' +
+      '<thead><tr><th>Persona</th><th>Propiedades</th><th>Agente</th><th>Estado</th><th>Creado</th><th></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>' + buildPagination();
+  bindPersonaChips(c);
+  bindPersonaPaging(c);
+  /* La ficha se abre con el botón explícito (mismo criterio que la lista de
+     leads del 03/12/2026: el click en la fila NO abre formularios). */
+  c.querySelectorAll('[data-action="openPersonaFicha"]').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (this.dataset.kind === 'lead') openDetailPanel(this.dataset.id);
+      else if (window.adminApp && window.adminApp.editOwner) window.adminApp.editOwner(this.dataset.id, 'tasks');
+    });
+  });
+}
+function bindPersonaChips(c) {
+  c.querySelectorAll('.crm-role-chip').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (_personaRoleFilter === this.dataset.role) return;
+      _personaRoleFilter = this.dataset.role;
+      _page = 1;
+      loadPersonas();
+    });
+  });
+}
+function bindPersonaPaging(c) {
+  c.querySelectorAll('[data-page]').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      _page = parseInt(this.dataset.page, 10) || 1;
+      loadPersonas();
+    });
+  });
+}
+
 function renderOwnerPropsCell(ownerId) {
   var ps = _ownerProps[ownerId] || [];
   if (!ps.length) return '<span class="crm-muted">—</span>';
@@ -853,9 +1086,9 @@ function renderOwnerList(c) {
 async function loadLeads() {
   /* Guard de modo: solo renderiza leads cuando la vista activa del CRM
      es 'leads'. El realtime llama refresh() en cada cambio de la tabla
-     leads — sin el guard, un cambio de owners en el otro modo
-     sobreescribiría la tabla con propietarios. */
-  if (_viewMode === 'owners') return;
+     leads — sin el guard, un cambio de owners (o el modo unificado
+     'personas') sobreescribiría la tabla con otra cosa. */
+  if (_viewMode !== 'leads') return;
   _loadSeq++;
   var c = $id('crmLeadList');
   if (!c) return;
@@ -1012,6 +1245,13 @@ function setKpiLabels(labels) {
 function setKpiColors(mode) {
   var c3 = $id('crmKpiGanados');
   var c4 = $id('crmKpiPerdidos');
+  /* Modo unificado (22/12/2026): los 4 slots son neutros (Personas /
+     Interesados / Propietarios / Vínculos) — sin clases de victoria/pérdida. */
+  if (mode === 'personas') {
+    if (c3) c3.classList.remove('crm-kpi--win', 'crm-kpi--venc', 'crm-kpi--lost', 'crm-kpi--soon');
+    if (c4) c4.classList.remove('crm-kpi--win', 'crm-kpi--venc', 'crm-kpi--lost', 'crm-kpi--soon');
+    return;
+  }
   if (c3) {
     c3.classList.remove('crm-kpi--win', 'crm-kpi--venc');
     c3.classList.add(mode === 'leads' ? 'crm-kpi--win' : 'crm-kpi--venc');
@@ -1033,7 +1273,10 @@ function setKpiColors(mode) {
 var KPI_CARD_BINDINGS = { crmKpiTotal: 'reset', crmKpiNuevo: 'nuevos7d', crmKpiGanados: 'stale48', crmKpiPerdidos: 'conversion', crmKpiVenc: 'tasksOverdue', crmKpiSoon: 'tasksSoon', crmKpiPend: 'tasksPending', crmKpiProp: 'properties' };
 var OWNER_KPI_CARD_BINDINGS = { crmKpiTotal: 'reset', crmKpiPend: 'inactivos' };
 function _activeKpiBindings() {
-  return _viewMode === 'owners' ? OWNER_KPI_CARD_BINDINGS : KPI_CARD_BINDINGS;
+  if (_viewMode === 'owners') return OWNER_KPI_CARD_BINDINGS;
+  /* Modo unificado: los KPI son de solo lectura (mezclan dos tablas). */
+  if (_viewMode === 'personas') return {};
+  return KPI_CARD_BINDINGS;
 }
 function syncKpiCards() {
   var clickable = _viewMode === 'leads' && !_showTrash;
@@ -1063,6 +1306,7 @@ function syncKpiCards() {
   });
 }
 function toggleKpiFilter(key) {
+  if (_viewMode === 'personas') return; /* KPIs neutros: no filtran */
   /* Modo propietarios: la única card clickeable es "Desactivados"
      (filtra el padrón por estado) — el resto de KPIs del padrón son de solo
      lectura (mixas de varias fuentes). */
@@ -3731,7 +3975,7 @@ async function linkProperty(leadId, propertyId, panel) {
 function init() {
   /* Re-entrada: cargar la vista que corresponde al modo activo (#27) — antes
      forzaba loadLeads() y si venías de Propietarios la lista quedaba vieja. */
-  if (__initialized) { if (_viewMode === 'owners') loadOwners(); else loadLeads(); return; }
+  if (__initialized) { _loadCurrentView(); return; }
   __initialized = true;
   var btn = $id('btnNewLead');
   if (btn && !btn.dataset.crmBound) { btn.dataset.crmBound = '1'; /* el modal existente hace submit a loadCRM */ }
@@ -3790,6 +4034,9 @@ if (search) search.addEventListener('input', function () {
         _ownerSearch = search.value;
         _page = 1;
         loadOwners();
+      } else if (_viewMode === 'personas') {
+        /* Una sola búsqueda para las dos tablas (la vista lo resuelve). */
+        loadPersonas();
       } else {
         loadLeads();
       }
@@ -3947,48 +4194,63 @@ if (search) search.addEventListener('input', function () {
   _bindViewModeToggle();
   bindKpiCards();
   syncKpiCards();
-  /* #27: restaurar el último modo del CRM persistido (leads/owners). */
+  /* #27: restaurar el último modo del CRM persistido (personas/leads/owners).
+     Idea 1 (22/12/2026): sin elección explícita guardada el default es la
+     vista unificada; un 'leads'/'owners' guardado es una elección explícita
+     del usuario y se conserva. */
   try {
-    if (localStorage.getItem('bh_crm_viewmode') === 'owners' && _viewMode === 'leads') {
-      _viewMode = 'owners';
-      _syncHeader();
-    }
-  } catch (_) { /* sin localStorage: arranca en leads */ }
+    var savedMode = localStorage.getItem('bh_crm_viewmode');
+    _viewMode = (savedMode === 'leads' || savedMode === 'owners') ? savedMode : 'personas';
+    _syncHeader();
+  } catch (_) { _viewMode = 'personas'; _syncHeader(); }
   var seqAtInit = _loadSeq;
   loadAgents().then(function () {
     /* Si un deep-link (#tab-leads/owners) ya disparó la carga, no pisarla. */
     if (seqAtInit !== _loadSeq) return;
-    if (_viewMode === 'owners') loadOwners(); else loadLeads();
+    _loadCurrentView();
   });
 }
 
 
 
-/* -- Modo Lead vs Propietario -- */
+/* -- Modo unificado (personas) vs Lead vs Propietario -- */
+/* Idea 1 (22/12/2026): el toggle binario Leads↔Propietarios pasa a ser un
+   switch segmentado de 3 vistas. 'personas' es la default; las otras dos son
+   los modos especializados de siempre (mismos loaders, mismos guards). */
+function _loadCurrentView() {
+  if (_viewMode === 'owners') loadOwners();
+  else if (_viewMode === 'personas') loadPersonas();
+  else loadLeads();
+}
 function _bindViewModeToggle() {
-  var btn = $id('crmModeToggle');
-  if (!btn || btn.dataset.crmBound) return;
-  btn.dataset.crmBound = '1';
-  btn.addEventListener('click', function () {
-    _viewMode = _viewMode === 'leads' ? 'owners' : 'leads';
-    try { localStorage.setItem('bh_crm_viewmode', _viewMode); } catch (_) {}
-    _ownerSearch = '';
-    _ownerAgentFilter = ''; _ownerExclFilter = ''; _ownerTaskFilter = '';
-    /* Al cambiar de vista el estado comercial vuelve a "activos" (el padrón
-       operativo). El filtro de papelera es otro canal (baja lógica). */
-    _ownerStatusFilter = 'activos';
-    ['crmOwnerAgentFilter', 'crmOwnerExclFilter', 'crmOwnerTaskFilter', 'crmOwnerStatusFilter'].forEach(function (id) { var el = $id(id); if (el) el.value = id === 'crmOwnerStatusFilter' ? 'activos' : ''; });
-    var sr = $id('crmSearch');
-    if (sr) sr.value = '';
-    _page = 1;
-    /* Al cambiar de vista la papelera vuelve al estado activos (de ambos lados). */
-    _showTrash = false; _ownerTrash = false;
-    var stFilter = $id('crmStatusFilter');
-    if (stFilter) stFilter.disabled = false;
-    _syncTrashBtn();
-    _syncHeader();
-    if (_viewMode === 'owners') loadOwners(); else loadLeads();
-  });
+  var wrap = $id('crmViewSwitch');
+  if (wrap && !wrap.dataset.crmBound) {
+    wrap.dataset.crmBound = '1';
+    wrap.querySelectorAll('[data-view]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var next = this.dataset.view;
+        if (!next || next === _viewMode) return;
+        _viewMode = next;
+        try { localStorage.setItem('bh_crm_viewmode', _viewMode); } catch (_) {}
+        _ownerSearch = '';
+        _ownerAgentFilter = ''; _ownerExclFilter = ''; _ownerTaskFilter = '';
+        /* Al cambiar de vista el estado comercial vuelve a "activos" (el padrón
+           operativo). El filtro de papelera es otro canal (baja lógica). */
+        _ownerStatusFilter = 'activos';
+        ['crmOwnerAgentFilter', 'crmOwnerExclFilter', 'crmOwnerTaskFilter', 'crmOwnerStatusFilter'].forEach(function (id) { var el = $id(id); if (el) el.value = id === 'crmOwnerStatusFilter' ? 'activos' : ''; });
+        var sr = $id('crmSearch');
+        if (sr) sr.value = '';
+        _page = 1;
+        /* Al cambiar de vista la papelera vuelve al estado activos (de ambos lados). */
+        _showTrash = false; _ownerTrash = false;
+        var stFilter = $id('crmStatusFilter');
+        if (stFilter) stFilter.disabled = false;
+        _syncTrashBtn();
+        _syncHeader();
+        _loadCurrentView();
+      });
+    });
+  }
   var ownerBtn = $id('btnNewOwnerCrm');
   if (ownerBtn && !ownerBtn.dataset.crmBound) {
     ownerBtn.dataset.crmBound = '1';
@@ -4016,48 +4278,55 @@ function _syncTrashBtn() {
 }
 function _syncHeader() {
   var ownersMode = _viewMode === 'owners';
-  var btn = $id('crmModeToggle');
+  var personasMode = _viewMode === 'personas';
+  var leadsMode = _viewMode === 'leads';
+  var wrap = $id('crmViewSwitch');
   var newLead = $id('btnNewLead');
   var newOwnerCrm = $id('btnNewOwnerCrm');
   var titleEl = $id('crmTitle');
   var searchEl = $id('crmSearch');
   var leadOnly = ['crmStatusFilter', 'crmOriginFilter', 'crmTipoOperacionFilter', 'crmTipoClienteFilter', 'crmAgentFilter', 'crmFollowupWrap', 'crmMlUntouchedWrap', 'crmNoContactWrap'];
   var ownerOnly = ['crmOwnerAgentFilter', 'crmOwnerExclFilter', 'crmOwnerTaskFilter', 'crmOwnerStatusFilter'];
-  if (btn) {
-    /* Pedido del empleador: el botón del modo contrario avisa tareas vencidas
-       (rojo) o por vencer en 24h (ámbar) — lee el cache de la RPC del sidebar. */
+  if (wrap) {
+    /* Switch segmentado (Idea 1, 22/12/2026): estado activo + aviso de tareas
+       vencidas del modo contrario (pedido del empleador del toggle viejo: el
+       segmento que NO estás viendo avisa si tiene vencidas). */
     var bc = (window.__BH && window.__BH.lastBadgeCounts) || {};
-    var otherOverdue = ownersMode ? (bc.lead_tasks_overdue || 0) : (bc.owner_tasks_overdue || 0);
-    var otherSoon = ownersMode ? (bc.lead_tasks_soon || 0) : (bc.owner_tasks_soon || 0);
-    btn.classList.remove('crm-toggle--alert', 'crm-toggle--soon');
-    var countTxt = otherOverdue > 0 ? ' · ' + otherOverdue + ' venc.' : (otherSoon > 0 ? ' · ' + otherSoon + ' próx.' : '');
-    if (otherOverdue > 0) btn.classList.add('crm-toggle--alert');
-    else if (otherSoon > 0) btn.classList.add('crm-toggle--soon');
-    var baseLabel = ownersMode ? '<i class="fas fa-users"></i> Leads' : '<i class="fas fa-user-tie"></i> Propietarios';
-    btn.innerHTML = baseLabel + countTxt;
-    btn.dataset.bhTip = ownersMode
-      ? (otherOverdue > 0 ? otherOverdue + ' tareas de leads vencidas' : (otherSoon > 0 ? otherSoon + ' tareas de leads vencen en 24 h' : 'Ver leads'))
-      : (otherOverdue > 0 ? otherOverdue + ' tareas de propietarios vencidas' : (otherSoon > 0 ? otherSoon + ' tareas de propietarios vencen en 24 h' : 'Ver padrón de propietarios'));
+    wrap.querySelectorAll('[data-view]').forEach(function (b) {
+      var v = b.dataset.view;
+      b.classList.toggle('is-active', v === _viewMode);
+      b.setAttribute('aria-current', v === _viewMode ? 'page' : 'false');
+      var dot = b.querySelector('.crm-switch-dot');
+      var count = 0;
+      if (v === 'leads' && !leadsMode) count = bc.lead_tasks_overdue || 0;
+      if (v === 'owners' && !ownersMode) count = bc.owner_tasks_overdue || 0;
+      if (!dot) { dot = document.createElement('span'); dot.className = 'crm-switch-dot'; b.appendChild(dot); }
+      dot.textContent = count > 0 ? String(count) : '';
+      dot.style.display = count > 0 ? '' : 'none';
+      b.title = v === 'personas' ? 'Una sola lista: interesados y propietarios'
+        : v === 'leads' ? 'Pipeline de interesados'
+        : 'Padrón de propietarios';
+    });
   }
-  if (newLead) newLead.style.display = ownersMode ? 'none' : '';
+  if (newLead) newLead.style.display = leadsMode ? '' : 'none';
   /* Mi bandeja (2026-11-26): botón + contador con el cache del sidebar RPC. */
   var bandejaBtn = $id('crmBandejaBtn');
-  if (bandejaBtn) bandejaBtn.style.display = ownersMode ? 'none' : '';
+  if (bandejaBtn) bandejaBtn.style.display = leadsMode ? '' : 'none';
   pintarBadgeBandeja();
   /* "Mi día" (P1-8): sólo en el modo leads (es la agenda del agente). */
   var miDiaBtn = $id('crmMiDiaBtn');
-  if (miDiaBtn) miDiaBtn.style.display = ownersMode ? 'none' : '';
+  if (miDiaBtn) miDiaBtn.style.display = leadsMode ? '' : 'none';
   var sigBtn = $id('crmSiguienteBtn');
-  if (sigBtn) sigBtn.style.display = ownersMode ? 'none' : '';
+  if (sigBtn) sigBtn.style.display = leadsMode ? '' : 'none';
   var cierreBtn = $id('crmCierreDiaBtn');
-  if (cierreBtn) cierreBtn.style.display = ownersMode ? 'none' : '';
+  if (cierreBtn) cierreBtn.style.display = leadsMode ? '' : 'none';
   /* Duplicados (2026-11-26): mismo modo leads; gate de rol en la RPC. */
   var dupBtn = $id('crmDuplicadosBtn');
-  if (dupBtn) dupBtn.style.display = ownersMode ? 'none' : '';
+  if (dupBtn) dupBtn.style.display = leadsMode ? '' : 'none';
   var dupHintEl = $id('crmDupHint');
-  if (dupHintEl && ownersMode) dupHintEl.style.display = 'none';
+  if (dupHintEl && !leadsMode) dupHintEl.style.display = 'none';
   var convBtn = $id('crmConversionBtn');
-  if (convBtn) convBtn.style.display = ownersMode ? 'none' : '';
+  if (convBtn) convBtn.style.display = leadsMode ? '' : 'none';
   if (newOwnerCrm) newOwnerCrm.style.display = ownersMode ? '' : 'none';
   var tokenCrm = $id('btnGenerateTokenCrm');
   if (tokenCrm) tokenCrm.style.display = ownersMode ? '' : 'none';
@@ -4065,12 +4334,15 @@ function _syncHeader() {
   var pdfCrm = $id('btnExportOwnersPdfCrm');
   if (csvCrm) csvCrm.style.display = ownersMode ? '' : 'none';
   if (pdfCrm) pdfCrm.style.display = ownersMode ? '' : 'none';
+  /* La papelera no existe en la vista unificada (es un canal por tabla). */
+  var trashBtn = $id('crmTrashToggle');
+  if (trashBtn) trashBtn.style.display = personasMode ? 'none' : '';
   var alertsEl = $id('crmOwnerAlerts');
   if (alertsEl && !ownersMode) alertsEl.style.display = 'none';
-  if (searchEl) searchEl.placeholder = ownersMode ? 'Buscar propietario, CUIT o inmueble...' : 'Buscar nombre, email o teléfono...';
+  if (searchEl) searchEl.placeholder = personasMode ? 'Buscar en interesados y propietarios...' : ownersMode ? 'Buscar propietario, CUIT o inmueble...' : 'Buscar nombre, email o teléfono...';
   leadOnly.forEach(function (id) {
     var el = $id(id);
-    if (el) el.style.display = ownersMode ? 'none' : '';
+    if (el) el.style.display = leadsMode ? '' : 'none';
   });
   ownerOnly.forEach(function (id) {
     var el = $id(id);
@@ -4084,6 +4356,11 @@ function _syncHeader() {
     window.__BH.setContext(ownersMode ? 'Propietarios' : null);
   }
   if (ownersMode) { _kpiFilter = ''; _resetMlUntouchedFilter(); }
+  if (personasMode) {
+    /* KPIs neutros del modo unificado (los valores los pone loadPersonas). */
+    setKpiLabels(['Personas', 'Interesados', 'Propietarios', 'Vínculos']);
+    setKpiColors('personas');
+  }
   syncKpiCards();
 }
 
@@ -5506,7 +5783,7 @@ async function actualizarDupHint() {
   if (!hint) return;
   var search = $id('crmSearch');
   var query = search && search.value.trim();
-  if (_viewMode === 'owners' || _showTrash || !query) { hint.style.display = 'none'; return; }
+  if (_viewMode !== 'leads' || _showTrash || !query) { hint.style.display = 'none'; return; }
   if (!_dupHintCache.ids || Date.now() - _dupHintCache.at > 300000) {
     try {
       var r = await db().rpc('leads_duplicados');
@@ -5524,7 +5801,7 @@ async function actualizarDupHint() {
   }
   /* La RPC puede resolverse después de que el usuario borró la búsqueda o
      cambió de vista: no vuelve a aparecer un aviso viejo. */
-  if (_viewMode === 'owners' || _showTrash || !(search && search.value.trim())) { hint.style.display = 'none'; return; }
+  if (_viewMode !== 'leads' || _showTrash || !(search && search.value.trim())) { hint.style.display = 'none'; return; }
   var enPagina = 0;
   (_leads || []).forEach(function (l) { if (_dupHintCache.ids.has(l.id)) enPagina++; });
   if (!enPagina) { hint.style.display = 'none'; return; }
@@ -5660,7 +5937,7 @@ async function openDuplicados() {
    de tareas de admin-crm-tasks.js crea tareas y debe recalcular
    `leads.next_followup_at` (si no, el lead queda fuera de la cola de
    seguimientos: caso medido con el lead "Lucrecia"). */
-window.BH_CRM = { init: init, refresh: loadLeads, close: closeDetailPanel, open: openDetailPanel, refreshOwners: loadOwners, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
+window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, refreshOwners: function () { return _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };
 
 /* --- Generación de token portal desde CRM (en modo propietarios) --- */
 (function () {

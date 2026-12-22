@@ -60,8 +60,12 @@ test.describe('Sidebar F1 — infraestructura', () => {
     expect(js).toContain("'bh_crm_viewmode'");
     expect(js).toContain('_loadSeq');
     expect(js).toContain('seqAtInit !== _loadSeq');
-    // Re-entrada carga la vista correcta (antes forzaba leads):
-    expect(js).toContain("if (__initialized) { if (_viewMode === 'owners') loadOwners(); else loadLeads(); return; }");
+    // Re-entrada carga la vista correcta (antes forzaba leads): desde la Idea 1
+    // (22/12/2026) el despachador es _loadCurrentView() (personas/leads/owners).
+    expect(js).toContain('if (__initialized) { _loadCurrentView(); return; }');
+    expect(js).toContain('function _loadCurrentView()');
+    // Default unificado sin elección explícita guardada; los modos guardados se respetan:
+    expect(js).toContain("savedMode === 'leads' || savedMode === 'owners'");
     // Sub-vista registrada:
     expect(js).toContain('handleSubView');
     expect(js).toContain("sub === 'owners'");

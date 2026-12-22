@@ -116,6 +116,9 @@
   };
   window.__BH = { logError: function () {}, setContext: function () {} };
 </script>
+<!-- El default del CRM es la vista unificada 'personas' (Idea 1, 22/12/2026);
+     este harness prueba el SLA de primer contacto (modo leads). -->
+<script>try { localStorage.setItem('bh_crm_viewmode', 'leads'); } catch (_) {}</script>
 <script src="../../assets/js/admin-crm.js"></script>
 <script>
   window.__HARNESS_READY = true;

@@ -6076,3 +6076,61 @@ input[type="range"]::-moz-range-thumb {
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(57,217,138,0.55); }
   50% { opacity: 0.75; box-shadow: 0 0 0 4px rgba(57,217,138,0.18); }
 }
+
+/* ============================================
+   Personas unificadas (Idea 1, 22/12/2026)
+   - .crm-view-switch: switch segmentado Personas / Leads /
+     Propietarios (reemplaza al toggle binario #crmModeToggle).
+   - .crm-role-chips / .crm-role-chip: chips con conteo de la
+     lista unificada (Todos / Interesados / Propietarios).
+   - .crm-role-badge: cartelito de rol en cada fila (teal =
+     interesado, violeta = propietario) para distinguirlas de un
+     vistazo. Prefijo crm- = módulo del panel (admin.css manda).
+   ============================================ */
+.crm-view-switch {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-subtle);
+  border-radius: 12px; margin-right: 8px;
+}
+.crm-view-switch-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 14px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--text-secondary); font-family: inherit; font-size: 12.5px;
+  font-weight: 600; cursor: pointer;
+  transition: background 0.25s ease, color 0.25s ease;
+}
+.crm-view-switch-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.05); }
+.crm-view-switch-btn.is-active { background: rgba(31, 200, 195, 0.14); color: var(--accent); }
+.crm-view-switch-btn .crm-switch-dot {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: rgba(239, 68, 68, 0.85); color: #fff; font-size: 9.5px; font-weight: 800;
+}
+.crm-role-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.crm-role-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px;
+  border: 1px solid var(--border-subtle); border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03); color: var(--text-secondary);
+  font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: border-color 0.25s ease, color 0.25s ease, background 0.25s ease;
+}
+.crm-role-chip:hover { border-color: var(--accent); color: var(--text-main); }
+.crm-role-chip.is-active { border-color: var(--accent); background: rgba(31, 200, 195, 0.12); color: var(--accent); }
+.crm-role-chip-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08); font-size: 10.5px; font-weight: 700;
+}
+.crm-role-chip.is-active .crm-role-chip-count { background: rgba(31, 200, 195, 0.2); }
+.crm-role-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; font-size: 9px;
+  font-weight: 800; letter-spacing: 0.5px; border-radius: 999px; vertical-align: middle;
+}
+.crm-role-badge--lead {
+  background: rgba(31, 200, 195, 0.16); color: var(--accent);
+  border: 1px solid rgba(31, 200, 195, 0.35);
+}
+.crm-role-badge--owner {
+  background: rgba(167, 139, 250, 0.16); color: #a78bfa;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+}
