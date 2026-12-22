@@ -586,9 +586,17 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   transform: translateY(-8px); border-color: var(--border-accent);
   box-shadow: 0 24px 60px rgba(0,0,0,0.5);
 }
-.team-image-wrapper { position: relative; height: 100%; min-height: 320px; }
-.team-image-wrapper img { width: 100%; height: 100%; object-fit: cover; }
-.team-body { padding: 32px 28px; display: flex; flex-direction: column; justify-content: center; }
+/* La foto fuente es 600×600 con el nombre y la matrícula IMPRESOS. Con la caja
+   vertical (286×382) + object-fit:cover se recortaba 25% del ancho y se comía el
+   nombre impreso (Helmut salía "elmut Scheibengraf", auditoría 21/12/2026). La caja
+   respeta el cuadrado 1:1 de la fuente (foto entera, sin recorte) y se centra
+   contra el cuerpo de la card. En mobile 1 columna ya era cuadrada (348×348). */
+.team-image-wrapper { position: relative; width: 100%; aspect-ratio: 1 / 1; align-self: center; }
+.team-image-wrapper img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* flex-start (no center): con dos cards de contenido muy distinto (una con bio +
+   especialidades, otra sin ellas) el centrado vertical dejaba el nombre de la card
+   corta ~120px más abajo → cards desparejas. Top-align las alinea. */
+.team-body { padding: 32px 28px; display: flex; flex-direction: column; justify-content: flex-start; }
 .team-name { font-family: var(--font-heading); font-size: 26px; font-weight: 700; color: #fff; margin-bottom: 4px; }
 .team-role {
   font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase;
@@ -611,7 +619,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 
 /* --- Estadísticas --- */
 .stats-premium { padding: 120px 0; background: var(--bg-secondary); position: relative; }
-.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; margin: 50px 0; }
+.stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 28px; margin: 50px 0; }
 .stat-card {
   background: var(--card-bg); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card); padding: 40px 30px; transition: var(--transition);
@@ -658,6 +666,9 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   border: 1.5px solid var(--accent); color: var(--text-main); padding: 14px 30px;
   border-radius: var(--radius-btn); font-size: 13px; font-weight: 700; letter-spacing: 1px;
   text-transform: uppercase; display: inline-flex; align-items: center; gap: 10px; transition: var(--transition);
+  /* .process-header es grid 1fr 1fr: sin esto el botón se estiraba a la columna
+     entera (626px). justify-self lo deja a ancho de contenido, alineado a la derecha. */
+  justify-self: end;
 }
 .btn-process:hover { background: var(--accent); color: var(--bg-void); box-shadow: 0 0 30px var(--glow-soft); }
 
@@ -735,6 +746,9 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .contact-info {
   background: var(--card-bg); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card); padding: 38px 32px;
+  /* La columna izquierda (info) es más corta que el form: centrada verticalmente
+     en vez de pegada arriba → el vacío de ~390px se reparte parejo. */
+  align-self: center;
 }
 .contact-info-title { font-family: var(--font-heading); font-size: 22px; font-weight: 700; color: #fff; margin-bottom: 22px; }
 .contact-info-item {
@@ -811,7 +825,7 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
 .form-group label, .form-field label { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: block; }
 .form-group label .required, .form-field label .required { color: var(--accent); }
 .form-group.checkbox-group, .form-field.checkbox-group { display: flex; align-items: center; gap: 10px; }
-.form-group.checkbox-group input, .form-field.checkbox-group input { accent-color: var(--accent); width: 16px; height: 16px; }
+.form-group.checkbox-group input, .form-field.checkbox-group input { accent-color: var(--accent); width: 20px; height: 20px; flex-shrink: 0; }
 .form-group.checkbox-group label, .form-field.checkbox-group label { margin-bottom: 0; font-size: 13px; }
 
 .input-wrapper { position: relative; display: flex; align-items: center; }
@@ -1069,6 +1083,12 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   text-decoration: none;
 }
 .whatsapp-float:hover { transform: scale(1.1); box-shadow: 0 8px 32px rgba(37, 211, 102, 0.6); }
+/* En ≤1100 el form de contacto es de ancho completo y el flotante le tapaba los
+   inputs / el botón Enviar. JS agrega .contact-active mientras #contacto está en
+   pantalla (initWaFloatContactGuard) → acá se oculta. Desktop (>1100) no lo aplica. */
+@media (max-width: 1100px) {
+  .whatsapp-float.contact-active { opacity: 0; pointer-events: none; }
+}
 
 /* --- Responsive --- */
 /* La feature bar se oculta en tablet/chico: a ≤900 cada ítem quedaría muy
@@ -1104,11 +1124,26 @@ section[id], main[id], footer[id] { scroll-margin-top: var(--navbar-height); }
   /* El header del proceso (título + CTA "Empezar") en 2 columnas con gap 60px dejaba
      al botón 29px fuera del viewport a 360px (auditoría 21/12/2026). */
   .process-header { grid-template-columns: 1fr; gap: 24px; align-items: flex-start; }
+  /* En 1 columna el botón del proceso va a la izquierda (no estirado). */
+  .btn-process { justify-self: start; }
   .team-card { grid-template-columns: 1fr; }
   .commitment-bar { grid-template-columns: 1fr; text-align: center; }
   .commitment-signature { text-align: center; }
   .footer-grid { grid-template-columns: 1fr; }
   .stats-cta { flex-direction: column; text-align: center; }
+}
+
+/* Ajustes de Contacto para pantallas angostas (≤480): el email del CMS es largo y
+   los 3 indicadores de confianza no caben en una fila → se refinan acá (auditoría 21/12). */
+@media (max-width: 480px) {
+  /* Email largo: más aire (menos padding del card + ícono/chico) para que entre en
+     una línea; overflow-wrap:anywhere sigue como red de seguridad. */
+  .contact-info { padding: 26px 18px; }
+  .contact-info-item { gap: 10px; }
+  .contact-info-item .icon { width: 36px; height: 36px; font-size: 14px; }
+  .contact-info-item .value { font-size: 13px; }
+  /* Indicadores: apilados en vez de 2+1 desparejos. */
+  .form-indicators { flex-direction: column; align-items: flex-start; gap: 8px; }
 }
 
 /* --- Reduced Motion --- */

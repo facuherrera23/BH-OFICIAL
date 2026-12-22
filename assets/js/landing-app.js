@@ -45,6 +45,7 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
     setTimeout(hidePreloaderOnce, 100);
     initScrollAnimations();
     initParallax();
+    initWaFloatContactGuard();
     loadLandingData();
   });
 
@@ -137,6 +138,29 @@ const _arsFormatter = new Intl.NumberFormat('es-AR', { style: 'currency', curren
         orb.style.transform = `translateY(${sy * speed}px)`;
       });
     }, { passive: true });
+  }
+
+  /* ------------------------------------------------
+     5b. WA FLOAT vs FORM DE CONTACTO (mobile)
+     ------------------------------------------------ */
+  /* El botón flotante de WhatsApp es position:fixed abajo-derecha. En ≤1100 el form
+     de contacto es de ancho completo y, al scrollearlo, el flotante le tapaba los
+     inputs y el botón "Enviar" (medido 21/12/2026 en 390px). Lo ocultamos mientras
+     #contacto está en pantalla; la regla CSS solo aplica en ≤1100, así que desktop
+     (form en columna derecha, sin solape) conserva el flotante siempre. Si no hay
+     IntersectionObserver, el flotante queda visible (degradación segura). */
+  function initWaFloatContactGuard() {
+    const wa = document.querySelector('.whatsapp-float');
+    const contact = document.getElementById('contacto');
+    if (!wa || !contact || !('IntersectionObserver' in window)) return;
+    try {
+      const obs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          wa.classList.toggle('contact-active', entry.isIntersecting);
+        });
+      }, { threshold: 0 });
+      obs.observe(contact);
+    } catch (e) { /* sin observer → el flotante queda visible */ }
   }
 
   /* ------------------------------------------------
@@ -1792,9 +1816,9 @@ function renderSocialLinks(social) {
           const heroBg = document.querySelector('.hero-bg');
           if (heroBg && cssBg) heroBg.style.backgroundImage = 'url("' + cssBg + '")';
         }
-        if (c.cta_text) setText('.hero-cta', c.cta_text);
+        if (c.cta_text) setText('.hero-cta-text', c.cta_text);
         if (c.cta_url) setAttr('.hero-cta', 'href', c.cta_url);
-        if (c.video_cta) setText('.hero-video-cta', c.video_cta);
+        if (c.video_cta) setText('.hero-video-cta-text', c.video_cta);
         if (c.video_url) {
           videoEmbedUrl = c.video_url;
         }
@@ -1804,7 +1828,7 @@ function renderSocialLinks(social) {
         setHTML('.services-title', c.title);
         setText('.services-desc', c.description);
         setText('.services-label', c.badge);
-        if (c.cta_text) setText('.services-cta', c.cta_text);
+        if (c.cta_text) setText('.services-cta-text', c.cta_text);
         if (c.cta_url) setAttr('.services-cta', 'href', c.cta_url);
         if (c.items && Array.isArray(c.items)) {
           renderServicesItems(c.items);
@@ -1814,7 +1838,7 @@ function renderSocialLinks(social) {
       case 'team':
         setHTML('.team-title', c.title);
         if (c.badge) setText('.team-label', c.badge);
-        if (c.cta_text) setText('.team-cta', c.cta_text);
+        if (c.cta_text) setText('.team-cta-text', c.cta_text);
         if (c.cta_url) setAttr('.team-cta', 'href', c.cta_url);
         break;
 
@@ -1851,7 +1875,7 @@ function renderSocialLinks(social) {
       case 'process':
         setHTML('.process-title', c.title);
         if (c.badge) setText('.process-label', c.badge);
-        if (c.cta_text) setText('.process-cta', c.cta_text);
+        if (c.cta_text) setText('.process-cta-text', c.cta_text);
         if (c.cta_url) setAttr('.process-cta', 'href', c.cta_url);
         if (c.steps && Array.isArray(c.steps)) {
           renderProcessSteps(c.steps);
@@ -1866,7 +1890,7 @@ function renderSocialLinks(social) {
         setText('.stats-premium .services-desc', c.description);
         if (c.badge) setText('.stats-label', c.badge);
         if (c.cta_label) setText('.stats-cta-label', c.cta_label);
-        if (c.button_text) setText('.stats-cta-button', c.button_text);
+        if (c.button_text) setText('.stats-cta-button-text', c.button_text);
         if (c.button_url) setAttr('.stats-cta-button', 'href', c.button_url);
         if (c.properties_sold) {
           const statCards = document.querySelectorAll('.stats-premium .stat-card');
@@ -1996,7 +2020,7 @@ function renderSocialLinks(social) {
           const titleEl = document.querySelector('.catalog-title');
           if (titleEl) titleEl.innerHTML = sanitizeRichText(c.title);
         }
-        if (c.cta_text) setText('.catalog-cta', c.cta_text);
+        if (c.cta_text) setText('.catalog-cta-text', c.cta_text);
         if (c.cta_url) setAttr('.catalog-cta', 'href', c.cta_url);
         break;
 
@@ -2010,7 +2034,7 @@ function renderSocialLinks(social) {
           }
         }
         if (c.consent) setText('.form-consent', c.consent);
-        if (c.button_text) setText('.form-submit-btn', c.button_text);
+        if (c.button_text) setText('.form-submit-btn .btn-text', c.button_text);
         if (c.success_title) setText('.form-success-title', c.success_title);
         if (c.success_description) setText('.form-success-description', c.success_description);
         if (c.options && Array.isArray(c.options)) {
