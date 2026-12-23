@@ -155,12 +155,12 @@
 - Galería de imágenes por propiedad; cada card linkea a la **ficha pública** (`/fichas/CODE.html`).
 - Formulario de contacto → crea un `lead` (origen `landing_page` / `newsletter`) con consent, UTMs, honeypot y rate limit.
 - **Handoff de WhatsApp** (`wa-handoff.js`): 1 campo (teléfono) → lead `source='whatsapp'` → chat precargado; el chat se abre **antes** del POST y nunca se frena por la captura del dato.
-- **Pedido de tasación** público (`tasacion.html` sin sesión): genera **lead** (`source='tasacion'`), nunca una tasación.
-- Catálogo + hub estático `/propiedades.html` (HTML real con un link por ficha, agrupado por zona) para crawlers.
+- **Pedido de tasación** (`tasacion.html` sin sesión): el modo público "PIDE, no HACE" sigue en el archivo (genera **lead** `source='tasacion'`, nunca una tasación), pero **desde el cierre de la landing pública (23/12/2026) no se enlaza desde ninguna página pública ni está en el sitemap** — el acceso público a Tasación quedó retirado; la página sigue siendo herramienta de agentes (CRM / QR).
+- Catálogo + hub estático `/propiedades.html` (HTML real con un link por ficha, agrupado por zona, con el **mismo navbar y menú móvil que la landing**) para crawlers.
 - SEO: meta tags, Open Graph, `schema.org/RealEstateAgent` / `RealEstateListing` / `VideoObject`, `sitemap.xml` con `lastmod` real, `robots.txt`, links `tel:`.
 - Confirmar / cancelar visita por token; encuesta de visita por token; portal del propietario por token.
-- **Carteles QR imprimibles**: `qr-propiedad.html` (a la ficha) y `qr-tasacion.html` (al pedido de tasación) — `noindex`.
-- **Canal público de YouTube** (`/canal.html`) con sólo los videos **públicos** (fail-closed).
+- **Carteles QR imprimibles**: `qr-propiedad.html` (a la ficha) y `qr-tasacion.html` (uso interno, al pedido de tasación) — `noindex`.
+- **Canal público de YouTube** (`/canal.html`) con sólo los videos **públicos** (fail-closed), con la **identidad visual y el navbar idénticos a la landing** (ítem activo: Videos).
 - Medición first-party sin cookies (`page_events`) + banner de consentimiento AAIP.
 
 ### 🔐 Administración
@@ -336,18 +336,18 @@ graph TD
 | `index.html` | https://bienenhaus.com.ar | Landing: hero, catálogo, servicios, equipo, proceso, stats, contacto |
 | `admin.html` | `/admin.html` | Panel administrativo SPA (**15 tabs**, hash routing) |
 | `alquileres.html` | `/alquileres.html` | Módulo de Administración de Alquileres (embebido en el panel por **iframe same-origin**; también abre suelto con la misma sesión) |
-| `tasacion.html` | `/tasacion.html?id=<uuid>` | ACM; embebido en iframe desde `tab-tasaciones`. **Sin sesión** entra en modo público "pedí tu tasación" (genera lead, no tasación) |
+| `tasacion.html` | `/tasacion.html?id=<uuid>` | ACM; embebido en iframe desde `tab-tasaciones`. **Sin sesión** sigue entrando en modo público "pedí tu tasación" (genera lead, no tasación), pero **sin enlace desde páginas públicas ni en el sitemap** (acceso interno/QR) |
 | `portal-propietario.html` | `/portal-propietario.html?token=<uuid>` | Portal del propietario por token |
 | `confirmar-visita.html` | `/confirmar-visita.html?token=<uuid>` | Confirmación/cancelación de visita |
 | `encuesta.html` | `/encuesta.html?token=<uuid>` | Encuesta de visita (HOJA DE VISITA): autoguardado, se envía por WhatsApp desde el lead, resultados anónimos en el portal del propietario |
 | `qr-visita.html` | `/qr-visita.html?token=<uuid>` | Cartel imprimible con QR de check-in (lo genera la Agenda; noindex) |
 | `qr-propiedad.html` | `/qr-propiedad.html?code=<código>&de=<agente>&tel=<tel>` | Cartel imprimible de la propiedad: el QR lleva a la **ficha pública** con UTMs (`utm_source=cartel`, `utm_campaign=<código>`) y el contacto del agente. Noindex |
-| `qr-tasacion.html` | `/qr-tasacion.html?code=<código>` | Cartel imprimible "Pedí tu tasación": el QR lleva a `tasacion.html` con UTMs del canal offline. Noindex |
+| `qr-tasacion.html` | `/qr-tasacion.html?code=<código>` | Cartel imprimible "Pedí tu tasación" (herramienta interna): el QR lleva a `tasacion.html` con UTMs del canal offline. Noindex |
 | `politica-de-privacidad.html` · `terminos-y-condiciones.html` | `/politica-de-privacidad.html` · `/terminos-y-condiciones.html` | Legales públicos |
 | `403.html` · `404.html` | `/403` · `/404` | Páginas de error de Cloudflare Pages |
 | `fichas/<code>.html` | `/fichas/<CÓDIGO>.html` | Fichas públicas por propiedad (generadas por CI, ver módulo Ficha HTML) |
-| `propiedades.html` | `/propiedades.html` | **Hub estático de propiedades** (generado por CI): HTML real con un `<a href>` por ficha, agrupadas por zona. Es el enlace que el crawler puede recorrer sin ejecutar JS — la home no enlazaba ninguna ficha |
-| `canal.html` | `/canal.html` | Canal público de YouTube: grilla de videos publicados con su ficha (generada por CI, índice `assets/data/canal-videos.json`) |
+| `propiedades.html` | `/propiedades.html` | **Hub estático de propiedades** (generado por CI): HTML real con un `<a href>` por ficha, agrupadas por zona. Es el enlace que el crawler puede recorrer sin ejecutar JS — la home no enlazaba ninguna ficha. Mismo **navbar y menú móvil** que la landing (ítem activo: Propiedades; sin acceso a Tasación) |
+| `canal.html` | `/canal.html` | Canal público de YouTube: grilla de videos publicados con su ficha (generada por CI, índice `assets/data/canal-videos.json`). Mismo **navbar y menú móvil** que la landing (ítem activo: Videos; sin acceso a Tasación) |
 
 ---
 
@@ -358,15 +358,15 @@ BH-OFICIAL/
 ├── index.html                    # Landing pública
 ├── admin.html                    # Panel administrativo (SPA por tabs, ~181 KB: 15 tabs + 20 modales inline)
 ├── alquileres.html               # Módulo de Administración de Alquileres (shell con CSP propia + retheme dark)
-├── canal.html                    # Canal público de YouTube (grilla de videos, índice generado por CI)
-├── tasacion.html                 # ACM de tasación (autónomo, embebible; sin sesión → modo público "pedí tu tasación")
+├── canal.html                    # Canal público de YouTube (grilla, índice y navbar con identidad de la landing)
+├── tasacion.html                 # ACM de tasación (herramienta interna; modo público sólo por URL directa, sin enlace público)
 ├── portal-propietario.html       # Portal del propietario (token)
 ├── confirmar-visita.html         # Confirmación de visita (token)
 ├── encuesta.html                 # Encuesta de visita (token, autoguardado)
 ├── qr-visita.html                # Cartel QR de check-in (Agenda)
 ├── qr-propiedad.html             # Cartel QR de la propiedad (→ ficha pública con UTMs)
-├── qr-tasacion.html              # Cartel QR de pedido de tasación (→ tasacion.html con UTMs)
-├── propiedades.html              # Hub estático de propiedades (generado por CI)
+├── qr-tasacion.html              # Cartel QR de pedido de tasación (interno → tasacion.html con UTMs)
+├── propiedades.html              # Hub estático de propiedades (generado por CI; navbar con identidad de la landing)
 ├── politica-de-privacidad.html · terminos-y-condiciones.html · 403.html · 404.html
 ├── CNAME                         # Dominio custom (Cloudflare Pages)
 ├── favicon.ico · robots.txt · sitemap.xml · .nojekyll
@@ -1853,6 +1853,8 @@ un **parser independiente** (lee EOCD + directorio central y recalcula el CRC bi
 
 **Hub estático `/propiedades.html`** (Fase 3 SEO, 19/11/2026): HTML real con un `<a href="/fichas/CODE.html">` por propiedad publicada, agrupadas por zona (cada zona es una sección con id + ancla → funciona como landing por zona). Existe porque la home arma el catálogo **por JS**: en su HTML inicial no había **ni un link** a las 27 fichas, así que un crawler que no ejecuta JS no descubría nada y las fichas quedaban huérfanas para el link juice interno. Se regenera en la misma corrida que las fichas (nunca queda viejo) y el workflow lo stagea junto a ellas.
 
+**Rediseño e identidad con la landing (23/12/2026):** el hub y `/canal.html` comparten la identidad visual de la landing y su **navbar exacto**: 6 ítems (Propiedades, Videos, Servicios, Equipo, Proceso, Contacto), WhatsApp canónico, `#mobileToggle` + `#mobileMenu` > `.mobile-nav-items`, links de sección a `/#...` y ítem activo según la página (Propiedades en el hub, Videos en el canal). El cierre de la landing pública retiró `tasacion.html` de todos los enlaces públicos y del `sitemap.xml`: el hub no menciona "Tasación". El navbar del hub vive en `buildIndexHtml()` (generador) y el del canal en `canal.html` + `assets/js/pages/canal-page.js` (`initNav()`). Guards: `tests/seo-estatico.spec.js` (hub + sitemap) y `tests/canal-publico.spec.js` (canal + menú móvil). `propiedades.html` y `sitemap.xml` se regeneran sólo por CI (`gh workflow run "Generar fichas de propiedades" --ref main`); nunca se editan a mano.
+
 La misma corrida genera los **índices del módulo Contenido** que el workflow stagea junto a las
 fichas: `assets/data/property-videos.json` (tours en video por `property_code` → badge "Tour" del
 catálogo) y `assets/data/canal-videos.json` (vídeos del canal público). Si se agrega otro archivo
@@ -2017,7 +2019,9 @@ flags), `app_settings` (`social_yt_stats_history`, `social_yt_categories`,
 **Canal público:** `/canal.html` muestra los videos publicados con su ficha. El índice
 `assets/data/canal-videos.json` lo genera el mismo CI de las fichas (cada 30 min) desde
 `social_posts`; si se borra un video del canal, el Studio marca el post como `failed` y desaparece
-de la página (no quedan embeds muertos).
+de la página (no quedan embeds muertos). Desde el 23/12/2026 la página usa la **identidad visual y
+el navbar exacto de la landing** (6 ítems, activo "Videos", menú móvil `#mobileToggle`/`#mobileMenu`)
+y no tiene enlaces a Tasación (guard: `tests/canal-publico.spec.js`).
 
 **Privacidad de la página pública:** un post con `status='published'` puede ser un video `unlisted`
 (oculto) o programado (en privado hasta su fecha). La página pública es indexable y comparte links →
@@ -2096,6 +2100,8 @@ Consume `site_content` y `portal_settings` desde `landing-app.js`.
 - Imágenes con Cloudinary (`f_auto,q_auto`) y lazy loading.
 - Mobile-first con menú móvil y botón flotante de WhatsApp.
 - SEO completo (meta, Open Graph, `schema.org`, sitemap, robots).
+- **Hub y canal con la identidad de la landing** (23/12/2026): `/propiedades.html` y `/canal.html` comparten paleta/tipografía y el **navbar exacto de la landing** (6 ítems + WhatsApp + menú móvil), con el ítem activo según la página.
+- **Cierre de la landing pública (23/12/2026)**: `tasacion.html` salió del `sitemap.xml` y ya no se enlaza desde `index.html`, el hub, el canal ni las fichas; sigue existiendo como herramienta de agentes (CRM / QR). Guards: `tests/seo-estatico.spec.js` (hub + sitemap) y `tests/canal-publico.spec.js` (navbar del canal).
 
 ---
 
@@ -2118,7 +2124,7 @@ GA4 y Clarity sólo cargan con consentimiento `'all'` → casi ninguna visita se
 - El beacon va como **`text/plain`** a propósito: `application/json` dispara preflight y, mientras la función no exista (404 del gateway con `ACAO:*`), rompe la CORS en la consola del visitante.
 - `sendBeacon` (fire-and-forget) en vez de `fetch`: un 404/5xx **no aparece como error de consola** y el evento no depende de que la página siga viva.
 - **En `localhost` no se mide nada** (`isLocalHost()`): los tests de Playwright del repo corren en `http://localhost:8788` → el beacon mandaba sus eventos a la función real y el panel mostraba datos falsos (436 eventos de test el primer día: "132 visitas" y "68 clics a WhatsApp" que eran clics del test). Escape hatch `window.BH_TRACKING_ALLOW_LOCAL = true` para probar el tracking en local.
-- Está cargado en `index.html`, `canal.html`, `tasacion.html`, `politica-de-privacidad.html` y **todas las fichas** (generadas por `scripts/generate-ficha.mjs`, que versiona sus assets con el hash del contenido porque Cloudflare cachea los `.js` 4 horas).
+- Está cargado en `index.html`, `canal.html`, `propiedades.html` (hub), `tasacion.html`, `politica-de-privacidad.html` y **todas las fichas** (generadas por `scripts/generate-ficha.mjs`, que versiona sus assets con el hash del contenido porque Cloudflare cachea los `.js` 4 horas).
 
 ### 2. Handoff de WhatsApp (1 campo → lead → chat)
 
@@ -2179,7 +2185,7 @@ Alcance acordado: **datos + hub + teléfono** (no adivinar keywords sin medir).
 
 | Pieza | Qué resuelve |
 |---|---|
-| **`/propiedades.html`** (hub estático, generado por CI) | La home **no tenía ni un link** a las 27 fichas en el HTML inicial (el catálogo se arma por JS) → un crawler sin JS no descubría nada. El hub es HTML real: un `<a href="/fichas/CODE.html">` por propiedad, agrupado por zona (cada zona = sección con ancla → funciona como landing por zona) |
+| **`/propiedades.html`** (hub estático, generado por CI) | La home **no tenía ni un link** a las 27 fichas en el HTML inicial (el catálogo se arma por JS) → un crawler sin JS no descubría nada. El hub es HTML real: un `<a href="/fichas/CODE.html">` por propiedad, agrupado por zona (cada zona = sección con ancla → funciona como landing por zona). Desde el 23/12/2026 tiene la identidad y el navbar de la landing (menú móvil incluido) y ningún enlace a Tasación |
 | **Teléfono visible (`tel:`)** en fichas, home y hub | Antes: 0 links de teléfono (el número existía en el JSON-LD y en la rotación A/B, pero no era clickeable ni "llamable" desde Google). Ahora `+54 9 3516 37-9651` como `<a href="tel:+5493516379651">` |
 | **`lastmod` real** en el sitemap | Antes todas las URLs tenían la fecha de generación → Google lo ignora. Ahora cada ficha lleva su `updated_at` |
 | **Google Search Console** | **Pendiente del dueño** (guía paso a paso en `docs/integrations/VERIFICAR_GSC.md`). Sin GSC no hay forma de saber qué se busca: `site:bienenhaus.com.ar` → 0 resultados |
@@ -2648,6 +2654,12 @@ en Chromium: con la nota mockeada, el feed **no** la muestra y el contador de re
 mismo origen — cubre el iframe del admin y la tab suelta del PDF; el `postMessage` `auth-session` queda como
 señal complementaria):
 
+> **Cierre de la landing pública (23/12/2026):** `tasacion.html` ya **no se enlaza desde ninguna página pública**
+> (`index.html`, `propiedades.html`, `canal.html`, fichas) y **salió del `sitemap.xml`**. El modo público
+> descripto abajo sigue en el código (accesible por URL directa) y `tasacion-submit` sigue desplegada, pero el
+> acceso público a Tasación quedó retirado: la página es una herramienta de agentes (iframe del panel, `?lead=`,
+> QR interno). Guards: `tests/seo-estatico.spec.js` (hub + sitemap) y `tests/canal-publico.spec.js` (canal).
+
 ### 🧑‍💼 Modo agente (con sesión) — el wizard ACM
 
 - **Comparables**: alta manual, extracción por URL, carga y renovación de fotos.
@@ -2676,7 +2688,7 @@ sin carga por `?id=`, sin `recalcAll`) y se muestra un **formulario de solicitud
 - **Payload legacy `tasacion`** (JS cacheado del modelo viejo) tolerado: sólo enriquece las notas.
 - **Seguridad**: dedup 60 días por últimos 8 dígitos de teléfono, honeypot `pr_website`, rate limit 5/h por IP,
   consent Ley 25.326, UTMs de URL o `bhGetUtm()`.
-- **SEO** reescrito a "Pedí tu tasación" (indexable, en `sitemap.xml`).
+- **SEO** reescrito a "Pedí tu tasación" (meta indexable); **desde el 23/12/2026 salió del `sitemap.xml`** y no se enlaza desde páginas públicas (ver nota de cierre arriba).
 - **Tests**: `tests/tasacion-request.spec.js` (estáticos + behavioral con route mockeado) + los 2 de tasación en
   `tests/pages.spec.js`. La fake session es el objeto session **plano** en
   `localStorage.sb-rnldqiwwzhjnurkguihu-auth-token` con JWT de `exp` futuro (con `exp` vencido intentaría
@@ -3745,7 +3757,7 @@ falso).
 
 | Área | Specs |
 |---|---|
-| **Páginas públicas** | `pages.spec.js` (catálogo, formularios, CSP), `captacion-medicion.spec.js` (tracking + handoff), `captacion-blindaje.spec.js` (heartbeat + reconciliación + ledger de intentos), `seo-estatico.spec.js` (hub, fichas, CSP, beacon), `tasacion-request.spec.js` |
+| **Páginas públicas** | `pages.spec.js` (catálogo, formularios, CSP), `captacion-medicion.spec.js` (tracking + handoff), `captacion-blindaje.spec.js` (heartbeat + reconciliación + ledger de intentos), `seo-estatico.spec.js` (hub, fichas, CSP, beacon, navbar único), `canal-publico.spec.js` (canal: grilla, navbar y menú móvil), `tasacion-request.spec.js` |
 | **CRM / leads** | `crm-lead-panel.spec.js` (behavioral con acorn), `mi-dia.spec.js`, `mi-bandeja.spec.js`, `lead-batch.spec.js`, `lead-espera.spec.js`, `siguiente-accion.spec.js`, `lead-origins.spec.js`, `tipo-cliente-colega.spec.js`, `crm-no-contact.spec.js`, `crm-owners-status.spec.js`, `crm-owners-ui.spec.js`, `crm-owners-modal.spec.js` |
 | **Agenda / visitas / encuestas** | `survey-merge.spec.js`, guards de la encuesta y de la Agenda, `tasacion-print.spec.js`, `tasacion-from-lead.spec.js` |
 | **Alquileres** | `alquileres-module.spec.js` (80 guards + 2 behaviorales) |
@@ -3912,6 +3924,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-23 | — | **Cierre de la landing pública: hub y canal con la identidad + navbar exacto de la landing, sin acceso público a Tasación**. **(1) Rediseño**: `propiedades.html` (generado por `buildIndexHtml()` en `scripts/generate-ficha.mjs`) y `/canal.html` + `assets/js/pages/canal-page.js` adoptan la identidad visual de la landing y su **navbar exacto**: 6 ítems (Propiedades, Videos, Servicios, Equipo, Proceso, Contacto), WhatsApp canónico, `#mobileToggle` + `#mobileMenu` > `.mobile-nav-items`, links de sección a `/#...` y activo por página (Propiedades en el hub, Videos en el canal). **(2) Sin Tasación pública**: se quitaron todos los enlaces a `tasacion.html` de las páginas públicas (header, CTA y footer del hub; menú desktop/mobile del canal) y del `sitemap.xml` (32 URLs, sin tasación); `tasacion.html` sigue existiendo como herramienta de agentes (CRM / QR) con su modo público accesible sólo por URL directa. La regeneración por CI commiteó `propiedades.html` y `sitemap.xml` actualizados. **(3) Docs**: README y AGENTS actualizados; guards `tests/seo-estatico.spec.js` (navbar del hub, `not.toContain('tasacion.html')`, sitemap sin tasación) y `tests/canal-publico.spec.js` (navbar del canal + menú móvil). Verificado en producción con Playwright: navbar 94px, padding 64px, 6 labels, activo correcto, menú móvil abre/cierra, 0 overflow, 0 errores de consola, 0 links a tasacion en hub/canal/fichas. Suite 1.491 passed / 3 skipped; unit 108/108. |
 | 2026-12-22 | — | **CRM: personas unificadas (Idea 1, pasos 1-3) — una sola lista, una sola búsqueda y una ficha por rol, SIN mover un solo dato**. Pedido del dueño sobre `docs/UNIFICAR-LEADS-PROPIETARIOS-20261214.md` (Opción A + bonus D). **(1) Capa de datos**: vista `crm_personas` (`WITH (security_invoker = true)`, migración `20261222000001`) = leads + owners vivos con columna `tipo`; la migración `20261222000002` dejó la vista en sólo lectura por contrato (los `ALTER DEFAULT PRIVILEGES` de Supabase habían dejado INSERT/UPDATE/DELETE a `authenticated`). Tabla `persona_links` (lead↔propietario, `propuesto|vinculado|descartado`, UNIQUE lead+owner) con RLS que **hereda** `owners_select` por recursión. Verificado en producción: 146/146 y 26/26 filas casan con las tablas base; super_admin ve 172; `anon` recibe 42501. **(2) UI**: switch segmentado `Personas · Leads · Propietarios` (default `personas`, se respetan las elecciones guardadas), chips con conteo, búsqueda única sanitizada C1, filas con badge de rol, KPIs neutros y ficha por rol (lead → panel lateral; propietario → expediente); `refresh`/`refreshOwners` despachan por modo con anti-ráfaga. **(3) Bonus D como sugerencia humana**: detector por teléfono normalizado (`normalizeArPhone`, el mismo del dedup del alta) contra propietarios visibles; diálogo al alta manual (sólo leads nuevos), banner en el panel del lead ("Vincular / No es la misma persona") y chips cruzados en las dos fichas; el "al revés" (propietario consulta su propiedad) avisa en el banner y al confirmar anota en su ficha de propietario — **la ingesta pública NO se toca** y nunca hay vinculación automática silenciosa (los 2 cruces medidos el 14/12 tienen nombres distintos). **Suite 1.488 passed / 3 skipped**; guard `tests/crm-personas-unificadas.spec.js` (12 tests, conductuales con harness de la vista unificada sobre `admin-crm.js` REAL). 6 guards viejos actualizados al switch (no borrados); 6 harnesses pinean su modo. **Reversible**: `DROP VIEW` + `DROP TABLE` y nada más. |
 | 2026-12-19 | — | **Auditoría global del proyecto: fixes M1/M2/M3/L1/L2/B1-B4/N1/N2/I1/I2 (0 críticos)**. **M1**: las 6 stats de Supervisión que leían `audit_log` con `.limit(1000..3000)` (siempre truncadas — la ingesta es ~5.000 filas/día y PostgREST capa a 1000) ahora pasan por 6 RPCs `SECURITY DEFINER` con agregación server-side y gate `is_super_admin(auth.uid())` (`bh_sup_today_stats`/`bh_sup_last_activity`/`bh_sup_user_summary`/`bh_sup_week_comparison`/`bh_sup_top_entities`/`bh_sup_user_7day`; migraciones `20261219000003-4-5` — los 2 fixes de runtime los detectó la verificación del path de permiso ANTES del push). **M2**: 24 `confirm()`/`prompt()` nativos → diálogos del panel en 8 módulos (incl. el borrado PERMANENTE de tasaciones y el RESET global de CMS; el guard del form de visita en el pasado sigue siendo síncrono + `requestSubmit` con bandera de bypass). **M3/L2/B3**: `esc()` en el modal Asignar broker (XSS), vencimientos del dashboard y tick-icon del chat. **L1**: paginación real con `.range()` en export leads/propiedades/tasaciones, dedup de leads y backup social (el `.limit(5000)` viejo truncaba en silencio a 1000). **N1/N2**: eliminado del repo el trío ML legacy (`ml-api`/`ml-auth`/`ml-callback` — 0 llamadores; `ml-callback` tenía verify_jwt OFF + XSS reflejado + vector de borrado dormido) — su borrado en **producción es manual** (pendiente del dueño). **B1/B4**: catches mudos con trazo. **I1**: AGENTS.md corregido (la CSP de admin.html SÍ tiene `'unsafe-inline'`). Guard: `tests/auditoria-global-20261219.spec.js` (10 tests). Verificación empírica de las RPCs contra producción (JWT simulado de super_admin, sólo lectura): datos reales correctos |
 | 2026-12-17 | — | **Portal del Propietario ronda 7: el KPI "PORTALES DONDE ESTÁ PUBLICADA" cuenta portales reales + "Pendientes" fuera del Inicio** (2 pedidos del empleador el mismo día). **(1) El KPI mostraba 1 con la propiedad publicada en 4 portales** ⇒ causa raíz: `nPortales = props.filter(isOnPortal).length` contaba **propiedades publicadas en algún portal**, no portales. Ahora `portalesPublicados()` cuenta **canales** (`sitio` = `is_published` · `ml` = `ml_item_id` con `ml_status !== 'closed'` · `lavoz` / `rela` = mapas de `portal_get_portal_links`) ⇒ **máx. 4** y el `title` del botón lista dónde ("Publicada en: Nuestro sitio, Mercado Libre, La Voz, ZonaProp"). Como los links de La Voz/ZonaProp llegan **por RPC después** del primer render, el resumen se arma en una **función** (`buildSummaryHtml()`, no un string fijo) y al llegar los links `refreshPortalesKpi()` actualiza **sólo el número** (sin re-renderizar la lista ⇒ no pierde la card expandida). **(2) "Pendientes de tu parte" eliminado del portal** (el dueño: *"además sacale, porque alguna vez puede que se ponga algo indebido y trae problemas"*): se borran el `#tasksSlot` del HTML, `renderTasks()` del JS (y sus llamadas), el CSS `.task-*` y la regla `#tasksSection` ⇒ **la RPC `portal_complete_task` y los `owner_tasks` NO se borran** (reversible), sólo dejó de mostrarse. Verificado con Playwright y token real Z9FV3: KPI = **4**, card con "Publicada en: ML · Sitio · La Voz · ZonaProp", 0 apariciones de "Pendientes de tu parte" en el Inicio, 0 errores de consola. Guard: describe "ronda 7" en `tests/propietarios.spec.js` (3 tests, uno **conductual**). **Sin cambios de datos ni de RPCs, sin migraciones.** |
