@@ -815,6 +815,7 @@ function buildIndexHtml(props) {
     --font: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --serif: 'Playfair Display', Georgia, serif;
     --ease: cubic-bezier(.22,1,.36,1);
+    --container-max: 1440px; --container-pad: 64px; --navbar-height: 94px;
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family:var(--font); line-height:1.6; -webkit-font-smoothing:antialiased; }
@@ -822,18 +823,40 @@ function buildIndexHtml(props) {
     background: radial-gradient(70% 42% at 50% -12%, rgba(31,200,195,.11), transparent 70%); }
   a { color:inherit; }
   .wrap { max-width:1180px; margin:0 auto; padding:0 22px; }
-  header.top { border-bottom:1px solid var(--line); background:rgba(5,7,10,.78); position:sticky; top:0; z-index:10; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
-  .top-in { display:flex; align-items:center; justify-content:space-between; gap:18px; padding-top:14px; padding-bottom:14px; }
-  .brand { font-family:var(--serif); font-weight:700; letter-spacing:.5px; text-decoration:none; font-size:17px; display:flex; flex-direction:column; line-height:1.15; }
-  .brand span { color:var(--acc); font-family:var(--font); font-size:9.5px; font-weight:700; letter-spacing:3.5px; text-transform:uppercase; }
-  .top-nav { display:flex; align-items:center; gap:18px; font-size:13.5px; flex-wrap:wrap; }
-  .top-nav a { color:var(--text2); text-decoration:none; transition:color .25s ease; }
-  .top-nav a:hover { color:var(--acc); }
-  .top-tel { color:var(--acc) !important; font-weight:600; white-space:nowrap; }
+  .container { max-width:var(--container-max); margin:0 auto; padding:0 var(--container-pad); }
+  /* Navbar IDÉNTICO al de la landing (index.html): mismo alto 94px, tipografía,
+     colores, WhatsApp + hamburguesa y menú móvil. El hub no carga landing.css,
+     así que estas reglas son la copia exacta de su sección Navbar. */
+  .navbar { position:fixed; top:0; left:0; width:100%; height:var(--navbar-height); z-index:9999; background:transparent; transition:all .35s cubic-bezier(0.16,1,0.3,1); }
+  .navbar.is-scrolled { height:78px; background:rgba(4,6,9,.88); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); border-bottom:1px solid var(--line); box-shadow:0 10px 40px rgba(0,0,0,.5); }
+  .navbar-inner { height:100%; display:flex; align-items:center; justify-content:space-between; gap:24px; }
+  .logo { display:flex; flex-direction:column; gap:2px; flex-shrink:0; text-decoration:none; }
+  .logo-main { font-family:var(--serif); font-size:24px; font-weight:700; color:var(--text); letter-spacing:2px; line-height:1; }
+  .logo-sub-row { display:flex; align-items:center; gap:6px; }
+  .logo-sub { font-size:10px; font-weight:700; color:var(--acc); letter-spacing:2.5px; text-transform:uppercase; }
+  .logo-cri { font-size:9px; font-weight:500; color:var(--text2); letter-spacing:1px; }
+  .nav-menu { display:flex; align-items:center; gap:30px; }
+  .nav-menu a { position:relative; font-size:13px; font-weight:600; text-transform:uppercase; letter-spacing:1.2px; color:var(--text2); padding:6px 0; transition:color .3s ease; text-decoration:none; }
+  .nav-menu a::after { content:''; position:absolute; bottom:0; left:50%; width:0; height:2px; background:var(--acc); border-radius:2px; transform:translateX(-50%); transition:width .3s cubic-bezier(0.16,1,0.3,1); }
+  .nav-menu a:hover, .nav-menu a.is-active { color:#fff; }
+  .nav-menu a:hover::after, .nav-menu a.is-active::after { width:100%; }
+  .nav-actions { display:flex; align-items:center; gap:14px; flex-shrink:0; }
+  .icon-btn { width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:rgba(255,255,255,.04); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); color:var(--text2); display:flex; align-items:center; justify-content:center; font-size:17px; cursor:pointer; padding:0; font-family:inherit; text-decoration:none; transition:all .35s cubic-bezier(0.16,1,0.3,1); }
+  .icon-btn:hover { border-color:var(--acc); color:var(--acc); box-shadow:0 0 22px rgba(31,200,195,.18); transform:translateY(-2px); }
+  .hamburger-lines { display:flex; flex-direction:column; gap:4px; }
+  .hamburger-lines span { width:18px; height:2px; background:currentColor; display:block; transition:all .3s ease; }
+  .icon-btn[aria-expanded="true"] .hamburger-lines span:nth-child(1) { transform:translateY(6px) rotate(45deg); }
+  .icon-btn[aria-expanded="true"] .hamburger-lines span:nth-child(2) { opacity:0; }
+  .icon-btn[aria-expanded="true"] .hamburger-lines span:nth-child(3) { transform:translateY(-6px) rotate(-45deg); }
+  .hamburger { display:none; }
+  .mobile-menu { position:fixed; inset:0; background:rgba(3,4,6,.98); backdrop-filter:blur(26px); -webkit-backdrop-filter:blur(26px); z-index:9998; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:26px; opacity:0; visibility:hidden; transition:all .4s cubic-bezier(0.16,1,0.3,1); }
+  .mobile-menu.is-open { opacity:1; visibility:visible; }
+  .mobile-menu a { font-family:var(--serif); font-size:26px; color:var(--text); transition:color .3s; text-decoration:none; }
+  .mobile-menu a:hover, .mobile-menu a.is-active { color:var(--acc); }
   main { padding:0 0 70px; position:relative; z-index:1; }
   /* Hero centrado (criterio unificado de headers de la landing): eyebrow + h1 con
      énfasis en cursiva teal + lead + chips de conteo. */
-  .hero { text-align:center; padding:66px 0 34px; }
+  .hero { text-align:center; padding:calc(var(--navbar-height) + 30px) 0 34px; }
   .eyebrow { display:inline-flex; align-items:center; gap:12px; font-size:11.5px; font-weight:700; letter-spacing:3.5px; text-transform:uppercase; color:var(--acc); margin-bottom:16px; }
   .eyebrow::before, .eyebrow::after { content:''; width:34px; height:1px; background:linear-gradient(90deg, transparent, var(--acc)); }
   .eyebrow::after { background:linear-gradient(90deg, var(--acc), transparent); }
@@ -848,7 +871,7 @@ function buildIndexHtml(props) {
   .zones-nav a:hover { color:var(--acc); border-color:var(--line-acc); background:rgba(31,200,195,.07); }
   .zones-nav span { color:var(--mut); }
   /* Sección por zona: título serif + chip de conteo + hairline con acento. */
-  .zone { margin:0 0 76px; scroll-margin-top:96px; }
+  .zone { margin:0 0 76px; scroll-margin-top:calc(var(--navbar-height) + 24px); }
   .zone-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin:0 0 24px; padding-bottom:14px; border-bottom:1px solid var(--line); position:relative; }
   .zone-head::after { content:''; position:absolute; left:0; bottom:-1px; width:72px; height:1px; background:linear-gradient(90deg, var(--acc), transparent); }
   .zone-title { font-family:var(--serif); font-size:27px; margin:0; font-weight:700; display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
@@ -893,34 +916,73 @@ function buildIndexHtml(props) {
   .foot-meta a:hover { color:var(--acc); }
   .foot-brand { font-family:var(--serif); color:var(--text); letter-spacing:.6px; margin-bottom:10px; }
   .optout { background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;border-bottom:1px solid rgba(148,163,184,.4); }
+  @media (max-width:1100px) {
+    .nav-menu { display:none; }
+    .hamburger { display:flex; }
+  }
+  @media (max-width:768px) {
+    :root { --container-pad:20px; }
+  }
   @media (max-width:640px) {
     .grid { grid-template-columns:1fr; }
     .cta-strip { padding:22px; }
-    .top-in { gap:12px; }
-    .top-nav { gap:8px 10px; font-size:12.5px; }
-    .hero { padding:44px 0 24px; }
+    .hero { padding:calc(var(--navbar-height) + 18px) 0 24px; }
     .zone { margin-bottom:54px; }
   }
   @media print {
     html, body { background:#fff !important; color:#000 !important; }
     body::before { display:none; }
-    .top-in, .zones-nav, .cta-strip, footer.foot { display:none; }
+    .navbar, .mobile-menu, .zones-nav, .cta-strip, footer.foot { display:none !important; }
+    .hero { padding:16px 0 24px; }
     .card { break-inside:avoid; border-color:#ddd; background:#fff; }
   }
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="wrap top-in">
-    <a class="brand" href="${SITE_URL}/">BIENENHAUS <span>PROPIEDADES</span></a>
-    <nav class="top-nav">
-      <a href="${SITE_URL}/">Inicio</a>
-      <a href="#zonas">Zonas</a>
-      <a href="${SITE_URL}/tasacion.html">Pedí tu tasación</a>
-      <a class="top-tel" href="tel:${PHONE_TEL}"><i class="fas fa-phone" aria-hidden="true"></i> ${PHONE_DISPLAY}</a>
-    </nav>
+<!-- Navbar: MISMO marcado, ids y 6 secciones que la landing (index.html). -->
+<nav class="navbar" id="mainNavbar" role="navigation" aria-label="Navegación principal">
+  <div class="navbar-inner container">
+    <a href="${SITE_URL}/" class="logo" aria-label="BIENENHAUS PROPIEDADES — Inicio">
+      <span class="logo-main">BIENENHAUS</span>
+      <span class="logo-sub-row">
+        <span class="logo-sub">PROPIEDADES</span>
+        <span class="logo-cri">®</span>
+      </span>
+    </a>
+
+    <div class="nav-menu desktop-nav-items" role="menubar">
+      <a href="/propiedades.html" class="is-active nav-item" role="menuitem">Propiedades</a>
+      <a href="/canal.html" class="nav-item" role="menuitem">Videos</a>
+      <a href="/#servicios" class="nav-item" role="menuitem">Servicios</a>
+      <a href="/#equipo" class="nav-item" role="menuitem">Equipo</a>
+      <a href="/#proceso" class="nav-item" role="menuitem">Proceso</a>
+      <a href="/#contacto" class="nav-item" role="menuitem">Contacto</a>
+    </div>
+
+    <div class="nav-actions">
+      <a href="https://wa.me/${WHATSAPP_CANONICAL}" target="_blank" rel="noopener" class="icon-btn" aria-label="WhatsApp">
+        <i class="fab fa-whatsapp"></i>
+      </a>
+      <button class="icon-btn hamburger" id="mobileToggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="mobileMenu">
+        <span class="hamburger-lines" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+      </button>
+    </div>
   </div>
-</header>
+</nav>
+
+<!-- Mobile Menu (mismo marcado que la landing; toggle en el script inline) -->
+<div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menú móvil">
+  <div class="mobile-nav-items">
+    <a href="/propiedades.html" class="nav-item">Propiedades</a>
+    <a href="/canal.html" class="nav-item">Videos</a>
+    <a href="/#servicios" class="nav-item">Servicios</a>
+    <a href="/#equipo" class="nav-item">Equipo</a>
+    <a href="/#proceso" class="nav-item">Proceso</a>
+    <a href="/#contacto" class="nav-item">Contacto</a>
+  </div>
+</div>
 <main class="wrap">
   <div class="hero">
     <span class="eyebrow">Catálogo completo · Córdoba</span>
@@ -943,7 +1005,6 @@ function buildIndexHtml(props) {
     <div class="cta-row">
       <a class="cta cta--wa" href="https://wa.me/${WHATSAPP_CANONICAL}?text=${waText}" target="_blank" rel="noopener"><i class="fab fa-whatsapp" aria-hidden="true"></i>Escribinos</a>
       <a class="cta cta--outline" href="tel:${PHONE_TEL}"><i class="fas fa-phone" aria-hidden="true"></i>Llamar</a>
-      <a class="cta cta--outline" href="${SITE_URL}/tasacion.html">Pedí una tasación</a>
     </div>
   </div>
 </main>
@@ -953,13 +1014,46 @@ function buildIndexHtml(props) {
     <div class="foot-meta">
       <a href="tel:${PHONE_TEL}">${PHONE_DISPLAY}</a> ·
       <a href="${SITE_URL}/" rel="noopener">Inicio</a> ·
-      <a href="${SITE_URL}/tasacion.html" rel="noopener">Tasación</a> ·
+      <a href="${SITE_URL}/propiedades.html" rel="noopener">Propiedades</a> ·
+      <a href="${SITE_URL}/canal.html" rel="noopener">Videos</a> ·
       <a href="${SITE_URL}/politica-de-privacidad.html" rel="noopener">Privacidad</a> ·
       <a href="${SITE_URL}/terminos-y-condiciones.html" rel="noopener">Términos</a> ·
       <button type="button" class="optout" data-bh-track-optout>No medirme</button>
     </div>
   </div>
 </footer>
+<script>
+  /* Navbar del hub: MISMOS ids y comportamiento que landing-app.js
+     (#mainNavbar / #mobileToggle / #mobileMenu). */
+  (function () {
+    var navbar = document.getElementById('mainNavbar');
+    var toggle = document.getElementById('mobileToggle');
+    var menu = document.getElementById('mobileMenu');
+    function onScroll() { if (navbar) navbar.classList.toggle('is-scrolled', window.scrollY > 50); }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    if (!toggle || !menu) return;
+    toggle.addEventListener('click', function () {
+      var expanded = toggle.getAttribute('aria-expanded') === 'true';
+      toggle.setAttribute('aria-expanded', String(!expanded));
+      menu.classList.toggle('is-open', !expanded);
+      document.body.style.overflow = expanded ? '' : 'hidden';
+    });
+    menu.addEventListener('click', function (e) {
+      if (!e.target.closest('a')) return;
+      toggle.setAttribute('aria-expanded', 'false');
+      menu.classList.remove('is-open');
+      document.body.style.overflow = '';
+    });
+    window.addEventListener('resize', function () {
+      if (window.innerWidth > 1100 && menu.classList.contains('is-open')) {
+        toggle.setAttribute('aria-expanded', 'false');
+        menu.classList.remove('is-open');
+        document.body.style.overflow = '';
+      }
+    });
+  })();
+</script>
 <script>
   /* El handoff (wa-handoff.js) intercepta los clicks a wa.me y trackea el
      'wa_click' una sola vez (marca data-bh-wa-tracked) → este listener no
@@ -992,7 +1086,6 @@ function buildSitemap(props) {
     /* Hub estático de propiedades: HTML real con las 27 fichas enlazadas.
        Es el enlace que el crawler puede recorrer sin ejecutar JS. */
     { loc: `${SITE_URL}/propiedades.html`, changefreq: 'daily', priority: '0.9', lastmod: today },
-    { loc: `${SITE_URL}/tasacion.html`, changefreq: 'monthly', priority: '0.9', lastmod: today },
     /* Página pública del canal de YouTube (#50). */
     { loc: `${SITE_URL}/canal.html`, changefreq: 'weekly', priority: '0.7', lastmod: today },
     { loc: `${SITE_URL}/politica-de-privacidad.html`, changefreq: 'yearly', priority: '0.3', lastmod: today },

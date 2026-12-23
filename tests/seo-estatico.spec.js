@@ -83,6 +83,25 @@ test.describe('SEO estático — hub de propiedades', () => {
     expect(main).toContain("writeFileSync('propiedades.html'");
   });
 
+  test('el hub usa el MISMO navbar que la landing y no tiene acceso a Tasación', () => {
+    const { index, sitemap } = buildSample();
+    expect(index).toContain('id="mainNavbar"');
+    expect(index).toContain('class="nav-menu desktop-nav-items"');
+    expect(index).toContain('id="mobileToggle"');
+    expect(index).toContain('id="mobileMenu"');
+    expect(index).toContain('class="mobile-nav-items"');
+    expect(index).toContain('<a href="/propiedades.html" class="is-active nav-item" role="menuitem">Propiedades</a>');
+    for (const label of ['Propiedades', 'Videos', 'Servicios', 'Equipo', 'Proceso', 'Contacto']) {
+      expect(index).toContain(`>${label}</a>`);
+    }
+    expect(index).not.toContain('tasacion.html');
+    expect(index).not.toContain('Tasación');
+    expect(sitemap).not.toContain('tasacion.html');
+    // Mismo comportamiento mobile que la landing (toggle + menú móvil).
+    expect(index).toContain("document.getElementById('mobileToggle')");
+    expect(index).toContain("document.getElementById('mobileMenu')");
+  });
+
   test('el CI commitea el hub (si no, nunca se publica)', () => {
     const wf = read('.github/workflows/ficha-generate.yml');
     expect(wf).toContain('propiedades.html');
@@ -101,7 +120,7 @@ test.describe('SEO estático — la home enlaza el hub', () => {
   test('la home y el hub están enlazados entre sí y el hub vuelve a la home', () => {
     const { index } = buildSample();
     expect(index).toContain('href="https://bienenhaus.com.ar/"');
-    expect(index).toContain('href="https://bienenhaus.com.ar/tasacion.html"');
+    expect(index).toContain('href="https://bienenhaus.com.ar/propiedades.html"');
   });
 });
 

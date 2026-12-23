@@ -113,12 +113,14 @@
   }
 
   /* Menú móvil + navbar con fondo al scrollear: MISMO comportamiento que
-     landing-app.js (esta página no carga landing-app.js). Sin esto la
-     hamburguesa no abre y la navbar fija queda transparente sobre el hero. */
+     landing-app.js (esta página no carga landing-app.js) y MISMOS ids que la
+     landing (#mainNavbar / #mobileToggle / #mobileMenu; el marcado también
+     es el mismo). Sin esto la hamburguesa no abre y la navbar fija queda
+     transparente sobre el hero. */
   function initNav() {
-    var navbar = document.querySelector('.navbar');
-    var toggle = document.getElementById('canalMobileToggle');
-    var menu = document.getElementById('canalMobileMenu');
+    var navbar = document.getElementById('mainNavbar');
+    var toggle = document.getElementById('mobileToggle');
+    var menu = document.getElementById('mobileMenu');
 
     function onScroll() {
       if (navbar) navbar.classList.toggle('is-scrolled', window.scrollY > 50);

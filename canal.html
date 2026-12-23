@@ -144,7 +144,8 @@
 <body>
   <a href="#canalMain" class="skip-link">Ir al contenido principal</a>
 
-  <nav class="navbar" role="navigation" aria-label="Navegación principal">
+  <!-- Navbar: MISMO marcado, ids y 6 secciones que la landing (index.html). -->
+  <nav class="navbar" id="mainNavbar" role="navigation" aria-label="Navegación principal">
     <div class="navbar-inner container">
       <a href="/" class="logo" aria-label="BIENENHAUS PROPIEDADES — Inicio">
         <span class="logo-main">BIENENHAUS</span>
@@ -153,17 +154,21 @@
           <span class="logo-cri">®</span>
         </span>
       </a>
+
       <div class="nav-menu desktop-nav-items" role="menubar">
-        <a href="/" class="nav-item" role="menuitem">Inicio</a>
-        <a href="/propiedades.html" class="nav-item" role="menuitem">Propiedades</a>
+        <a href="/#propiedades" class="nav-item" role="menuitem">Propiedades</a>
         <a href="/canal.html" class="is-active nav-item" role="menuitem">Videos</a>
-        <a href="/tasacion.html" class="nav-item" role="menuitem">Tasación</a>
+        <a href="/#servicios" class="nav-item" role="menuitem">Servicios</a>
+        <a href="/#equipo" class="nav-item" role="menuitem">Equipo</a>
+        <a href="/#proceso" class="nav-item" role="menuitem">Proceso</a>
+        <a href="/#contacto" class="nav-item" role="menuitem">Contacto</a>
       </div>
+
       <div class="nav-actions">
         <a href="https://wa.me/5493516379651" target="_blank" rel="noopener" class="icon-btn" aria-label="WhatsApp">
-          <i class="fab fa-whatsapp" aria-hidden="true"></i>
+          <i class="fab fa-whatsapp"></i>
         </a>
-        <button class="icon-btn hamburger" id="canalMobileToggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="canalMobileMenu">
+        <button class="icon-btn hamburger" id="mobileToggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="mobileMenu">
           <span class="hamburger-lines" aria-hidden="true">
             <span></span><span></span><span></span>
           </span>
@@ -172,13 +177,16 @@
     </div>
   </nav>
 
-  <!-- Mobile Menu (mismo patrón que la landing; toggle en canal-page.js) -->
-  <div class="mobile-menu" id="canalMobileMenu" role="dialog" aria-label="Menú móvil">
-    <a href="/" class="nav-item">Inicio</a>
-    <a href="/propiedades.html" class="nav-item">Propiedades</a>
-    <a href="/canal.html" class="is-active nav-item">Videos</a>
-    <a href="/tasacion.html" class="nav-item">Tasación</a>
-    <a href="https://wa.me/5493516379651" target="_blank" rel="noopener" class="nav-item">WhatsApp</a>
+  <!-- Mobile Menu (mismo marcado que la landing; toggle en canal-page.js) -->
+  <div class="mobile-menu" id="mobileMenu" role="dialog" aria-label="Menú móvil">
+    <div class="mobile-nav-items">
+      <a href="/#propiedades" class="nav-item">Propiedades</a>
+      <a href="/canal.html" class="nav-item">Videos</a>
+      <a href="/#servicios" class="nav-item">Servicios</a>
+      <a href="/#equipo" class="nav-item">Equipo</a>
+      <a href="/#proceso" class="nav-item">Proceso</a>
+      <a href="/#contacto" class="nav-item">Contacto</a>
+    </div>
   </div>
 
   <header class="canal-hero">
@@ -218,6 +226,6 @@
 
   <script src="assets/js/tracking.js?v=2" defer></script>
   <script src="assets/js/analytics.js?v=6" defer></script>
-  <script src="assets/js/pages/canal-page.js?v=3" defer></script>
+  <script src="assets/js/pages/canal-page.js?v=4" defer></script>
 </body>
 </html>

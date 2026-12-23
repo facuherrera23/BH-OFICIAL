@@ -103,4 +103,33 @@ test.describe('Página pública del canal', () => {
     const link = page.locator('.navbar-inner a[href="/canal.html"]');
     await expect(link).toHaveCount(1);
   });
+
+  test('la navbar del canal es la MISMA de la landing: 6 secciones, WhatsApp y sin Tasación', async ({ page }) => {
+    await page.goto('/canal.html');
+    const labels = (await page.locator('.desktop-nav-items .nav-item').allTextContents()).map((t) => t.trim());
+    expect(labels).toEqual(['Propiedades', 'Videos', 'Servicios', 'Equipo', 'Proceso', 'Contacto']);
+    await expect(page.locator('.desktop-nav-items .nav-item.is-active')).toHaveText('Videos');
+    await expect(page.locator('.desktop-nav-items .nav-item.is-active')).toHaveAttribute('href', '/canal.html');
+    await expect(page.locator('.nav-actions a[aria-label="WhatsApp"]')).toHaveCount(1);
+    await expect(page.locator('#mobileToggle')).toHaveCount(1);
+    const mobileLabels = (await page.locator('#mobileMenu .mobile-nav-items .nav-item').allTextContents()).map((t) => t.trim());
+    expect(mobileLabels).toEqual(labels);
+    await expect(page.locator('a[href*="tasacion"]')).toHaveCount(0);
+  });
+
+  test('el menú móvil del canal abre, cierra con un link y se cierra al agrandar la ventana', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/canal.html');
+    await expect(page.locator('#mobileToggle')).toBeVisible();
+    await page.click('#mobileToggle');
+    await expect(page.locator('#mobileMenu')).toHaveClass(/is-open/);
+    await expect(page.locator('#mobileToggle')).toHaveAttribute('aria-expanded', 'true');
+    await page.click('#mobileMenu a[href="/#contacto"]');
+    await expect(page.locator('#mobileMenu')).not.toHaveClass(/is-open/);
+    await page.click('#mobileToggle');
+    await expect(page.locator('#mobileMenu')).toHaveClass(/is-open/);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('#mobileMenu')).not.toHaveClass(/is-open/);
+    await expect(page.locator('#mobileToggle')).toHaveAttribute('aria-expanded', 'false');
+  });
 });
