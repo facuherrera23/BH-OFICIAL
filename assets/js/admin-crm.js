@@ -186,8 +186,13 @@ function toast(msg, type) {
 function getInitials(name) {
   if (!name) return '?';
   var parts = String(name).trim().split(/\s+/);
-  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-  return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+  var out = parts.length === 1
+    ? parts[0].charAt(0).toUpperCase()
+    : (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+  /* Hardening 25/12/2026: las iniciales entran CRUDAS a innerHTML en los avatares
+     (filas de personas/owners/leads + avatares de agente). Un nombre que empiece por
+     '<' rompía el markup de la tabla; esc() en el punto único cubre los 7 sitios. */
+  return esc(out);
 }
 function getAvatarColor(name) {
   var colors = ['#20B8AB','#3b82f6','#8C64DC','#e67e22','#39D98A','#CC3535','#FFB432','#1abc9c','#9b59b6','#e74c3c'];
@@ -872,9 +877,16 @@ function _phoneKeys(phone, whatsapp) {
 async function _loadOwnerPhoneIndex(force) {
   if (_ownerPhoneIndex && !force) return _ownerPhoneIndex;
   try {
-    var r = await db().from('owners').select('id, full_name, phone, whatsapp, status').is('deleted_at', null);
+    /* owners NO tiene columna `whatsapp` (verificado contra information_schema el
+       25/12/2026): seleccionarla devolvía error de columna → data null → el índice
+       quedaba vacío en SILENCIO y el detector lead↔propietario nunca proponía nada.
+       El teléfono del lado lead ya cubre el cruce; el error ahora se registra. */
+    var r = await db().from('owners').select('id, full_name, phone, status').is('deleted_at', null);
+    if (r.error) throw new Error(r.error.message);
     _ownerPhoneIndex = (r.data || []).map(function (o) {
-      return { owner: o, keys: _phoneKeys(o.phone, o.whatsapp) };
+      /* owners no tiene `whatsapp`: el cruce del lado propietario es solo phone
+         (la lectura o.whatsapp era muerta — siempre undefined). */
+      return { owner: o, keys: _phoneKeys(o.phone, null) };
     }).filter(function (x) { return x.keys.length > 0; });
   } catch (e) {
     _ownerPhoneIndex = [];
@@ -898,6 +910,7 @@ async function _findOwnerMatch(lead) {
 async function _getPersonaLinks(leadId) {
   try {
     var r = await db().from('persona_links').select('lead_id, owner_id, status, note').eq('lead_id', leadId);
+    if (r.error && window.__BH && window.__BH.logError) window.__BH.logError('CRM persona links:', r.error);
     return r.data || [];
   } catch (e) { return []; }
 }
