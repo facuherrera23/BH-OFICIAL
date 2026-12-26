@@ -1415,7 +1415,7 @@ async function loadLeads() {
           linkByLead[lp.lead_id].add(lp.property_id);
           propIds[lp.property_id] = true;
         });
-      } catch (e) { window.__BH.logError('CRM lead_properties load failed:', e); }
+      } catch (e) { if (window.__BH && window.__BH.logError) window.__BH.logError('CRM lead_properties load failed:', e); else console.warn('[crm] lead_properties:', e); }
     }
     var props = {};
     var ids = Object.keys(propIds);
@@ -1432,7 +1432,7 @@ async function loadLeads() {
         (vRes.data || []).forEach(function (v) { if (!visitsByLead[v.lead_id]) visitsByLead[v.lead_id] = []; visitsByLead[v.lead_id].push(v); });
         var tRes = await db().from('lead_tasks').select('lead_id, status, due_at, title').in('lead_id', leadIds);
         (tRes.data || []).forEach(function (tk) { if (!tasksByLead[tk.lead_id]) tasksByLead[tk.lead_id] = []; tasksByLead[tk.lead_id].push(tk); });
-      } catch (e) { window.__BH.logError('CRM visits/tasks load failed:', e); }
+      } catch (e) { if (window.__BH && window.__BH.logError) window.__BH.logError('CRM visits/tasks load failed:', e); else console.warn('[crm] visits/tasks:', e); }
     }
     _leads.forEach(function (l) {
       l.agent_name = _agentMapById[l.assigned_to] || null;

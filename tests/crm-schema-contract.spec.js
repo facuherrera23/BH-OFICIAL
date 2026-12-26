@@ -71,8 +71,13 @@ function windows(src, table) {
   const re = new RegExp("\\.from\\('" + table + "'\\)", 'g');
   let m;
   while ((m = re.exec(src))) {
-    const next = src.indexOf('.from(', m.index + 10);
-    out.push(src.slice(m.index, next === -1 ? m.index + 1600 : Math.min(next, m.index + 1600)));
+    /* La ventana termina en el próximo .from( O en el próximo .rpc( (un select
+       de una llamada RPC no pertenece a la tabla anterior). */
+    const nextFrom = src.indexOf('.from(', m.index + 10);
+    const nextRpc = src.indexOf('.rpc(', m.index + 10);
+    const cands = [nextFrom, nextRpc].filter((i) => i !== -1);
+    const end = cands.length ? Math.min.apply(null, cands) : -1;
+    out.push(src.slice(m.index, end === -1 ? m.index + 1600 : Math.min(end, m.index + 1600)));
   }
   return out;
 }

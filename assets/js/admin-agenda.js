@@ -1086,7 +1086,7 @@
         const sel = $('#calBrokerFilter');
         if (sel) { sel.value = me.id; localStorage.setItem('agenda:calBrokerFilter', me.id); renderAgenda(); }
       }
-    } catch (_) {}
+    } catch (e) { console.warn('[agenda] auto-filtro de agente:', e && e.message); }
   })();
 
   function visitRowHtml(v) {

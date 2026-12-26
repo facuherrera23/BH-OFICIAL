@@ -1932,12 +1932,22 @@
     loadAnomalies: loadAnomalies
   };
 
-  function initBadge() {
-    if (!db()) { setTimeout(initBadge, 400); return; }
+  function initBadge(retries) {
+    if (!db()) {
+      /* Tope de reintentos: si supabase-client.js nunca carga (CDN caído), el
+         bucle de 400 ms sería infinito; se abandona a los ~30 s con trazo. */
+      var n = (retries || 0) + 1;
+      if (n > 75) { console.warn('[sup] badges: supabaseClient no apareció; refresco abandonado.'); return; }
+      setTimeout(function () { initBadge(n); }, 400);
+      return;
+    }
     refreshAlertsBadge();
     refreshErrorsBadge();
     refreshEnviosBadge();
-    setInterval(function() { refreshAlertsBadge(); refreshErrorsBadge(); refreshEnviosBadge(); }, 120000);
+    setInterval(function () {
+      if (document.hidden) return; /* con la pestaña oculta no se gasta IO */
+      refreshAlertsBadge(); refreshErrorsBadge(); refreshEnviosBadge();
+    }, 120000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBadge);
   else setTimeout(initBadge, 1200);

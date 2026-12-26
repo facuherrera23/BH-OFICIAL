@@ -419,7 +419,9 @@ function esc(s) {
       if (session) {
         currentUser = session.user;
         showApp();
-        loadProfile().then(() => { updateUserInfo(); applyMenuOrder(); applyRoleVisibility(); }).catch(() => {});
+        /* El perfil falló: la UI queda con el usuario/menú de la sesión anterior.
+           Nunca frena el boot, pero deja trazo (antes catch mudo). */
+        loadProfile().then(() => { updateUserInfo(); applyMenuOrder(); applyRoleVisibility(); }).catch((e) => { console.warn('[boot] loadProfile:', e && e.message); });
         if (isInviteLink && !inviteError) {
           openInvitePasswordModal(session.user?.email || '');
         }
@@ -439,7 +441,7 @@ function esc(s) {
         currentUser = session.user;
         window._bhCurrentUser = currentUser;
         showApp();
-        loadProfile().then(() => { updateUserInfo(); applyMenuOrder(); applyRoleVisibility(); }).catch(() => {});
+        loadProfile().then(() => { updateUserInfo(); applyMenuOrder(); applyRoleVisibility(); }).catch((e) => { console.warn('[boot] loadProfile:', e && e.message); });
         /* Track last sign-in para el módulo Usuarios (fire-and-forget) */
         window.supabaseClient.from('profiles').update({ last_sign_in_at: new Date().toISOString() }).eq('id', session.user.id).then(() => {}, () => {});
       } else if (event === 'SIGNED_OUT') {
@@ -6244,7 +6246,9 @@ window.supabaseClient.from('agents').select('id, full_name, phone, email').eq('s
     })();
 
     initNotifications();
-    if ($('#notifList')) setInterval(() => { if (currentUser) loadNotifications(); }, 90000);
+    /* Con pestaña oculta no se gasta IO: las notificaciones se ven al volver
+       (mismo patrón de guard que el intervalo de la Agenda). */
+    if ($('#notifList')) setInterval(() => { if (currentUser && !document.hidden) loadNotifications(); }, 90000);
 
     initAuth();
   }
