@@ -6160,6 +6160,9 @@ async function openDuplicados() {
       if (!ok) return;
       btn.disabled = true;
       try {
+        /* SECUENCIAL A PROPÓSITO (no paralelizar): cada RPC mueve hijos de un
+           duplicado hacia el MISMO principal; en paralelo las dos transacciones
+           pelean por el mismo conjunto y una puede fallar a medias. */
         for (var i = 0; i < duplicado.length; i++) {
           var res = await db().rpc('fusionar_leads', { p_principal: principal, p_duplicado: duplicado[i].lead_id });
           if (res.error) throw new Error(res.error.message);
@@ -7084,6 +7087,8 @@ async function openLostReasonBackfill() {
     batch.disabled = true;
     var status = overlay.querySelector('[data-bf-status]');
     var guardados = 0;
+    /* SECUENCIAL A PROPÓSITO: el status de progreso es por-item y aplicar()
+       puede fallar fila por fila; en paralelo se perdería el conteo exacto. */
     for (var i = 0; i < filas.length; i++) {
       if (await aplicar(filas[i])) guardados++;
       status.textContent = 'Procesados ' + (i + 1) + ' de ' + filas.length + ' · ' + guardados + ' guardados';

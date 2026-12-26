@@ -4623,6 +4623,7 @@ on(chip, 'click', () => {
             _chatCurrentConv = null;
             headerEl.style.display = 'none';
             composerEl.style.display = 'none';
+            revokeChatBlobUrls();
             messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:60px 20px; color:var(--text-dim); flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;"><i class="fas fa-comments" style="font-size:48px; opacity:0.3;"></i><p>Selecciona una conversación para comenzar</p></div>';
             renderConversations();
             showToast(cerrar ? 'Conversación cerrada' : 'Conversación reabierta', 'success');
@@ -4817,6 +4818,7 @@ on(chip, 'click', () => {
 
     async function loadMessages(convId) {
       if (!messagesEl) return;
+      revokeChatBlobUrls(); /* los blobs de la conversación anterior ya no tienen img viva */
       messagesEl.innerHTML = '<div class="chat-empty" style="text-align:center; padding:40px 20px; color:var(--text-dim);">Cargando mensajes...</div>';
       try {
         const { data, error } = await window.supabaseClient
@@ -5138,6 +5140,15 @@ on(chip, 'click', () => {
        se pide el asset fresco al proxy y se muestra como blob; si la
        plataforma ya no lo tiene, placeholder "Adjunto no disponible".
        Todo por listeners (la CSP no permite onerror/onclick inline). */
+    /* Blob URLs de adjuntos del chat: se revocan al re-renderizar los mensajes
+       o al cambiar de conversación (sin esto, cada refresco de un CDN de IG
+       vencido dejaba su blob vivo hasta cerrar la página). */
+    var _chatBlobUrls = [];
+    function revokeChatBlobUrls() {
+      _chatBlobUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (_) {} });
+      _chatBlobUrls = [];
+    }
+
     async function fetchAttachmentBlob(refreshUrl) {
       const session = await window.supabaseClient.auth.getSession();
       const res = await fetch(`${window.BH_CONFIG.SUPABASE_URL}/functions/v1/zernio-proxy`, {
@@ -5145,6 +5156,10 @@ on(chip, 'click', () => {
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.data.session?.access_token}` },
         body: JSON.stringify({ action: 'attachment', refreshUrl }),
       });
+      /* Sin status check, un 502 con HTML de error tiraba res.json() y el
+         catch del caller caía al placeholder igual, pero por la ruta fea:
+         un !res.ok explícito hace que el fallback sea el camino nombrado. */
+      if (!res.ok) return null;
       const data = await res.json();
       if (data.unavailable || !data.base64) return null;
       const bin = atob(data.base64);
@@ -5187,7 +5202,13 @@ on(chip, 'click', () => {
           if (refresh) {
             try {
               const blob = await fetchAttachmentBlob(refresh);
-              if (blob) { this.src = URL.createObjectURL(blob); this.dataset.failed = ''; return; }
+              if (blob) {
+                const blobUrl = URL.createObjectURL(blob);
+                this.src = blobUrl;
+                _chatBlobUrls.push(blobUrl);
+                this.dataset.failed = '';
+                return;
+              }
             } catch (_) { /* cae al placeholder */ }
           }
           // Placeholder de no disponible (la plataforma ya no lo tiene).
