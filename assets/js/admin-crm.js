@@ -869,6 +869,7 @@ function bindPersonaPaging(c) {
    se tocaron. Ver guard: tests/idea2-personas.spec.js. */
 var _persona2Busy = false;
 var _personas2 = [];
+var _persona2KeyHandler = null;
 var PERSONA2_SEARCH_FIELDS = ['full_name', 'email', 'phone', 'whatsapp', 'dni_cuit'];
 
 async function loadPersonasV2() {
@@ -1014,6 +1015,12 @@ async function openPersonV2Modal(id) {
 }
 
 function closePersonV2Modal() {
+  /* El handler de Esc se quita SIEMPRE (cerrar por X o click-fuera no lo
+     disparaba: quedaba colgado y se acumulaba por cada apertura). */
+  if (_persona2KeyHandler) {
+    document.removeEventListener('keydown', _persona2KeyHandler);
+    _persona2KeyHandler = null;
+  }
   var o = $id('personaV2Overlay');
   if (o) o.remove();
 }
@@ -1086,8 +1093,8 @@ function renderPersonV2Modal(p, leads, owners, props, links) {
   overlay.appendChild(box);
   document.body.appendChild(overlay);
   overlay.addEventListener('click', function (e) { if (e.target === overlay) closePersonV2Modal(); });
-  var onKey = function (e) { if (e.key === 'Escape') { closePersonV2Modal(); document.removeEventListener('keydown', onKey); } };
-  document.addEventListener('keydown', onKey);
+  _persona2KeyHandler = function (e) { if (e.key === 'Escape') closePersonV2Modal(); };
+  document.addEventListener('keydown', _persona2KeyHandler);
   box.querySelector('[data-pv2-close]').addEventListener('click', closePersonV2Modal);
   box.querySelectorAll('[data-pv2-lead]').forEach(function (b) {
     b.addEventListener('click', function () { closePersonV2Modal(); if (window.BH_CRM && window.BH_CRM.open) window.BH_CRM.open(b.dataset.pv2Lead); });
@@ -1100,9 +1107,11 @@ function renderPersonV2Modal(p, leads, owners, props, links) {
       ? window.__BH.showConfirmDialog({ title: title, message: message, confirmText: confirmText, cancelText: 'Cancelar' })
       : window.confirm(message);
   };
-  var doLink = async function (pairStr, status, msg) {
+  /* El botón que se deshabilita es el CLICKEADO (pasado por el listener): el
+     querySelector genérico deshabilitaba el primero del DOM — con "Vincular" y
+     "No es la misma persona" renderizados juntos, clickar el segundo cortocircuitaba el primero. */
+  var doLink = async function (btn, pairStr, status, msg) {
     var parts = pairStr.split('|');
-    var btn = box.querySelector('[data-pv2-vincular], [data-pv2-desvincular], [data-pv2-descartar]');
     if (btn) btn.disabled = true;
     try {
       var ok = await askConfirm(msg[0], msg[1], msg[2]);
@@ -1117,13 +1126,13 @@ function renderPersonV2Modal(p, leads, owners, props, links) {
     }
   };
   box.querySelectorAll('[data-pv2-vincular]').forEach(function (b) {
-    b.addEventListener('click', function () { doLink(b.dataset.pv2Vincular, 'vinculado', ['¿Es la misma persona?', 'Se vinculan el lead y el propietario de esta ficha (queda trazado en ambas fichas y en persona_links).', 'Vincular']); });
+    b.addEventListener('click', function () { doLink(b, b.dataset.pv2Vincular, 'vinculado', ['¿Es la misma persona?', 'Se vinculan el lead y el propietario de esta ficha (queda trazado en ambas fichas y en persona_links).', 'Vincular']); });
   });
   box.querySelectorAll('[data-pv2-descartar]').forEach(function (b) {
-    b.addEventListener('click', function () { doLink(b.dataset.pv2Descartar, 'descartado', ['¿No es la misma persona?', 'Queda trazado como descartado: el detector no volverá a proponer este cruce.', 'Descartar']); });
+    b.addEventListener('click', function () { doLink(b, b.dataset.pv2Descartar, 'descartado', ['¿No es la misma persona?', 'Queda trazado como descartado: el detector no volverá a proponer este cruce.', 'Descartar']); });
   });
   box.querySelectorAll('[data-pv2-desvincular]').forEach(function (b) {
-    b.addEventListener('click', function () { doLink(b.dataset.pv2Desvincular, 'descartado', ['¿Desvincular?', 'La persona vuelve a tratarse como dos registros (el vínculo queda trazado como descartado).', 'Desvincular']); });
+    b.addEventListener('click', function () { doLink(b, b.dataset.pv2Desvincular, 'descartado', ['¿Desvincular?', 'La persona vuelve a tratarse como dos registros (el vínculo queda trazado como descartado).', 'Desvincular']); });
   });
 }
 
@@ -4757,6 +4766,7 @@ function _bindViewModeToggle() {
       btn.addEventListener('click', function () {
         var next = this.dataset.view;
         if (!next || next === _viewMode) return;
+        closePersonV2Modal(); /* el overlay de persona no sobrevive al cambio de vista */
         _viewMode = next;
         try { localStorage.setItem('bh_crm_viewmode', _viewMode); } catch (_) {}
         _ownerSearch = '';

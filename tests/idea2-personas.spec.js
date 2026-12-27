@@ -74,6 +74,15 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(fn).toContain('esc(p.full_name');
     expect(fn).toContain('escAttr(l.id)');
     expect(fn).toContain('escAttr(o.id)');
+    // Pasada 2: el handler de Esc se quita en closePersonV2Modal (cerrar por X
+    // o click-fuera no lo dejaba colgado) y doLink deshabilita el botón
+    // CLICKEADO (pasado por el listener), no el primero del DOM.
+    const close = js.slice(js.indexOf('function closePersonV2Modal'), js.indexOf('function renderPersonV2Modal'));
+    expect(close).toContain('removeEventListener(\'keydown\', _persona2KeyHandler)');
+    expect(fn).toContain('var doLink = async function (btn, pairStr, status, msg)');
+    expect(fn).not.toMatch(/box\.querySelector\('\[data-pv2-vincular\], \[data-pv2-desvincular\], \[data-pv2-descartar\]'\)/);
+    // El cambio de vista cierra el overlay de persona
+    expect(js).toContain('closePersonV2Modal(); /* el overlay de persona no sobrevive al cambio de vista */');
   });
 
   test('migración 20261227000002: la ingesta siembra persona por TRIGGER (no rewiréa las 8 funciones)', () => {
