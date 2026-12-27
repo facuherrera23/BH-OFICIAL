@@ -76,6 +76,48 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(fn).toContain('escAttr(o.id)');
   });
 
+  test('migración 20261227000002: la ingesta siembra persona por TRIGGER (no rewiréa las 8 funciones)', () => {
+    const sql = read('supabase/migrations/20261227000002_idea2_ingesta_persona.sql');
+    expect(sql).toContain('CREATE TRIGGER trg_leads_persona_assign');
+    expect(sql).toContain('CREATE TRIGGER trg_owners_persona_assign');
+    expect(sql).toContain('BEFORE INSERT ON public.leads');
+    expect(sql).toContain('BEFORE INSERT ON public.owners');
+    // Normalizador espejo del JS: las reglas clave de normalizeArPhone
+    expect(sql).toContain("d LIKE '549%'");
+    expect(sql).toContain("rest LIKE '15%'");
+    expect(sql).toContain('length(d) BETWEEN 8 AND 12');
+    // Resolve: definer + search_path + grants (anon fuera)
+    expect(sql).toMatch(/FUNCTION public\.personas_resolve\([\s\S]*?SECURITY DEFINER/);
+    expect(sql).toMatch(/FUNCTION public\.personas_resolve\([\s\S]*?SET search_path = ''/);
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.personas_resolve(text, text, text, text, text) FROM PUBLIC, anon;');
+    // fusionar_leads repunta la persona del duplicado al principal (paso 8.5)
+    expect(sql).toContain('8.5) Idea 2');
+    expect(sql).toMatch(/UPDATE public\.leads SET persona_id = v_persona WHERE id IN \(p_principal, p_duplicado\);/);
+    // Relleno retroactivo conservador: SOLO filas sin persona (no fusiona duplicates viejos)
+    expect(sql).toContain('WHERE l.persona_id IS NULL AND l.deleted_at IS NULL');
+    expect(sql).toContain('WHERE o.persona_id IS NULL AND o.deleted_at IS NULL');
+  });
+
+  test('migración 20261227000003: la resolución de identidad es determinista', () => {
+    const sql = read('supabase/migrations/20261227000003_idea2_resolve_determinista.sql');
+    // Las 3 ramas de match llevan ORDER BY created_at (el hallazgo de auditoría
+    // era el LIMIT 1 sin orden: con el backfill 1:1 puede haber 2 personas con
+    // la misma key y el planner elegía al azar)
+    const matches = sql.match(/ORDER BY p\.created_at/g) || [];
+    expect(matches.length).toBe(3);
+    expect(sql).toContain('SECURITY DEFINER');
+  });
+
+  test('admin-crm.js: normalizeArPhone conserva las reglas que el SQL espeja', () => {
+    const js = read('assets/js/admin-crm.js');
+    const fn = js.slice(js.indexOf('function normalizeArPhone('), js.indexOf('function waNumber('));
+    expect(fn).toContain("d.indexOf('549') === 0");
+    expect(fn).toContain("rest.indexOf('15') === 0");
+    expect(fn).toContain('d.length < 8 || d.length > 12');
+    // Vectores verificados 12/12 contra bh_norm_phone en producción el 27/12/2026
+    // (procedencia: la comparación JS↔SQL corrió fuera de este spec estático)
+  });
+
   test('README y AGENTS documentan el trial, su RLS y su reversibilidad', () => {
     const md = read('README.md');
     expect(md).toContain('personas_resumen');

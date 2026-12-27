@@ -74,16 +74,16 @@
 | Tablas con RLS | **96 / 96** (100 %) | `relrowsecurity` |
 | Políticas RLS | **157** | `pg_policies` |
 | Tablas "club service_role" (RLS ON, 0 policies) | **23** | lista exacta abajo |
-| Funciones en `public` | **201** (18 `SECURITY DEFINER` ejecutables por `anon`) | `pg_proc` + `has_function_privilege` |
+| Funciones en `public` | **204** (18 `SECURITY DEFINER` ejecutables por `anon`; +3 de la Idea 2: `bh_norm_phone`, `personas_resolve`, `personas_assign_on_insert` — ninguna ejecutable por `anon`) | `pg_proc` + `has_function_privilege` |
 | Vistas con `security_invoker=true` | **6** (las 4 anteriores + `crm_personas` + `personas_resumen`, trial Idea 2 del 27/12/2026) | `pg_class.reloptions` |
 | Crons `pg_cron` | **43 jobs, todos activos** | `cron.job` |
 | Tablas en la publicación `supabase_realtime` | **17** | `pg_publication_tables` |
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **67** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (66 del repo — `convert-image` está excluida del deploy — + 7 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback` y, desde el 20/12/2026, `zernio-webhook-test` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
-| Migraciones SQL | **235** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **237** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **120** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12** + **guard de personas unificadas 22/12** + **guard del contrato de columnas del CRM 25/12** + **guard del trial Idea 2 27/12**) (+ 8 unitarios `node --test` + 20 harnesses browser) | `tests/` |
-| Suite E2E | **1.499 passed · 3 skipped · 0 failed** (1.502 tests, corrida completa del 27/12/2026 — incluye el guard del trial Idea 2) + **108 unitarios** (`node --test`) | `npm test` |
+| Suite E2E | **1.502 passed · 3 skipped · 0 failed** (1.505 tests, corrida completa del 27/12/2026 — incluye los guards del trial Idea 2 con la P2) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -408,7 +408,7 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 68 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 235 migraciones SQL versionadas
+│   └── migrations/               # 237 migraciones SQL versionadas
 │
 ├── tests/                        # Suite E2E Playwright (120 specs + 8 unitarios + 20 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
@@ -1354,9 +1354,17 @@ Un solo campo en el alta: **tipo de cliente**; la **operación se deriva** de é
 - **Backfill 1:1 idempotente**: una persona por lead vivo y por propietario vivo; puede re-correrse cuando se
   quiera. Los 2 cruces medidos el 14/12 **no se fusionan solos** (regla del dueño: nunca hay vinculación
   automática silenciosa): la ficha de persona los propone vía `persona_links` y un humano confirma o descarta.
-- **Qué NO hace el trial**: no rewiréa la ingesta (P2 diferida hasta la decisión — los leads/owners nuevos nacen
-  con `persona_id` NULL), no inventa un segundo mecanismo de vínculo (vincular/desvincular reusa `_setPersonaLink`
-  + `persona_links` con confirmación humana) y no escribe en `leads`/`owners` desde la UI del trial.
+- **Ingesta (P2, migraciones `20261227000002`/`20261227000003`)**: TODO insert nuevo en `leads`/`owners` nace con su
+  persona vía triggers `BEFORE INSERT` (`trg_leads_persona_assign`/`trg_owners_persona_assign` →
+  `personas_resolve`, `SECURITY DEFINER` con `search_path = ''` y `anon` fuera), **sin rewirar ninguna de las 8+
+  funciones de ingesta** (contact-submit, tasacion-submit, ml-webhook, RELA, La Voz, redes ×3, alta manual, alta de
+  propietario): el trigger es el punto único. Regla de identidad en SQL: email exacto → DNI exacto → teléfono
+  normalizado (`bh_norm_phone`, espejo verificado 12/12 de `normalizeArPhone`) **y** nombre normalizado; si nada
+  casa, persona nueva. `fusionar_leads` repunta la persona del duplicado al principal (paso 8.5). El relleno
+  retroactivo es conservador: solo filas con `persona_id` NULL — **no** fusiona duplicados viejos (eso sigue siendo
+  manual vía `fusionar_leads`).
+- **Qué NO hace**: no inventa un segundo mecanismo de vínculo de roles (vincular/desvincular reusa `_setPersonaLink`
+  + `persona_links` con confirmación humana) y no escribe en `leads`/`owners` desde la UI del modo persona.
 - **Prerrequisito de captura (ya en su lugar)**: `email` y `dni_cuit` son **obligatorios** en el formulario de
   propietario (`admin.html`) y el padrón muestra el chip "IDENTIDAD INCOMPLETA" en las fichas a las que les falta
   alguno. Medido el 27/12: **0 de 26** propietarios tenían email o DNI/CUIT y **22 de 26** teléfono (los 4 restantes
@@ -3954,6 +3962,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-27 | — | **Idea 2 COMPLETA: la ingesta siembra la persona madre (P2) + la fusión repunta persona + resolución determinista**. Migraciones `20261227000002`/`003`: triggers `BEFORE INSERT` en `leads`/`owners` → `personas_resolve` (`SECURITY DEFINER`, `search_path=''`, `anon` fuera): email exacto → DNI exacto → teléfono normalizado (`bh_norm_phone`, espejo EXACTO de `normalizeArPhone`, verificado 12/12 vectores JS↔SQL en producción) **y** nombre → reusa, si no crea; **sin rewirar** las 8+ funciones de ingesta. `fusionar_leads` (paso 8.5) repunta la persona del duplicado al principal. Relleno retroactivo conservador (solo `persona_id` NULL). Hallazgo de auditoría corregido en el mismo commit: `personas_resolve` elegía el match con `LIMIT 1` SIN orden (003 → `ORDER BY created_at`). Verificado en producción: triggers presentes, 0 leads/owners vivos sin persona, grants correctos, 175 personas. Guards: `idea2-personas.spec.js` (+3 tests). Suite verde. |
 | 2026-12-27 | — | **Idea 2 (trial en paralelo): registro madre por persona conviviendo con la Idea 1, para que el empleador decida cuál se queda**. **(1) Esquema aditivo** (migración `20261227000001`): tabla `personas` (identidad madre + `origin_ref` como puente del backfill) + FK nullable `persona_id` en `leads`/`owners` (las 23 FK existentes no se repuntan; triggers y RLS de las ramas intactos) + vista `personas_resumen` (`security_invoker`) + RLS **super_admin-only** (el trial no expone identidades a brokers; `anon` sin acceso) + backfill 1:1 idempotente (175 personas: 149 leads + 26 owners, verificado en producción). Los 2 cruces medidos el 14/12 **no se fusionan solos**: la ficha propone vía `persona_links` y un humano confirma (regla del dueño). **(2) UI**: 4° segmento del switch del CRM ("Persona única · trial", modo `_viewMode === 'persona'`, loader `loadPersonasV2`) con lista por persona (roles combinados + búsqueda por DNI/CUIT), KPIs neutros y ficha de persona con las dos ramas reales + cruces registrados + acciones vincular/desvincular que **reusan `_setPersonaLink`** (confirmación humana, traza en ambas fichas). La Idea 1 sigue siendo el default; nada de la Idea 1 se modificó. **(3) Prerrequisito de captura**: `email` + `dni_cuit` **obligatorios** en el formulario de propietario + chip "IDENTIDAD INCOMPLETA" en el padrón (medido: 0/26 tenían email o DNI; 22/26 teléfono). **(4) Lo que el trial NO hace**: no rewiréa ingesta (P2 diferida), no escribe en `leads`/`owners` desde su UI, no crea un segundo mecanismo de vínculo. **(5) Reversible**: `DROP VIEW personas_resumen` + `DROP COLUMN persona_id` ×2 + `DROP TABLE personas`. **(6) Docs y guard**: README/AGENTS + `tests/idea2-personas.spec.js`. Suite completa verde. |
 | 2026-12-25 | — | **CRM: fix del detector de personas (Idea 1, bonus D) + guard de contrato de columnas + hardening de iniciales**. **(1) Fix**: `_loadOwnerPhoneIndex` seleccionaba `owners.whatsapp` — columna que **no existe** en producción (verificado contra information_schema) — PostgREST devolvía error de columna, el loader ignoraba `r.error`, `data` quedaba null y el índice de teléfonos se vaciaba **en silencio**: el detector lead↔propietario (22/12) nunca propuso un vínculo en producción (evidencia: `persona_links` con 0 filas y los 2 cruces medidos el 14/12 sin resolver). El select ahora es `id, full_name, phone, status`, `r.error` se lee (throw → `__BH.logError`) y se quitó la lectura muerta `o.whatsapp` del map (el cruce del lado propietario es solo teléfono). **(2) Guard**: `tests/crm-schema-contract.spec.js` (4 tests) — extrae estáticamente cada encadenado `.from('owners'\|'crm_personas'\|'persona_links')` de los admin-*.js (select con embeds balanceados + claves literales de insert/update/upsert, ventana acotada al próximo `.from(`) y exige subconjunto de la lista de columnas congelada contra producción (25/12/2026); más los tests de regresión del incidente y de `getInitials`. **(3) Hardening**: `getInitials` escapa su retorno — las iniciales entraban CRUDAS a `innerHTML` en 7 avatares (filas de personas/owners/leads + agente); un nombre que empiece por `<` rompía el markup de la tabla. **(4) Docs**: README y AGENTS actualizados. Suite completa verde. |
 | 2026-12-23 | — | **Cierre de la landing pública: hub y canal con la identidad + navbar exacto de la landing, sin acceso público a Tasación**. **(1) Rediseño**: `propiedades.html` (generado por `buildIndexHtml()` en `scripts/generate-ficha.mjs`) y `/canal.html` + `assets/js/pages/canal-page.js` adoptan la identidad visual de la landing y su **navbar exacto**: 6 ítems (Propiedades, Videos, Servicios, Equipo, Proceso, Contacto), WhatsApp canónico, `#mobileToggle` + `#mobileMenu` > `.mobile-nav-items`, links de sección a `/#...` y activo por página (Propiedades en el hub, Videos en el canal). **(2) Sin Tasación pública**: se quitaron todos los enlaces a `tasacion.html` de las páginas públicas (header, CTA y footer del hub; menú desktop/mobile del canal) y del `sitemap.xml` (32 URLs, sin tasación); `tasacion.html` sigue existiendo como herramienta de agentes (CRM / QR) con su modo público accesible sólo por URL directa. La regeneración por CI commiteó `propiedades.html` y `sitemap.xml` actualizados. **(3) Docs**: README y AGENTS actualizados; guards `tests/seo-estatico.spec.js` (navbar del hub, `not.toContain('tasacion.html')`, sitemap sin tasación) y `tests/canal-publico.spec.js` (navbar del canal + menú móvil). Verificado en producción con Playwright: navbar 94px, padding 64px, 6 labels, activo correcto, menú móvil abre/cierra, 0 overflow, 0 errores de consola, 0 links a tasacion en hub/canal/fichas. Suite 1.491 passed / 3 skipped; unit 108/108. |
