@@ -858,6 +858,275 @@ function bindPersonaPaging(c) {
   });
 }
 
+/* -- Idea 2 (TRIAL, 27/12/2026): modo "persona" — registro madre por persona --
+   Convive EN PARALELO con la Idea 1 (ningún lado se pisa): lee la vista
+   personas_resumen (WITH security_invoker, RLS super_admin) y la ficha de
+   persona cuelga de las ramas REALES (leads/owners por persona_id) +
+   persona_links para los cruces. NO reescribe la ingesta ni fusiona nada solo:
+   vincular/desvincular pasa por persona_links con confirmación humana (la
+   misma regla que la Idea 1). Reversible: se quita el modo del switch y la
+   capa se dropea (DROP VIEW + columnas + tabla); los datos de negocio nunca
+   se tocaron. Ver guard: tests/idea2-personas.spec.js. */
+var _persona2Busy = false;
+var _personas2 = [];
+var PERSONA2_SEARCH_FIELDS = ['full_name', 'email', 'phone', 'whatsapp', 'dni_cuit'];
+
+async function loadPersonasV2() {
+  if (_viewMode !== 'persona' || _persona2Busy) return;
+  _persona2Busy = true;
+  _loadSeq++;
+  var c = $id('crmLeadList');
+  if (!c) { _persona2Busy = false; return; }
+  c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);">Cargando personas (trial Idea 2)...</div>';
+  closeDetailPanel();
+  try {
+    var sv = $id('crmSearch');
+    var s = sv && sv.value.trim() ? sv.value.trim().replace(/[%]/g, ' ').replace(/[,()]/g, ' ') : '';
+    var ors = s ? PERSONA2_SEARCH_FIELDS.map(function (f) { return f + '.ilike.%' + s + '%'; }).join(',') : '';
+    var applySearch = function (q) { return ors ? q.or(ors) : q; };
+    var cols = 'id, full_name, email, phone, whatsapp, dni_cuit, n_leads, n_owners, lead_stages, created_at';
+    var pageQ = function () {
+      return applySearch(db().from('personas_resumen').select(cols))
+        .order('created_at', { ascending: false })
+        .range((_page - 1) * PAGE_SIZE, _page * PAGE_SIZE - 1);
+    };
+    var res = await Promise.all([
+      applySearch(db().from('personas_resumen').select('id', { count: 'exact', head: true })),
+      pageQ(),
+      db().from('personas_resumen').select('id', { count: 'exact', head: true }).not('email', 'is', null).neq('email', ''),
+      db().from('personas_resumen').select('id', { count: 'exact', head: true }).not('dni_cuit', 'is', null).neq('dni_cuit', ''),
+      db().from('personas_resumen').select('id', { count: 'exact', head: true }).gt('n_leads', 0).gt('n_owners', 0),
+    ]);
+    var r = res[1];
+    if (r.error) throw new Error(r.error.message);
+    _totalRows = (res[0] && res[0].count) || 0;
+    _totalPages = Math.max(1, Math.ceil(_totalRows / PAGE_SIZE));
+    _personas2 = r.data || [];
+    if (!_personas2.length && _page > _totalPages) {
+      _page = _totalPages;
+      r = await pageQ();
+      if (r.error) throw new Error(r.error.message);
+      _personas2 = r.data || [];
+    }
+    renderPersonasV2(c, {
+      total: _totalRows,
+      conEmail: (res[2] && res[2].count) || 0,
+      conDni: (res[3] && res[3].count) || 0,
+      ambos: (res[4] && res[4].count) || 0,
+      filtro: s,
+    });
+    var sub = $id('crmSubtitle');
+    if (sub) sub.textContent = _totalRows + ' personas (trial Idea 2)' + (s ? ' · filtro' : '');
+  } catch (e) {
+    if (window.__BH && window.__BH.logError) window.__BH.logError('CRM personas V2 load failed:', e);
+    c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--danger);">Error: ' + esc(e.message) + '</div>';
+  } finally {
+    _persona2Busy = false;
+  }
+}
+
+function renderPersonasV2(c, k) {
+  setKpiLabels(['Personas (trial)', 'Con email', 'Con DNI/CUIT', 'Ambos roles']);
+  setKpiColors('personas');
+  var el;
+  el = $id('crmKpiTotal'); if (el) el.textContent = k.total;
+  el = $id('crmKpiNuevo'); if (el) el.textContent = k.conEmail;
+  el = $id('crmKpiGanados'); if (el) el.textContent = k.conDni;
+  el = $id('crmKpiPerdidos'); if (el) el.textContent = k.ambos;
+  if (!_personas2.length) {
+    c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);">' +
+      (k.filtro ? 'Ninguna persona coincide con el filtro.'
+        : 'Todavía no hay personas. El backfill 1:1 corre con la migración 20261227000001; si ves esto con la migración aplicada, revisá el trial.') +
+      '</div>' + buildPagination();
+    bindPersonasV2Paging(c);
+    return;
+  }
+  var rows = '';
+  for (var i = 0; i < _personas2.length; i++) {
+    var p = _personas2[i];
+    var inits = getInitials(p.full_name);
+    var avColor = getAvatarColor(p.full_name);
+    var roles = '';
+    if (p.n_leads) roles += '<span class="crm-role-badge crm-role-badge--lead">INTERESADO' + (p.n_leads > 1 ? ' ×' + p.n_leads : '') + '</span> ';
+    if (p.n_owners) roles += '<span class="crm-role-badge crm-role-badge--owner">PROPIETARIO' + (p.n_owners > 1 ? ' ×' + p.n_owners : '') + '</span> ';
+    var meta = [p.email, p.phone || p.whatsapp, p.dni_cuit ? 'DNI ' + p.dni_cuit : ''].filter(Boolean).join(' · ');
+    rows += '<tr class="crm-row" data-id="' + p.id + '">' +
+      '<td><div class="crm-client-row"><span class="crm-client-avatar" style="background:' + avColor + '">' + inits + '</span><div><strong>' + esc(p.full_name || '—') + '</strong> ' + roles +
+      (meta ? '<div class="crm-meta">' + esc(meta) + '</div>' : '') + '</div></div></td>' +
+      '<td>' + (p.lead_stages ? '<div class="crm-meta">' + esc(p.lead_stages) + '</div>' : '<span class="crm-muted">—</span>') + '</td>' +
+      '<td>' + (p.n_owners ? String(p.n_owners) : '<span class="crm-muted">—</span>') + '</td>' +
+      '<td>' + (p.n_leads ? String(p.n_leads) : '<span class="crm-muted">—</span>') + '</td>' +
+      '<td>' + (fmtDate(p.created_at) || '—') + '</td>' +
+      '<td class="crm-td-actions"><button class="btn-action" data-action="openPersonaV2" data-id="' + p.id + '" title="Abrir ficha de persona"><i class="fas fa-eye"></i></button></td>' +
+      '</tr>';
+  }
+  c.innerHTML = '<div class="crm-table-wrap luxury-table-wrap"><table class="luxury-table crm-table">' +
+    '<thead><tr><th>Persona</th><th>Etapas (leads)</th><th>Propiedades</th><th>Leads</th><th>Creado</th><th></th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table></div>' + buildPagination();
+  bindPersonasV2Paging(c);
+  c.querySelectorAll('[data-action="openPersonaV2"]').forEach(function (b) {
+    b.addEventListener('click', function () { openPersonV2Modal(b.dataset.id); });
+  });
+}
+function bindPersonasV2Paging(c) {
+  c.querySelectorAll('[data-page]').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      _page = parseInt(b.dataset.page, 10) || 1;
+      loadPersonasV2();
+    });
+  });
+}
+
+/* Ficha de persona: identidad madre + las dos ramas REALES + los cruces
+   registrados en persona_links. Las acciones de vínculo reutilizan
+   _setPersonaLink (confirmación humana, traza en ambas fichas): la Idea 2 no
+   inventa un segundo mecanismo de vinculación. */
+async function openPersonV2Modal(id) {
+  try {
+    var res = await Promise.all([
+      db().from('personas_resumen').select('*').eq('id', id).maybeSingle(),
+      db().from('leads').select('id, full_name, stage, source, next_followup_at, created_at').eq('persona_id', id).is('deleted_at', null),
+      db().from('owners').select('id, full_name, status, exclusive, exclusive_start, exclusive_end').eq('persona_id', id).is('deleted_at', null),
+    ]);
+    var p = res[0].data;
+    if (!p) { toast('Persona no encontrada', 'error'); return; }
+    var leads = res[1].data || [];
+    var owners = res[2].data || [];
+    var props = [];
+    var links = [];
+    var ownerIds = owners.map(function (o) { return o.id; });
+    var leadIds = leads.map(function (l) { return l.id; });
+    if (ownerIds.length) {
+      var pr2 = await db().from('properties').select('owner_id, property_code, status').in('owner_id', ownerIds).is('deleted_at', null);
+      props = pr2.data || [];
+    }
+    if (leadIds.length && ownerIds.length) {
+      var lk = await db().from('persona_links').select('lead_id, owner_id, status, note')
+        .or('lead_id.in.(' + leadIds.join(',') + '),owner_id.in.(' + ownerIds.join(',') + ')');
+      links = lk.data || [];
+    }
+    renderPersonV2Modal(p, leads, owners, props, links);
+  } catch (e) {
+    if (window.__BH && window.__BH.logError) window.__BH.logError('CRM persona V2 modal:', e);
+    toast('No se pudo abrir la ficha de persona: ' + e.message, 'error');
+  }
+}
+
+function closePersonV2Modal() {
+  var o = $id('personaV2Overlay');
+  if (o) o.remove();
+}
+
+function renderPersonV2Modal(p, leads, owners, props, links) {
+  closePersonV2Modal();
+  var overlay = document.createElement('div');
+  overlay.id = 'personaV2Overlay';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(2,3,5,0.72);display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(3px);';
+  var box = document.createElement('div');
+  box.style.cssText = 'max-width:780px;width:100%;max-height:86vh;overflow:auto;background:var(--card,#0e131a);border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:14px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,0.5);';
+  var h = '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">' +
+    '<div><strong style="font-size:17px;">' + esc(p.full_name || '—') + '</strong> ' +
+    (p.n_leads ? '<span class="crm-role-badge crm-role-badge--lead">INTERESADO' + (p.n_leads > 1 ? ' ×' + p.n_leads : '') + '</span> ' : '') +
+    (p.n_owners ? '<span class="crm-role-badge crm-role-badge--owner">PROPIETARIO' + (p.n_owners > 1 ? ' ×' + p.n_owners : '') + '</span>' : '') +
+    '<div class="crm-meta" style="margin-top:4px;">' + esc([p.email, p.phone, p.whatsapp, p.dni_cuit ? 'DNI ' + p.dni_cuit : ''].filter(Boolean).join(' · ') || 'sin datos de contacto') + '</div>' +
+    '<div class="crm-meta">origen: ' + esc(p.origin_ref || '—') + ' · creada ' + esc(fmtDate(p.created_at) || '—') + '</div></div>' +
+    '<button type="button" class="modal-x-close" data-pv2-close aria-label="Cerrar" style="background:none;border:none;color:var(--text-dim);font-size:20px;cursor:pointer;"><i class="fas fa-xmark"></i></button></div>';
+  /* Rama interesado */
+  if (leads.length) {
+    h += '<div style="margin-top:14px;font-weight:600;">Rama interesado</div>';
+    leads.forEach(function (l) {
+      var st = normalizeStage(l.stage || 'nuevo');
+      h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:10px;">' +
+        '<span><span class="crm-status-badge crm-status-badge--' + st + '">' + esc(STATUS_LABELS[st] || st) + '</span> ' +
+        '<span class="crm-meta">' + esc(ORIGIN_LABELS[l.source] || l.source || '—') + (l.next_followup_at ? ' · follow-up ' + esc(fmtDate(l.next_followup_at)) : '') + '</span></span>' +
+        '<button type="button" class="btn-action" data-pv2-lead="' + escAttr(l.id) + '" title="Abrir el panel del lead"><i class="fas fa-eye"></i> Panel</button></div>';
+    });
+  }
+  /* Rama propietario */
+  if (owners.length) {
+    h += '<div style="margin-top:14px;font-weight:600;">Rama propietario</div>';
+    owners.forEach(function (o) {
+      var myProps = props.filter(function (pr) { return pr.owner_id === o.id; });
+      h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:10px;">' +
+        '<span>' + (o.status === 'inactivo' ? '<span class="crm-tipo-chip" style="background:rgba(148,163,184,0.16);color:#94a3b8;">DESACTIVADO</span>' : o.exclusive ? '<span class="crm-tipo-chip crm-tipo-chip--estado">EXCLUSIVO</span>' : '<span class="crm-meta">' + esc(o.status || '—') + '</span>') +
+        ' <span class="crm-meta">' + myProps.length + ' prop' + (myProps.length === 1 ? '' : 'iedades') + (myProps.length ? ' · ' + esc(myProps.map(function (x) { return x.property_code; }).join(', ')) : '') + '</span></span>' +
+        '<button type="button" class="btn-action" data-pv2-owner="' + escAttr(o.id) + '" title="Abrir el expediente"><i class="fas fa-eye"></i> Expediente</button></div>';
+    });
+  }
+  /* Cruces registrados */
+  if (links.length) {
+    h += '<div style="margin-top:14px;font-weight:600;">Cruces registrados (persona_links)</div>';
+    links.forEach(function (lk) {
+      var lRow = leads.filter(function (x) { return x.id === lk.lead_id; })[0];
+      var oRow = owners.filter(function (x) { return x.id === lk.owner_id; })[0];
+      h += '<div style="padding:8px 10px;margin-top:6px;border:1px dashed var(--line,rgba(255,255,255,0.12));border-radius:10px;">' +
+        '<span class="crm-meta">' + (lk.status === 'vinculado' ? '✔ Vinculados' : lk.status === 'propuesto' ? '… propuesto' : '✘ descartado') + ' · ' +
+        esc((lRow && lRow.full_name) || 'lead') + ' ↔ ' + esc((oRow && oRow.full_name) || 'propietario') +
+        (lk.note ? ' · ' + esc(lk.note) : '') + '</span></div>';
+    });
+  }
+  /* Acción de vínculo (solo cuando la persona tiene 1 lead + 1 owner vivos) */
+  var pair = (leads.length === 1 && owners.length === 1) ? { lead: leads[0], owner: owners[0] } : null;
+  if (pair) {
+    var existing = links.filter(function (lk) { return lk.lead_id === pair.lead.id && lk.owner_id === pair.owner.id; })[0];
+    h += '<div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">';
+    if (existing && existing.status === 'vinculado') {
+      h += '<span class="crm-meta">✔ Esta persona ya está vinculada (misma persona en las dos ramas).</span>' +
+        '<button type="button" class="btn-action" data-pv2-desvincular="' + escAttr(pair.lead.id) + '|' + escAttr(pair.owner.id) + '">Desvincular</button>';
+    } else {
+      h += '<button type="button" class="btn-action" data-pv2-vincular="' + escAttr(pair.lead.id) + '|' + escAttr(pair.owner.id) + '">¿Es la misma persona? Vincular</button>' +
+        (existing ? '<span class="crm-meta">(estado actual: ' + esc(existing.status) + ')</span>' : '') +
+        '<button type="button" class="btn-action" data-pv2-descartar="' + escAttr(pair.lead.id) + '|' + escAttr(pair.owner.id) + '">No es la misma persona</button>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="crm-meta" style="margin-top:14px;">Trial Idea 2 (27/12/2026): la identidad vive en esta ficha madre; los datos de negocio siguen en leads/owners. Ninguna acción automática: todo vínculo lo confirma un humano.</div>';
+  box.innerHTML = h;
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', function (e) { if (e.target === overlay) closePersonV2Modal(); });
+  var onKey = function (e) { if (e.key === 'Escape') { closePersonV2Modal(); document.removeEventListener('keydown', onKey); } };
+  document.addEventListener('keydown', onKey);
+  box.querySelector('[data-pv2-close]').addEventListener('click', closePersonV2Modal);
+  box.querySelectorAll('[data-pv2-lead]').forEach(function (b) {
+    b.addEventListener('click', function () { closePersonV2Modal(); if (window.BH_CRM && window.BH_CRM.open) window.BH_CRM.open(b.dataset.pv2Lead); });
+  });
+  box.querySelectorAll('[data-pv2-owner]').forEach(function (b) {
+    b.addEventListener('click', function () { closePersonV2Modal(); if (window.adminApp && window.adminApp.editOwner) window.adminApp.editOwner(b.dataset.pv2Owner, 'tasks'); });
+  });
+  var askConfirm = async function (title, message, confirmText) {
+    return (window.__BH && typeof window.__BH.showConfirmDialog === 'function')
+      ? window.__BH.showConfirmDialog({ title: title, message: message, confirmText: confirmText, cancelText: 'Cancelar' })
+      : window.confirm(message);
+  };
+  var doLink = async function (pairStr, status, msg) {
+    var parts = pairStr.split('|');
+    var btn = box.querySelector('[data-pv2-vincular], [data-pv2-desvincular], [data-pv2-descartar]');
+    if (btn) btn.disabled = true;
+    try {
+      var ok = await askConfirm(msg[0], msg[1], msg[2]);
+      if (!ok) { if (btn) btn.disabled = false; return; }
+      await _setPersonaLink(parts[0], parts[1], status, 'Confirmado en la ficha de persona (trial Idea 2)', (leads[0] && leads[0].full_name) || '');
+      toast(status === 'vinculado' ? 'Persona vinculada.' : 'Vínculo descartado.', 'success');
+      closePersonV2Modal();
+      loadPersonasV2();
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      toast('No se pudo actualizar el vínculo: ' + e.message, 'error');
+    }
+  };
+  box.querySelectorAll('[data-pv2-vincular]').forEach(function (b) {
+    b.addEventListener('click', function () { doLink(b.dataset.pv2Vincular, 'vinculado', ['¿Es la misma persona?', 'Se vinculan el lead y el propietario de esta ficha (queda trazado en ambas fichas y en persona_links).', 'Vincular']); });
+  });
+  box.querySelectorAll('[data-pv2-descartar]').forEach(function (b) {
+    b.addEventListener('click', function () { doLink(b.dataset.pv2Descartar, 'descartado', ['¿No es la misma persona?', 'Queda trazado como descartado: el detector no volverá a proponer este cruce.', 'Descartar']); });
+  });
+  box.querySelectorAll('[data-pv2-desvincular]').forEach(function (b) {
+    b.addEventListener('click', function () { doLink(b.dataset.pv2Desvincular, 'descartado', ['¿Desvincular?', 'La persona vuelve a tratarse como dos registros (el vínculo queda trazado como descartado).', 'Desvincular']); });
+  });
+}
+
 /* -- Detector y vínculo lead ↔ propietario (Idea 1, paso 3, 22/12/2026) --
    La MISMA persona puede existir en las dos tablas (medido el 14/12: 2 cruces
    posibles entre 167 personas). El detector compara el teléfono normalizado
@@ -1181,6 +1450,11 @@ function renderOwnerList(c) {
       var _why = o.status_reason ? (' — ' + o.status_reason) : '';
       var _when = o.status_changed_at ? (' · ' + fmtDate(o.status_changed_at)) : '';
       statusChip = '<span class="crm-tipo-chip" style="background:rgba(148,163,184,0.16);color:#94a3b8;" title="Desactivado' + esc(_why + _when) + '">DESACTIVADO</span>';
+    } else if (!o.email || !o.dni_cuit) {
+      /* Prerrequisito de la Idea 2 (27/12/2026): sin email ni DNI/CUIT la
+         identidad no se puede emparejar con ningún interesado. El chip hace
+         visible qué fichas faltan completar (captura humana). */
+      statusChip = '<span class="crm-tipo-chip" style="background:rgba(245,158,11,0.14);color:var(--warning);" title="Falta email o DNI/CUIT: completá la ficha para poder emparejar identidad (trial Idea 2)">IDENTIDAD INCOMPLETA</span>';
     } else if (o.exclusive) {
       statusChip = '<span class="crm-tipo-chip crm-tipo-chip--estado">EXCLUSIVO</span>';
     } else {
@@ -1518,6 +1792,8 @@ function _activeKpiBindings() {
   if (_viewMode === 'owners') return OWNER_KPI_CARD_BINDINGS;
   /* Modo unificado: los KPI son de solo lectura (mezclan dos tablas). */
   if (_viewMode === 'personas') return {};
+  /* Trial Idea 2: ids neutros, solo lectura. */
+  if (_viewMode === 'persona') return {};
   return KPI_CARD_BINDINGS;
 }
 function syncKpiCards() {
@@ -1548,7 +1824,7 @@ function syncKpiCards() {
   });
 }
 function toggleKpiFilter(key) {
-  if (_viewMode === 'personas') return; /* KPIs neutros: no filtran */
+  if (_viewMode === 'personas' || _viewMode === 'persona') return; /* KPIs neutros: no filtran */
   /* Modo propietarios: la única card clickeable es "Desactivados"
      (filtra el padrón por estado) — el resto de KPIs del padrón son de solo
      lectura (mixas de varias fuentes). */
@@ -4448,7 +4724,9 @@ if (search) search.addEventListener('input', function () {
      del usuario y se conserva. */
   try {
     var savedMode = localStorage.getItem('bh_crm_viewmode');
-    _viewMode = (savedMode === 'leads' || savedMode === 'owners') ? savedMode : 'personas';
+    /* Trial Idea 2 (27/12/2026): 'persona' también es un modo guardable; el
+       default sigue siendo la vista unificada de la Idea 1. */
+    _viewMode = (savedMode === 'leads' || savedMode === 'owners' || savedMode === 'persona') ? savedMode : 'personas';
     _syncHeader();
   } catch (_) { _viewMode = 'personas'; _syncHeader(); }
   var seqAtInit = _loadSeq;
@@ -4467,6 +4745,7 @@ if (search) search.addEventListener('input', function () {
    los modos especializados de siempre (mismos loaders, mismos guards). */
 function _loadCurrentView() {
   if (_viewMode === 'owners') loadOwners();
+  else if (_viewMode === 'persona') loadPersonasV2();
   else if (_viewMode === 'personas') loadPersonas();
   else loadLeads();
 }
@@ -4527,6 +4806,7 @@ function _syncTrashBtn() {
 function _syncHeader() {
   var ownersMode = _viewMode === 'owners';
   var personasMode = _viewMode === 'personas';
+  var persona2Mode = _viewMode === 'persona';
   var leadsMode = _viewMode === 'leads';
   var wrap = $id('crmViewSwitch');
   var newLead = $id('btnNewLead');
@@ -4552,6 +4832,7 @@ function _syncHeader() {
       dot.textContent = count > 0 ? String(count) : '';
       dot.style.display = count > 0 ? '' : 'none';
       b.title = v === 'personas' ? 'Una sola lista: interesados y propietarios'
+        : v === 'persona' ? 'Idea 2 (trial): registro madre por persona — sólo super_admin'
         : v === 'leads' ? 'Pipeline de interesados'
         : 'Padrón de propietarios';
     });
@@ -4582,12 +4863,13 @@ function _syncHeader() {
   var pdfCrm = $id('btnExportOwnersPdfCrm');
   if (csvCrm) csvCrm.style.display = ownersMode ? '' : 'none';
   if (pdfCrm) pdfCrm.style.display = ownersMode ? '' : 'none';
-  /* La papelera no existe en la vista unificada (es un canal por tabla). */
+  /* La papelera no existe en la vista unificada (es un canal por tabla), ni en
+     el trial de persona única (lee una vista de sólo lectura). */
   var trashBtn = $id('crmTrashToggle');
-  if (trashBtn) trashBtn.style.display = personasMode ? 'none' : '';
+  if (trashBtn) trashBtn.style.display = (personasMode || persona2Mode) ? 'none' : '';
   var alertsEl = $id('crmOwnerAlerts');
   if (alertsEl && !ownersMode) alertsEl.style.display = 'none';
-  if (searchEl) searchEl.placeholder = personasMode ? 'Buscar en interesados y propietarios...' : ownersMode ? 'Buscar propietario, CUIT o inmueble...' : 'Buscar nombre, email o teléfono...';
+  if (searchEl) searchEl.placeholder = persona2Mode ? 'Buscar por nombre, email, teléfono o DNI/CUIT...' : personasMode ? 'Buscar en interesados y propietarios...' : ownersMode ? 'Buscar propietario, CUIT o inmueble...' : 'Buscar nombre, email o teléfono...';
   leadOnly.forEach(function (id) {
     var el = $id(id);
     if (el) el.style.display = leadsMode ? '' : 'none';
@@ -4597,7 +4879,7 @@ function _syncHeader() {
     if (el) el.style.display = ownersMode ? '' : 'none';
   });
   if (titleEl) {
-    titleEl.textContent = ownersMode ? 'Propietarios y Asignaciones' : 'Leads & CRM';
+    titleEl.textContent = persona2Mode ? 'Personas · Idea 2 (trial)' : ownersMode ? 'Propietarios y Asignaciones' : 'Leads & CRM';
   }
   /* #46: breadcrumb del modo en el topbar. */
   if (window.__BH && window.__BH.setContext && !document.getElementById('crmSidePanel')?.classList.contains('open')) {
@@ -6188,7 +6470,7 @@ async function openDuplicados() {
    de tareas de admin-crm-tasks.js crea tareas y debe recalcular
    `leads.next_followup_at` (si no, el lead queda fuera de la cola de
    seguimientos: caso medido con el lead "Lucrecia"). */
-window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, refreshOwners: function () { return _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView,
+window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, refreshOwners: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView,
   /* Idea 1, paso 3 (22/12/2026): el detector/vínculo lo consume admin-app.js
      (alta manual de lead) y admin-propietarios.js (chips del expediente). */
   suggestOwnerLinkForLead: suggestOwnerLinkForLead, personaLinksFor: _getPersonaLinks, stageLabel: function (s) { var st = normalizeStage(s || 'nuevo'); return STATUS_LABELS[st] || st; }, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };

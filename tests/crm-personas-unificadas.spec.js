@@ -53,16 +53,18 @@ test.describe('Personas unificadas (Idea 1) — guards estáticos', () => {
     expect(js).toMatch(/replace\(\/\[%\]\/g, ' '\)\.replace\(\/\[,\(\)\]\/g, ' '\)/);
     // El realtime llama refresh() Y refreshOwners(): en modo unificado ambos
     // despachan a loadPersonas (el flag _personaBusy converge en una carga).
-    expect(js).toContain("refresh: function () { return _viewMode === 'personas' ? loadPersonas() : loadLeads(); }");
-    expect(js).toContain("refreshOwners: function () { return _viewMode === 'personas' ? loadPersonas() : loadOwners(); }");
+    // 27/12/2026 (trial Idea 2): el switch suma el 4° modo 'persona' → el
+    // dispatch conoce loadPersonasV2 sin cambiar el comportamiento de Idea 1.
+    expect(js).toContain("refresh: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadLeads(); }");
+    expect(js).toContain("refreshOwners: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadOwners(); }");
     // Default personas sin elección explícita guardada; los modos guardados se respetan.
-    expect(js).toContain("savedMode === 'leads' || savedMode === 'owners'");
+    expect(js).toContain("savedMode === 'leads' || savedMode === 'owners' || savedMode === 'persona'");
     // Las escrituras no pasan por la vista: el loader sólo hace select.
     const loader = js.slice(js.indexOf('async function loadPersonas'), js.indexOf('function updatePersonaKpis'));
     expect(loader).not.toMatch(/\.insert\(|\.update\(|\.upsert\(|\.delete\(/);
   });
 
-  test('admin.html: switch segmentado de 3 vistas y sin handlers inline', () => {
+  test('admin.html: switch segmentado de 4 vistas y sin handlers inline', () => {
     const html = read('admin.html');
     expect(html).toContain('id="crmViewSwitch"');
     ['personas', 'leads', 'owners'].forEach((v) => {
