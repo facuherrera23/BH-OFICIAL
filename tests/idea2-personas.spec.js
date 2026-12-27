@@ -127,6 +127,54 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     // (procedencia: la comparación JS↔SQL corrió fuera de este spec estático)
   });
 
+  test('migración 20261227000004: identidad redonda (preferido, nombre sin tildes, portal)', () => {
+    const sql = read('supabase/migrations/20261227000004_idea2_identidad_completa.sql');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.bh_norm_name');
+    expect(sql).toContain("'áéíóúüñàèìòùâêîôûçãõ'");
+    // G2: el cruce teléfono+nombre compara nombres NORMALIZADOS
+    expect(sql).toMatch(/public\.bh_norm_name\(p\.full_name\) = v_name/);
+    // G1: el trigger pasa el contacto preferido desde la rama
+    expect(sql).toContain('NEW.preferred_contact_method');
+    expect(sql).toContain('NEW.preferred_contact);');
+    expect(sql).toContain('SET preferred_contact = l.preferred_contact_method');
+    expect(sql).toContain('SET preferred_contact = o.preferred_contact');
+    // G3: portal_update_identity — definer + search_path + club por token + validaciones
+    expect(sql).toMatch(/FUNCTION public\.portal_update_identity\([\s\S]*?SECURITY DEFINER/);
+    expect(sql).toMatch(/FUNCTION public\.portal_update_identity\([\s\S]*?SET search_path = ''/);
+    expect(sql).toContain("'token_invalido'");
+    expect(sql).toContain("'email_invalido'");
+    expect(sql).toContain("'dni_invalido'");
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.portal_update_identity(text, text, text, text) TO anon, service_role;');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.portal_update_identity(text, text, text, text) FROM PUBLIC, authenticated;');
+    // trazas sin PII: acción + flags
+    expect(sql).toContain("'portal_identity_update'");
+  });
+
+  test('portal: tarjeta "Mis datos de contacto" enmascara y usa el RPC del club por token', () => {
+    const js = read('assets/js/pages/portal-propietario-page.js');
+    expect(js).toContain('function renderIdentityCard');
+    expect(js).toContain("rpc('portal_update_identity'");
+    expect(js).toContain('function maskEmail');
+    expect(js).toContain('function maskDni');
+    // el link del portal es compartible: los valores actuales NUNCA completos
+    expect(js).toContain('maskEmail(o.email)');
+    expect(js).toContain('maskDni(o.dni_cuit)');
+    expect(js).toContain('(vacío = conservar)');
+  });
+
+  test('admin-crm.js: la ficha de persona trae lo del enunciado (busca/presupuesto/notas/tareas/comisiones)', () => {
+    const js = read('assets/js/admin-crm.js');
+    const fn = js.slice(js.indexOf('async function openPersonV2Modal'), js.indexOf('function closePersonV2Modal'));
+    expect(fn).toContain('preferred_zone');
+    expect(fn).toContain('budget_usd');
+    expect(fn).toContain('lead_tasks');
+    const modal = js.slice(js.indexOf('function renderPersonV2Modal'), js.indexOf('/* -- Detector y vínculo'));
+    expect(modal).toContain('Busca: ');
+    expect(modal).toContain('Presupuesto: U$S ');
+    expect(modal).toContain('comisiones: ');
+    expect(modal).toContain('commission_sale');
+  });
+
   test('README y AGENTS documentan el trial, su RLS y su reversibilidad', () => {
     const md = read('README.md');
     expect(md).toContain('personas_resumen');

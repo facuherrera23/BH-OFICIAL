@@ -228,6 +228,87 @@ try { var p = prefsGet(); for (var k in patch) p[k] = patch[k]; sessionStorage.s
       }
     }
 
+    /* ── Idea 2 (27/12/2026): Mis datos de contacto ──
+       El prerrequisito de captura de la Idea 2 decía "agregar esos campos en
+       el alta de propietario Y EN SU PORTAL". Privacidad vigente del portal:
+       el link es compartible ⇒ los valores actuales se muestran ENMASCARADOS
+       y los inputs empiezan vacíos (vacío = conserva el actual). El guardado
+       pasa por portal_update_identity (mismo club de RPCs por token). */
+    function maskEmail(v) {
+      var s = String(v || '');
+      var at = s.indexOf('@');
+      if (at <= 0) return s ? '•••' : '';
+      var dom = s.slice(at + 1);
+      var lastDot = dom.lastIndexOf('.');
+      return s.charAt(0) + '•••@' + (dom.charAt(0) || '') + '•••.' + dom.slice(lastDot + 1);
+    }
+    function maskDni(v) {
+      var s = String(v || '');
+      if (!s) return '';
+      if (s.length <= 3) return '•••';
+      return s.slice(0, 2) + '•••' + s.slice(-1);
+    }
+    function renderIdentityCard(d) {
+      var slot = $('brokerSlot');
+      if (!slot) return;
+      var old = $('identitySlot');
+      if (old) old.remove();
+      var o = d.owner || {};
+      var prefLabel = { whatsapp: 'WhatsApp', phone: 'Teléfono', email: 'Email' };
+      var wrap = document.createElement('div');
+      wrap.id = 'identitySlot';
+      wrap.style.cssText = 'margin:18px 0;';
+      wrap.innerHTML =
+        '<div class="note-card">' +
+          '<h4 style="margin:0 0 6px;"><i class="fas fa-id-card" aria-hidden="true"></i> Mis datos de contacto</h4>' +
+          '<p style="margin:0 0 10px; font-size:12px; opacity:.75;">Completá o corregí tu email y DNI/CUIT: con eso el sistema puede reconocer tu identidad cuando nos consultes. Dejá vacío lo que no quieras cambiar.</p>' +
+          '<div style="display:flex; flex-direction:column; gap:8px;">' +
+            '<input id="idEmail" type="email" autocomplete="email" placeholder="Email actual: ' + esc(maskEmail(o.email)) + ' (vacío = conservar)" style="padding:9px 12px; border-radius:9px; border:1px solid var(--border-input); background:transparent; color:inherit; font-family:inherit; font-size:13px;">' +
+            '<input id="idDni" type="text" autocomplete="off" placeholder="DNI/CUIT actual: ' + esc(maskDni(o.dni_cuit)) + ' (vacío = conservar)" style="padding:9px 12px; border-radius:9px; border:1px solid var(--border-input); background:transparent; color:inherit; font-family:inherit; font-size:13px;">' +
+            '<select id="idPref" style="padding:9px 12px; border-radius:9px; border:1px solid var(--border-input); background:transparent; color:inherit; font-family:inherit; font-size:13px;">' +
+              '<option value="">Preferido actual: ' + esc(prefLabel[o.preferred_contact] || 'sin definir') + ' (vacío = conservar)</option>' +
+              '<option value="whatsapp">WhatsApp</option>' +
+              '<option value="phone">Teléfono</option>' +
+              '<option value="email">Email</option>' +
+            '</select>' +
+            '<div style="display:flex; gap:10px; align-items:center;">' +
+              '<button type="button" id="idSave" class="v-ics-btn" style="cursor:pointer;">Guardar</button>' +
+              '<span id="idMsg" role="status" style="font-size:12px;"></span>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      slot.insertAdjacentElement('afterend', wrap);
+      var btn = $('idSave');
+      btn.addEventListener('click', async function () {
+        var msg = $('idMsg');
+        var em = $('idEmail').value.trim();
+        var dn = $('idDni').value.trim();
+        var pr = $('idPref').value;
+        msg.textContent = '';
+        if (em && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { msg.textContent = 'Email inválido.'; return; }
+        if (dn && (dn.replace(/\D/g, '').length < 7 || dn.replace(/\D/g, '').length > 11)) { msg.textContent = 'DNI/CUIT inválido (7 a 11 dígitos).'; return; }
+        btn.disabled = true;
+        try {
+          var res = await supabase.rpc('portal_update_identity', { p_token: token, p_email: em || null, p_dni_cuit: dn || null, p_preferred: pr || null });
+          if (res.error) throw res.error;
+          var data = res.data;
+          if (!data || data.ok === false) {
+            var e = (data && data.error) || '';
+            msg.textContent = e === 'email_invalido' ? 'Email inválido.'
+              : e === 'dni_invalido' ? 'DNI/CUIT inválido.'
+              : e === 'token_invalido' ? 'Tu link ya no es válido. Pedí uno nuevo a tu asesor.'
+              : 'No se pudo guardar.';
+            return;
+          }
+          msg.textContent = '✔ Datos actualizados.';
+          if (d.owner) { if (em) d.owner.email = em; if (dn) d.owner.dni_cuit = dn; if (pr) d.owner.preferred_contact = pr; }
+          renderIdentityCard(d);
+        } catch (err) {
+          msg.textContent = 'No se pudo guardar: ' + ((err && err.message) || 'error');
+        } finally { btn.disabled = false; }
+      });
+    }
+
     /* ── Show states ── */
     function showError(title, msg) {
       $('loadingState').style.display = 'none';
@@ -1106,6 +1187,9 @@ function renderLiquidaciones() {
             actionsHtml +
           '</div>';
       }
+
+      /* ── C1.5: Mis datos de contacto (Idea 2, 27/12/2026) ── */
+      renderIdentityCard(d);
 
       /* ── C2: Datos para transferencias + notas al asesor (2026-12-12) ──
          El CBU/alias viajaba en el token sin mostrarse (auditoría H-8) y

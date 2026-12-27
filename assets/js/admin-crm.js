@@ -987,8 +987,8 @@ async function openPersonV2Modal(id) {
   try {
     var res = await Promise.all([
       db().from('personas_resumen').select('*').eq('id', id).maybeSingle(),
-      db().from('leads').select('id, full_name, stage, source, next_followup_at, created_at').eq('persona_id', id).is('deleted_at', null),
-      db().from('owners').select('id, full_name, status, exclusive, exclusive_start, exclusive_end').eq('persona_id', id).is('deleted_at', null),
+      db().from('leads').select('id, full_name, stage, source, next_followup_at, created_at, preferred_zone, preferred_type, preferred_rooms, operation_type, budget_usd, notes').eq('persona_id', id).is('deleted_at', null),
+      db().from('owners').select('id, full_name, status, exclusive, exclusive_start, exclusive_end, commission_sale, commission_rent, commission_split').eq('persona_id', id).is('deleted_at', null),
     ]);
     var p = res[0].data;
     if (!p) { toast('Persona no encontrada', 'error'); return; }
@@ -996,18 +996,23 @@ async function openPersonV2Modal(id) {
     var owners = res[2].data || [];
     var props = [];
     var links = [];
+    var tasksCount = {};
     var ownerIds = owners.map(function (o) { return o.id; });
     var leadIds = leads.map(function (l) { return l.id; });
     if (ownerIds.length) {
       var pr2 = await db().from('properties').select('owner_id, property_code, status').in('owner_id', ownerIds).is('deleted_at', null);
       props = pr2.data || [];
     }
+    if (leadIds.length) {
+      var tk = await db().from('lead_tasks').select('lead_id').in('lead_id', leadIds).in('status', ['pendiente', 'en_progreso']);
+      (tk.data || []).forEach(function (t) { tasksCount[t.lead_id] = (tasksCount[t.lead_id] || 0) + 1; });
+    }
     if (leadIds.length && ownerIds.length) {
       var lk = await db().from('persona_links').select('lead_id, owner_id, status, note')
         .or('lead_id.in.(' + leadIds.join(',') + '),owner_id.in.(' + ownerIds.join(',') + ')');
       links = lk.data || [];
     }
-    renderPersonV2Modal(p, leads, owners, props, links);
+    renderPersonV2Modal(p, leads, owners, props, links, tasksCount);
   } catch (e) {
     if (window.__BH && window.__BH.logError) window.__BH.logError('CRM persona V2 modal:', e);
     toast('No se pudo abrir la ficha de persona: ' + e.message, 'error');
@@ -1025,7 +1030,7 @@ function closePersonV2Modal() {
   if (o) o.remove();
 }
 
-function renderPersonV2Modal(p, leads, owners, props, links) {
+function renderPersonV2Modal(p, leads, owners, props, links, tasksCount) {
   closePersonV2Modal();
   var overlay = document.createElement('div');
   overlay.id = 'personaV2Overlay';
@@ -1044,9 +1049,21 @@ function renderPersonV2Modal(p, leads, owners, props, links) {
     h += '<div style="margin-top:14px;font-weight:600;">Rama interesado</div>';
     leads.forEach(function (l) {
       var st = normalizeStage(l.stage || 'nuevo');
+      /* Idea 2 (G4): la ficha de persona muestra lo que el lead trae del
+         enunciado: qué busca, presupuesto, notas y tareas pendientes. */
+      var busca = [l.preferred_zone, l.preferred_type, l.preferred_rooms ? l.preferred_rooms + ' amb.' : '', l.operation_type].filter(Boolean).join(' · ');
+      var notas = (l.notes || '').split('\n')[0];
+      if (notas.length > 90) notas = notas.slice(0, 90) + '…';
+      var t = tasksCount && tasksCount[l.id] ? tasksCount[l.id] : 0;
       h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:10px;">' +
-        '<span><span class="crm-status-badge crm-status-badge--' + st + '">' + esc(STATUS_LABELS[st] || st) + '</span> ' +
-        '<span class="crm-meta">' + esc(ORIGIN_LABELS[l.source] || l.source || '—') + (l.next_followup_at ? ' · follow-up ' + esc(fmtDate(l.next_followup_at)) : '') + '</span></span>' +
+        '<span style="flex:1;"><span class="crm-status-badge crm-status-badge--' + st + '">' + esc(STATUS_LABELS[st] || st) + '</span> ' +
+        '<span class="crm-meta">' + esc(ORIGIN_LABELS[l.source] || l.source || '—') + (l.next_followup_at ? ' · follow-up ' + esc(fmtDate(l.next_followup_at)) : '') + '</span>' +
+        '<div class="crm-meta" style="margin-top:3px;">' +
+          (busca ? 'Busca: ' + esc(busca) + ' · ' : '') +
+          (l.budget_usd ? 'Presupuesto: U$S ' + esc(Number(l.budget_usd).toLocaleString('es-AR')) + ' · ' : '') +
+          (t ? t + ' tarea' + (t === 1 ? '' : 's') + ' pendiente' + (t === 1 ? '' : 's') + ' · ' : 'Sin tareas pendientes · ') +
+          (notas ? 'Notas: ' + esc(notas) : '') +
+        '</div></span>' +
         '<button type="button" class="btn-action" data-pv2-lead="' + escAttr(l.id) + '" title="Abrir el panel del lead"><i class="fas fa-eye"></i> Panel</button></div>';
     });
   }
@@ -1055,9 +1072,17 @@ function renderPersonV2Modal(p, leads, owners, props, links) {
     h += '<div style="margin-top:14px;font-weight:600;">Rama propietario</div>';
     owners.forEach(function (o) {
       var myProps = props.filter(function (pr) { return pr.owner_id === o.id; });
+      /* Idea 2 (G4): el owner muestra su exclusividad con fechas y sus
+         comisiones (el enunciado: "sus propiedades, su exclusividad, sus
+         comisiones"). */
+      var coms = [];
+      if (o.commission_sale) coms.push('venta ' + esc(String(o.commission_sale)) + '%');
+      if (o.commission_rent) coms.push('alquiler ' + esc(String(o.commission_rent)) + '%');
+      if (o.commission_split) coms.push('split ' + esc(String(o.commission_split)) + '%');
       h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:10px;">' +
-        '<span>' + (o.status === 'inactivo' ? '<span class="crm-tipo-chip" style="background:rgba(148,163,184,0.16);color:#94a3b8;">DESACTIVADO</span>' : o.exclusive ? '<span class="crm-tipo-chip crm-tipo-chip--estado">EXCLUSIVO</span>' : '<span class="crm-meta">' + esc(o.status || '—') + '</span>') +
-        ' <span class="crm-meta">' + myProps.length + ' prop' + (myProps.length === 1 ? '' : 'iedades') + (myProps.length ? ' · ' + esc(myProps.map(function (x) { return x.property_code; }).join(', ')) : '') + '</span></span>' +
+        '<span style="flex:1;">' + (o.status === 'inactivo' ? '<span class="crm-tipo-chip" style="background:rgba(148,163,184,0.16);color:#94a3b8;">DESACTIVADO</span>' : o.exclusive ? '<span class="crm-tipo-chip crm-tipo-chip--estado">EXCLUSIVO' + (o.exclusive_end ? ' hasta ' + esc(fmtDate(o.exclusive_end)) : '') + '</span>' : '<span class="crm-meta">' + esc(o.status || '—') + '</span>') +
+        ' <span class="crm-meta">' + myProps.length + ' prop' + (myProps.length === 1 ? '' : 'iedades') + (myProps.length ? ' · ' + esc(myProps.map(function (x) { return x.property_code; }).join(', ')) : '') +
+        (coms.length ? ' · comisiones: ' + coms.join(', ') : '') + '</span></span>' +
         '<button type="button" class="btn-action" data-pv2-owner="' + escAttr(o.id) + '" title="Abrir el expediente"><i class="fas fa-eye"></i> Expediente</button></div>';
     });
   }

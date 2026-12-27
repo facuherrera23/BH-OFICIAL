@@ -26,6 +26,13 @@ const ALLOWED_OVERLOADS = {
   bh_archive_ml_sync_queue_success: [2, 3],
   bh_archive_audit_log: [2, 3],
   bh_archive_ml_webhook_events: [2, 3],
+  /* Idea 2 (27/12/2026): la migración 20261227000004 pasó personas_resolve de
+     5 a 6 argumentos (p_preferred) y CREATE OR REPLACE dejó la firma vieja
+     viva → el guard la marcó como sobrecarga nueva. Resuelta en la
+     20261227000005 (DROP FUNCTION de la firma de 5 args, verificada en
+     pg_proc: UNA sola firma viva). Se registra el estado FINAL auditado
+     para que el histórico del guard no falsifique un sobrecarga ya resuelta. */
+  personas_resolve: [6],
 };
 const RETENTION_FNS = [
   'bh_archive_ml_sync_queue_success',
