@@ -304,9 +304,9 @@ ${(() => { const t = nextTaskByOwner[o.id]; if (!t) return '<div style="font-siz
 
       const data = {
         full_name: validated.full_name,
-        email: validated.email,
+        email: validated.email || null, /* '' → NULL: el CHECK owners_no_empty_email (28/12) lo exige */
         phone: validated.phone,
-        dni_cuit: validated.dni_cuit,
+        dni_cuit: validated.dni_cuit || null, /* ídem: CHECK owners_no_empty_dni */
         address: validated.address,
         preferred_contact: validated.preferred_contact || 'whatsapp',
         bank_name: validated.bank_name || '',

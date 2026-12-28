@@ -86,7 +86,7 @@ test.describe('CRM — UI del propietario desactivado (harness local)', () => {
     expect(calls[0].nextStatus).toBe('activo');
   });
 
-  test('KPIs del padrón: 7 slots, "Desactivados" = 1 y solo activos en el resto', async ({ page }) => {
+  test('KPIs del padrón: 8 slots, "Desactivados" = 1 y solo activos en el resto', async ({ page }) => {
     await boot(page);
     await page.waitForFunction(() => document.querySelector('#crmKpiPend')?.textContent !== '');
 
@@ -100,12 +100,13 @@ test.describe('CRM — UI del propietario desactivado (harness local)', () => {
     expect(labels[4]).toBe('Tareas pendientes');
     expect(labels[5]).toBe('Propiedades');
     expect(labels[6]).toBe('Desactivados');
-    // El 8to slot queda oculto en modo propietarios.
+    // 8° slot (28/12/2026): "Identidad incompleta" — ya NO queda oculto.
+    expect(labels[7]).toBe('Identidad incompleta');
     const hidden = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('#tab-leads .crm-kpis .crm-kpi')];
       return cards[7]?.style.display === 'none';
     });
-    expect(hidden).toBe(true);
+    expect(hidden).toBe(false);
 
     // Propietarios = 1 (solo el activo), Desactivados = 1, Propiedades = 1
     // (la del dueño activo; la del desactivado no cuenta).
@@ -113,6 +114,8 @@ test.describe('CRM — UI del propietario desactivado (harness local)', () => {
     await expect(page.locator('#crmKpiNuevo')).toHaveText('1'); // exclusivos
     await expect(page.locator('#crmKpiSoon')).toHaveText('1'); // propiedades de activos
     await expect(page.locator('#crmKpiPend')).toHaveText('1'); // desactivados
+    // Identidad incompleta = 0: Roberto (activo) tiene email Y DNI/CUIT.
+    await expect(page.locator('#crmKpiProp')).toHaveText('0');
   });
 
   test('la card "Desactivados" filtra el padrón por estado (click = KPI)', async ({ page }) => {
@@ -123,7 +126,7 @@ test.describe('CRM — UI del propietario desactivado (harness local)', () => {
     await expect(page.locator('#crmOwnerStatusFilter')).toHaveValue('inactivos');
   });
 
-  test('en modo propietarios solo la card "Desactivados" es clickeable', async ({ page }) => {
+  test('en modo propietarios son clickeables "Desactivados" e "Identidad incompleta"', async ({ page }) => {
     await boot(page);
     await page.waitForFunction(() => document.querySelector('#crmKpiPend')?.textContent !== '');
     const cards = await page.evaluate(() =>
@@ -134,7 +137,8 @@ test.describe('CRM — UI del propietario desactivado (harness local)', () => {
       }))
     );
     const clickable = cards.filter(c => c.btn).map(c => c.label);
-    expect(clickable).toEqual(['Desactivados']);
+    // 28/12/2026: el 8° slot ("Identidad incompleta") también filtra el padrón.
+    expect(clickable).toEqual(['Desactivados', 'Identidad incompleta']);
     // Ninguna arranca "activa" (el filtro por defecto es activos).
     expect(cards.filter(c => c.active)).toHaveLength(0);
   });

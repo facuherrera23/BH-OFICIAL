@@ -131,6 +131,10 @@ var _ownerTrash = false;
    conserva TODO su historial) | 'todos'. Es distinto de la papelera
    (_ownerTrash = deleted_at), que es la baja lógica. */
 var _ownerStatusFilter = 'activos';
+/* KPI "Identidad incompleta" (28/12/2026): owners activos a los que les falta
+   email o DNI/CUIT (prerrequisito de captura de la Idea 2). Se limpia al
+   cambiar de vista y en el reset de KPIs, igual que los filtros del padrón. */
+var _ownerIdentityFilter = false;
 var _loadSeq = 0; /* #27: distingue cargas disparadas por init vs deep-links (#tab-leads/owners) */
 /* Personas unificadas (Idea 1, 22/12/2026): tercer modo del CRM ('personas').
    LEE la vista crm_personas (leads + owners, columna `tipo`); las escrituras
@@ -465,6 +469,14 @@ async function loadOwners() {
       var _stVal = _stWanted === 'inactivos' ? 'inactivo' : 'activo';
       q0 = q0.eq('status', _stVal);
       qw = qw.eq('status', _stVal);
+    }
+
+    /* Filtro "Identidad incompleta" (KPI del padrón, 28/12/2026): owners a
+       los que les falta email o DNI/CUIT. Predicado SOLO NULL (las '' se
+       normalizaron en la migración 20261228000002 + CHECK anti-regresión). */
+    if (!_ownerTrash && _ownerIdentityFilter) {
+      q0 = q0.or('email.is.null,dni_cuit.is.null');
+      qw = qw.or('email.is.null,dni_cuit.is.null');
     }
 
     /* Filtros desplegables: exclusividad, agente asignado y tareas pendientes.
@@ -1125,7 +1137,8 @@ function renderPersonV2Modal(p, leads, owners, props, links, tasksCount) {
     }
     h += '</div>';
   }
-  h += '<div class="crm-meta" style="margin-top:14px;">Trial Idea 2 (27/12/2026): la identidad vive en esta ficha madre; los datos de negocio siguen en leads/owners. Ninguna acción automática: todo vínculo lo confirma un humano.</div>';
+  h += '<div style="margin-top:12px;"><button type="button" class="btn-action" data-pv2-merge="' + escAttr(p.id) + '" title="Unir esta persona con otra ficha existente (misma persona partida por un lead sin nombre o error de identidad)"><i class="fas fa-object-group"></i> Unir con otra persona</button></div>';
+  h += '<div class="crm-meta" style="margin-top:10px;">Idea 2 (27-28/12/2026): la identidad vive en esta ficha madre; los datos de negocio siguen en leads/owners. Ninguna acción automática: todo vínculo lo confirma un humano.</div>';
   box.innerHTML = h;
   overlay.appendChild(box);
   document.body.appendChild(overlay);
@@ -1171,6 +1184,96 @@ function renderPersonV2Modal(p, leads, owners, props, links, tasksCount) {
   box.querySelectorAll('[data-pv2-desvincular]').forEach(function (b) {
     b.addEventListener('click', function () { doLink(b, b.dataset.pv2Desvincular, 'descartado', ['¿Desvincular?', 'La persona vuelve a tratarse como dos registros (el vínculo queda trazado como descartado).', 'Desvincular']); });
   });
+  box.querySelectorAll('[data-pv2-merge]').forEach(function (b) {
+    b.addEventListener('click', function () { openPersonMergeModal(b.dataset.pv2Merge); });
+  });
+}
+
+/* Idea 2 (28/12/2026): merge MANUAL de personas. Cubre los casos de persona
+   partida que el vínculo lead↔propietario no resuelve: un lead SIN nombre (el
+   handoff de WhatsApp solo captura teléfono) no puede casar por teléfono+
+   nombre y nace persona nueva; también sirve para corregir una identidad
+   equivocada. super_admin (RLS de personas + gate dentro de la RPC). Al unir:
+   las ramas de la ficha buscada pasan a la ficha abierta, la buscada queda de
+   baja lógica (reversible) y queda traza `persona_merge` en audit_log. */
+function openPersonMergeModal(sourceId) {
+  closePersonMergeModal();
+  var overlay = document.createElement('div');
+  overlay.id = 'personaMergeOverlay';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:10070;background:rgba(2,3,5,0.72);display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(3px);';
+  var box = document.createElement('div');
+  box.style.cssText = 'max-width:560px;width:100%;max-height:80vh;overflow:auto;background:var(--card,#0e131a);border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:14px;padding:20px;';
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+      '<strong>Unir con otra persona</strong>' +
+      '<button type="button" data-pv2m-close style="background:none;border:none;color:var(--text-dim);font-size:18px;cursor:pointer;" aria-label="Cerrar"><i class="fas fa-xmark"></i></button>' +
+    '</div>' +
+    '<p class="crm-meta" style="margin:8px 0;">Buscá la ficha de la MISMA persona (nombre, DNI o teléfono). Al unir, sus ramas pasan a esta persona y la buscada queda de baja lógica (reversible con traza).</p>' +
+    '<input id="pv2mSearch" type="text" placeholder="Nombre, DNI/CUIT o teléfono…" style="width:100%;padding:9px 12px;border-radius:9px;border:1px solid var(--border-input);background:transparent;color:inherit;font-family:inherit;font-size:13px;">' +
+    '<div id="pv2mResults" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>';
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', function (e) { if (e.target === overlay) closePersonMergeModal(); });
+  box.querySelector('[data-pv2m-close]').addEventListener('click', closePersonMergeModal);
+  var inp = box.querySelector('#pv2mSearch');
+  var res = box.querySelector('#pv2mResults');
+  var deb = null;
+  inp.addEventListener('input', function () {
+    if (deb) clearTimeout(deb);
+    deb = setTimeout(function () { runMergeSearch(sourceId, inp.value.trim(), res); }, 350);
+  });
+  inp.focus();
+}
+function closePersonMergeModal() {
+  var o = $id('personaMergeOverlay');
+  if (o) o.remove();
+}
+async function runMergeSearch(sourceId, q, res) {
+  if (!res) return;
+  if (!q || q.length < 2) { res.innerHTML = '<span class="crm-meta">Escribí al menos 2 caracteres.</span>'; return; }
+  res.innerHTML = '<span class="crm-meta">Buscando…</span>';
+  try {
+    var clean = q.replace(/[%]/g, ' ');
+    var r = await db().from('personas_resumen')
+      .select('id, full_name, dni_cuit, n_leads, n_owners')
+      .or('full_name.ilike.%' + clean + '%,dni_cuit.ilike.%' + clean + '%,phone.ilike.%' + clean + '%')
+      .neq('id', sourceId)
+      .order('created_at', { ascending: false })
+      .limit(8);
+    if (r.error) throw new Error(r.error.message);
+    var rows = r.data || [];
+    if (!rows.length) { res.innerHTML = '<span class="crm-meta">Sin coincidencias.</span>'; return; }
+    res.innerHTML = rows.map(function (p) {
+      return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:10px;">' +
+        '<span><strong>' + esc(p.full_name || '—') + '</strong> <span class="crm-meta">' + esc([p.dni_cuit ? 'DNI ' + p.dni_cuit : '', p.n_leads ? p.n_leads + ' lead(s)' : '', p.n_owners ? p.n_owners + ' prop(s)' : ''].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<button type="button" class="btn-action" data-pv2m-target="' + escAttr(p.id) + '">Unir aquí</button></div>';
+    }).join('');
+    res.querySelectorAll('[data-pv2m-target]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var targetId = b.dataset.pv2mTarget;
+        b.disabled = true;
+        try {
+          var ok = (window.__BH && typeof window.__BH.showConfirmDialog === 'function')
+            ? await window.__BH.showConfirmDialog({ title: '¿Unir personas?', message: 'Las ramas de la ficha buscada pasarán a esta persona y la buscada queda de baja lógica (reversible con traza). ¿Continuar?', confirmText: 'Unir', cancelText: 'Cancelar' })
+            : window.confirm('¿Unir personas?');
+          if (!ok) { b.disabled = false; return; }
+          var mg = await db().rpc('personas_merge', { p_source: targetId, p_target: sourceId });
+          if (mg.error) throw mg.error;
+          var data = mg.data || {};
+          if (data.ok === false) throw new Error(data.error || 'no se pudo unir');
+          toast('Personas unidas (' + (data.leads || 0) + ' lead(s), ' + (data.owners || 0) + ' owner(s) repuntados).', 'success');
+          closePersonMergeModal();
+          closePersonV2Modal();
+          loadPersonasV2();
+        } catch (e) {
+          b.disabled = false;
+          toast('No se pudo unir: ' + e.message, 'error');
+        }
+      });
+    });
+  } catch (e) {
+    res.innerHTML = '<span class="crm-meta">Error: ' + esc(e.message) + '</span>';
+  }
 }
 
 /* -- Detector y vínculo lead ↔ propietario (Idea 1, paso 3, 22/12/2026) --
@@ -1846,7 +1949,7 @@ function setKpiColors(mode) {
                     24h=tasksSoon · Pendientes=tasksPending · Propiedades=properties
    Modo propietarios: Propietarios=reset · Desactivados=inactivos */
 var KPI_CARD_BINDINGS = { crmKpiTotal: 'reset', crmKpiNuevo: 'nuevos7d', crmKpiGanados: 'stale48', crmKpiPerdidos: 'conversion', crmKpiVenc: 'tasksOverdue', crmKpiSoon: 'tasksSoon', crmKpiPend: 'tasksPending', crmKpiProp: 'properties' };
-var OWNER_KPI_CARD_BINDINGS = { crmKpiTotal: 'reset', crmKpiPend: 'inactivos' };
+var OWNER_KPI_CARD_BINDINGS = { crmKpiTotal: 'reset', crmKpiPend: 'inactivos', crmKpiProp: 'identidad' };
 function _activeKpiBindings() {
   if (_viewMode === 'owners') return OWNER_KPI_CARD_BINDINGS;
   /* Modo unificado: los KPI son de solo lectura (mezclan dos tablas). */
@@ -1876,7 +1979,7 @@ function syncKpiCards() {
     card.classList.toggle('crm-kpi--btn', enabled && k !== 'reset');
     card.classList.toggle('is-active', enabled && k !== 'reset' && (
       _viewMode === 'owners'
-        ? (k === 'inactivos' && _ownerStatusFilter === 'inactivos')
+        ? ((k === 'inactivos' && _ownerStatusFilter === 'inactivos') || (k === 'identidad' && _ownerIdentityFilter))
         : k === _kpiFilter
     ));
     if (enabled && k !== 'reset') card.title = 'Clic para filtrar'; else card.removeAttribute('title');
@@ -1891,8 +1994,11 @@ function toggleKpiFilter(key) {
     if (_ownerTrash) return;
     if (key === 'inactivos') {
       _ownerStatusFilter = (_ownerStatusFilter === 'inactivos') ? 'activos' : 'inactivos';
+    } else if (key === 'identidad') {
+      _ownerIdentityFilter = !_ownerIdentityFilter;
     } else if (key === 'reset') {
       _ownerStatusFilter = 'activos';
+      _ownerIdentityFilter = false;
     } else {
       return;
     }
@@ -1937,15 +2043,21 @@ async function updateOwnerKpis() {
      Un dueño desactivado (vendió / no hay contacto) no genera alertas ni
      ocupa lugar en la cartera; su historial sigue intacto y visible con el
      filtro "desactivados". */
-  setKpiLabels(['Propietarios', 'Exclusivos', 'Vencidas', 'Vencen en 24h', 'Tareas pendientes', 'Propiedades', 'Desactivados']);
+  setKpiLabels(['Propietarios', 'Exclusivos', 'Vencidas', 'Vencen en 24h', 'Tareas pendientes', 'Propiedades', 'Desactivados', 'Identidad incompleta']);
   setKpiColors('owners');
   try {
     var in24 = new Date(Date.now() + 86400000).toISOString();
     var nowIso = new Date().toISOString();
     /* ids de propietarios activos: se resuelven 1 vez y se reutilizan para
        las tareas y las propiedades (evita N+1 y mantiene el conteo coherente). */
-    var actRes = await db().from('owners').select('id').is('deleted_at', null).eq('status', 'activo');
-    var activeIds = (actRes.data || []).map(function (o) { return o.id; });
+    var actRes = await db().from('owners').select('id, email, dni_cuit').is('deleted_at', null).eq('status', 'activo');
+    var activeRows = actRes.data || [];
+    var activeIds = activeRows.map(function (o) { return o.id; });
+    /* Identidad incompleta (28/12/2026): owners activos a los que les falta
+       email o DNI/CUIT. Predicado SOLO NULL: las cadenas '' se normalizaron a
+       NULL en la migración 20261228000002 y el CHECK de ahí evita la regresión
+       (mismo predicado que usa el filtro del padrón). */
+    var identityMissing = activeRows.filter(function (o) { return !o.email || !o.dni_cuit; }).length;
     /* .in() con array vacío devuelve error de sintaxis en PostgREST → se usa
        un id centinela que no existe (resultado = 0, que es lo correcto). */
     var scope = activeIds.length ? activeIds : ['00000000-0000-0000-0000-000000000000'];
@@ -1966,6 +2078,7 @@ async function updateOwnerKpis() {
     el = $id('crmKpiVenc'); if (el) el.textContent = counts[4].count || 0;
     el = $id('crmKpiSoon'); if (el) el.textContent = counts[5].count || 0;
     el = $id('crmKpiPend'); if (el) el.textContent = counts[6].count || 0;
+    el = $id('crmKpiProp'); if (el) el.textContent = identityMissing;
   } catch (e) { console.warn('[crm] owner kpis:', e.message); }
 }
 
@@ -4831,7 +4944,7 @@ function _bindViewModeToggle() {
         _viewMode = next;
         try { localStorage.setItem('bh_crm_viewmode', _viewMode); } catch (_) {}
         _ownerSearch = '';
-        _ownerAgentFilter = ''; _ownerExclFilter = ''; _ownerTaskFilter = '';
+        _ownerAgentFilter = ''; _ownerExclFilter = ''; _ownerTaskFilter = ''; _ownerIdentityFilter = false;
         /* Al cambiar de vista el estado comercial vuelve a "activos" (el padrón
            operativo). El filtro de papelera es otro canal (baja lógica). */
         _ownerStatusFilter = 'activos';
@@ -4974,6 +5087,7 @@ function openOwners(ownerId) {
   _viewMode = 'owners';
   try { localStorage.setItem('bh_crm_viewmode', 'owners'); } catch (_) {}
   _ownerSearch = ''; _ownerAgentFilter = ''; _ownerExclFilter = ''; _ownerTaskFilter = '';
+  _ownerIdentityFilter = false;
   _ownerStatusFilter = 'activos';
   ['crmOwnerAgentFilter', 'crmOwnerExclFilter', 'crmOwnerTaskFilter', 'crmOwnerStatusFilter'].forEach(function (id) { var el = $id(id); if (el) el.value = id === 'crmOwnerStatusFilter' ? 'activos' : ''; });
   var sr = $id('crmSearch');

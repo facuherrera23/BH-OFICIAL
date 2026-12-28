@@ -226,6 +226,30 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(html).not.toMatch(/Persona única · trial/);
   });
 
+  test('migración 20261228000002: identidad sin vacíos + merge manual de personas', () => {
+    const sql = read('supabase/migrations/20261228000002_idea2_merge_manual_e_identidad.sql');
+    expect(sql).toContain("NULLIF(email, '')");
+    expect(sql).toContain('owners_no_empty_email');
+    expect(sql).toContain('owners_no_empty_dni');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.personas_merge');
+    expect(sql).toMatch(/FUNCTION public\.personas_merge\([\s\S]*?SECURITY DEFINER/);
+    expect(sql).toContain('NOT public.is_super_admin(auth.uid())');
+    expect(sql).toContain("'persona_merge'");
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.personas_merge(uuid, uuid) TO authenticated, service_role;');
+  });
+
+  test('KPI identidad incompleta + merge manual en la UI', () => {
+    const js = read('assets/js/admin-crm.js');
+    expect(js).toContain('_ownerIdentityFilter');
+    expect(js).toContain("crmKpiProp: 'identidad'");
+    expect(js).toContain("q0.or('email.is.null,dni_cuit.is.null')");
+    expect(js).toContain('openPersonMergeModal');
+    expect(js).toContain("rpc('personas_merge'");
+    const prop = read('assets/js/admin-propietarios.js');
+    expect(prop).toContain('validated.email || null');
+    expect(prop).toContain('validated.dni_cuit || null');
+  });
+
   test('README y AGENTS documentan el trial, su RLS y su reversibilidad', () => {
     const md = read('README.md');
     expect(md).toContain('personas_resumen');
