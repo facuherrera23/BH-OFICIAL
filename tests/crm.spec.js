@@ -9,6 +9,19 @@ test.describe('CRM — estructura del módulo nuevo', () => {
     expect(html).toContain('assets/js/admin-crm-tasks.js');
   });
 
+  /* Guard estructural (28/12/2026): un rebase con `$1` interpolado por
+     PowerShell dejó un `<script defer src="159">` (el src entero borrado) y
+     ROMPIÓ el panel en producción — este test lo habría bloqueado antes del
+     push. Todo src bajo assets/js debe traer ?v=N y ningún src puede ser un
+     número suelto. */
+  test('admin.html: ningún script con src numérico y todo asset con ?v=', async ({ request }) => {
+    const html = await (await request.get('/admin.html')).text();
+    const numericSrc = html.match(/<script[^>]*src="\d+"/g);
+    expect(numericSrc, 'src numéricos: ' + JSON.stringify(numericSrc)).toBeNull();
+    const badAssets = html.match(/<script[^>]*src="assets\/js\/[^"?]*"/g);
+    expect(badAssets, 'assets/js sin ?v=: ' + JSON.stringify(badAssets)).toBeNull();
+  });
+
   test('admin.html define IDs y contenedores del CRM nuevo', async ({ request }) => {
     const html = await (await request.get('/admin.html')).text();
     const ids = [
