@@ -988,7 +988,7 @@ async function openPersonV2Modal(id) {
     var res = await Promise.all([
       db().from('personas_resumen').select('*').eq('id', id).maybeSingle(),
       db().from('leads').select('id, full_name, stage, source, next_followup_at, created_at, preferred_zone, preferred_type, preferred_rooms, operation_type, budget_usd, notes').eq('persona_id', id).is('deleted_at', null),
-      db().from('owners').select('id, full_name, status, exclusive, exclusive_start, exclusive_end, commission_sale, commission_rent, commission_split').eq('persona_id', id).is('deleted_at', null),
+      db().from('owners').select('id, full_name, status, exclusive, exclusive_start, exclusive_end, commission_sale, commission_rent, commission_split, bank_name, cbu_cvu, alias_cbu').eq('persona_id', id).is('deleted_at', null),
     ]);
     var p = res[0].data;
     if (!p) { toast('Persona no encontrada', 'error'); return; }
@@ -1079,10 +1079,19 @@ function renderPersonV2Modal(p, leads, owners, props, links, tasksCount) {
       if (o.commission_sale) coms.push('venta ' + esc(String(o.commission_sale)) + '%');
       if (o.commission_rent) coms.push('alquiler ' + esc(String(o.commission_rent)) + '%');
       if (o.commission_split) coms.push('split ' + esc(String(o.commission_split)) + '%');
+      /* Datos bancarios (el enunciado los lista en la rama propietario):
+         enmascarados salvo los últimos 4 — la ficha de persona no es el
+         lugar para ver un CBU completo (eso vive en el expediente). */
+      var bank = [];
+      var bankMask = function (v) { var s = String(v || ''); return s ? '••••' + s.slice(-4) : ''; };
+      if (o.bank_name) bank.push(esc(o.bank_name));
+      if (o.cbu_cvu) bank.push('CBU ' + esc(bankMask(o.cbu_cvu)));
+      if (o.alias_cbu) bank.push('alias ' + esc(bankMask(o.alias_cbu)));
       h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid var(--line,rgba(255,255,255,0.08));border-radius:10px;">' +
         '<span style="flex:1;">' + (o.status === 'inactivo' ? '<span class="crm-tipo-chip" style="background:rgba(148,163,184,0.16);color:#94a3b8;">DESACTIVADO</span>' : o.exclusive ? '<span class="crm-tipo-chip crm-tipo-chip--estado">EXCLUSIVO' + (o.exclusive_end ? ' hasta ' + esc(fmtDate(o.exclusive_end)) : '') + '</span>' : '<span class="crm-meta">' + esc(o.status || '—') + '</span>') +
         ' <span class="crm-meta">' + myProps.length + ' prop' + (myProps.length === 1 ? '' : 'iedades') + (myProps.length ? ' · ' + esc(myProps.map(function (x) { return x.property_code; }).join(', ')) : '') +
-        (coms.length ? ' · comisiones: ' + coms.join(', ') : '') + '</span></span>' +
+        (coms.length ? ' · comisiones: ' + coms.join(', ') : '') +
+        (bank.length ? ' · banco: ' + bank.join(' · ') : '') + '</span></span>' +
         '<button type="button" class="btn-action" data-pv2-owner="' + escAttr(o.id) + '" title="Abrir el expediente"><i class="fas fa-eye"></i> Expediente</button></div>';
     });
   }
@@ -1253,6 +1262,19 @@ async function _setPersonaLink(leadId, ownerId, status, note, leadName) {
         created_by: uid
       }]);
     } catch (e) { /* best-effort */ }
+    /* Idea 2 (27/12/2026): confirmar UNIFICA las personas — la RPC
+       (solo super_admin) repunta las ramas a la persona más vieja y
+       soft-deleta la absorbida, con traza reversible en audit_log.
+       Best-effort: si falla, el vínculo queda y la traza lo registra (el
+       modo persona seguiría mostrando dos filas hasta reintentar). */
+    try {
+      var mg = await db().rpc('personas_link_merge', { p_lead_id: leadId, p_owner_id: ownerId });
+      if (mg.error) throw mg.error;
+      var mdata = mg.data || {};
+      if (mdata.merged) toast('Persona unificada: una sola ficha con sus dos roles.', 'success');
+    } catch (e) {
+      if (window.__BH && window.__BH.logError) window.__BH.logError('CRM personas_link_merge:', e);
+    }
   }
   return true;
 }

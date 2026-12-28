@@ -175,6 +175,26 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(modal).toContain('commission_sale');
   });
 
+  test('migración 20261227000006: confirmar un vínculo unifica personas (RPC super_admin, idempotente, con traza)', () => {
+    const sql = read('supabase/migrations/20261227000006_idea2_merge_on_confirm.sql');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.personas_link_merge');
+    expect(sql).toMatch(/FUNCTION public\.personas_link_merge\([\s\S]*?SECURITY DEFINER/);
+    expect(sql).toMatch(/FUNCTION public\.personas_link_merge\([\s\S]*?SET search_path = ''/);
+    expect(sql).toContain('NOT public.is_super_admin(auth.uid())');
+    expect(sql).toContain("'persona_link_merge'");
+    expect(sql).toContain('GRANT EXECUTE ON FUNCTION public.personas_link_merge(uuid, uuid) TO authenticated, service_role;');
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.personas_link_merge(uuid, uuid) FROM PUBLIC, anon;');
+    // Idempotente: si las ramas ya comparten persona → no-op
+    expect(sql).toContain('IF v_lp = v_op THEN');
+  });
+
+  test('admin-crm.js: confirmar el vínculo llama al merge y la ficha enmascara lo bancario', () => {
+    const js = read('assets/js/admin-crm.js');
+    expect(js).toContain("db().rpc('personas_link_merge'");
+    expect(js).toContain('bankMask');
+    expect(js).toContain('cbu_cvu');
+  });
+
   test('README y AGENTS documentan el trial, su RLS y su reversibilidad', () => {
     const md = read('README.md');
     expect(md).toContain('personas_resumen');
