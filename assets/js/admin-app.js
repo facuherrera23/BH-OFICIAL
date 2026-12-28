@@ -5495,7 +5495,7 @@ on(chip, 'click', () => {
 
   async function getSearchCache() {
     if (_searchCache && Date.now() < _searchCacheExpiresAt) return _searchCache;
-    const empty = { properties: [], leads: [], agents: [], owners: [], visits: [], tasaciones: [], profiles: [], conversations: [] };
+    const empty = { properties: [], leads: [], agents: [], owners: [], visits: [], tasaciones: [], profiles: [], conversations: [], personas: [] };
     if (!window.supabaseClient) return empty;
 
     /* Promise.allSettled: si un módulo falla o falta permiso RLS, los demás siguen funcionando
@@ -5513,6 +5513,11 @@ on(chip, 'click', () => {
       ['tasaciones', window.supabaseClient.from('tasaciones').select('id, title, status, created_at').order('created_at', { ascending: false }).limit(1000)],
       ['profiles', window.supabaseClient.from('profiles').select('id, full_name, email, role').order('created_at', { ascending: true }).limit(100)],
       ['conversations', window.supabaseClient.from('zernio_conversations').select('id, contact_name, contact_handle, last_message_preview, status').eq('status', 'open').order('last_message_at', { ascending: false, nullsFirst: false }).limit(100)],
+      /* Idea 2 (28/12/2026): la búsqueda global muestra UNA fila por persona
+         (la deduplicación de leads/owners usa lead_id/owner_id de la vista).
+         Para brokers la RLS de personas deja este grupo VACÍA: los grupos de
+         siempre siguen igual (cero cambios de acceso). */
+      ['personas', window.supabaseClient.from('personas_resumen').select('id, full_name, dni_cuit, n_leads, n_owners, lead_id, owner_id').order('created_at', { ascending: false }).limit(200)],
     ];
 
     const settled = await Promise.allSettled(requests.map(([, req]) => req));
@@ -6117,8 +6122,14 @@ on(document, 'keydown', (e) => {
         if (!matches([p.title, p.zone, p.address, p.property_code])) continue;
         results.push({ icon: 'fas fa-home', text: p.title || 'Sin título', sub: [p.zone, p.address].filter(Boolean).join(', '), tab: 'tab-propiedades', color: 'var(--accent)', action: () => { navigateTo('tab-propiedades'); window.adminApp.editProperty(p.id); } });
       }
+      /* Idea 2: una sola fila por persona. Si la persona ya está en los
+         resultados, el hit de su lead/propietario se omite (la fila de persona
+         abre la ficha unificada). cache.personas vacío (brokers) = sin dedup. */
+      const personaLeadIds = new Set(cache.personas.map(function (p) { return p.lead_id; }).filter(Boolean));
+      const personaOwnerIds = new Set(cache.personas.map(function (p) { return p.owner_id; }).filter(Boolean));
       for (const l of cache.leads) {
         if (!matches([l.full_name, l.email, l.phone])) continue;
+        if (personaLeadIds.has(l.id)) continue;
         results.push({ icon: 'fas fa-user', text: l.full_name || 'Sin nombre', sub: l.email || l.phone || '', tab: 'tab-leads', color: '#3B82F6', action: () => { navigateTo('tab-leads'); window.adminApp.editLead(l.id); } });
       }
       for (const a of cache.agents) {
@@ -6127,7 +6138,13 @@ on(document, 'keydown', (e) => {
       }
       for (const o of cache.owners) {
         if (!matches([o.full_name, o.email, o.phone])) continue;
+        if (personaOwnerIds.has(o.id)) continue;
         results.push({ icon: 'fas fa-user-tie', text: o.full_name || 'Sin nombre', sub: o.email || o.phone || '', tab: 'tab-leads', color: '#F97316', action: () => { navigateTo('tab-leads'); if (window.BH_CRM && window.BH_CRM.openOwners) window.BH_CRM.openOwners(o.id); } });
+      }
+      for (const p of cache.personas) {
+        if (!matches([p.full_name, p.dni_cuit])) continue;
+        const sub = [p.dni_cuit ? 'DNI ' + p.dni_cuit : '', p.n_leads ? p.n_leads + ' lead' + (p.n_leads === 1 ? '' : 's') : '', p.n_owners ? p.n_owners + ' prop' + (p.n_owners === 1 ? '' : 'iedades') : ''].filter(Boolean).join(' · ');
+        results.push({ icon: 'fas fa-id-card', text: p.full_name || 'Sin nombre', sub: sub || 'Persona unificada', tab: 'tab-leads', color: '#14B8A6', action: () => { navigateTo('tab-leads'); if (window.BH_CRM && window.BH_CRM.openPerson) window.BH_CRM.openPerson(p.id); } });
       }
       for (const v of cache.visits) {
         if (!matches([v.client_name, v.client_phone])) continue;

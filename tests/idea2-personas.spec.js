@@ -195,6 +195,37 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(js).toContain('cbu_cvu');
   });
 
+  test('migración 20261228000001: la vista trae lead_id/owner_id para deduplicar la búsqueda', () => {
+    const sql = read('supabase/migrations/20261228000001_idea2_busqueda_unica.sql');
+    expect(sql).toContain('AS lead_id');
+    expect(sql).toContain('AS owner_id');
+    expect(sql).toContain('WITH (security_invoker = true)');
+    expect(sql).toContain('GRANT SELECT ON public.personas_resumen TO authenticated, service_role;');
+  });
+
+  test('búsqueda global: UNA fila por persona (grupo personas + dedup de leads/owners)', () => {
+    const js = read('assets/js/admin-app.js');
+    expect(js).toContain("from('personas_resumen')");
+    expect(js).toContain('personaLeadIds');
+    expect(js).toContain('personaOwnerIds');
+    expect(js).toMatch(/if \(personaLeadIds\.has\(l\.id\)\) continue;/);
+    expect(js).toMatch(/if \(personaOwnerIds\.has\(o\.id\)\) continue;/);
+    expect(js).toContain('window.BH_CRM.openPerson(p.id)');
+  });
+
+  test('enlaces inversos y estado vacío honesto del modo persona', () => {
+    const crm = read('assets/js/admin-crm.js');
+    expect(crm).toContain('openPerson: function (id)');
+    expect(crm).toContain('crmPersonaBtn');
+    expect(crm).toContain('La vista "Persona única" es de gestión (super_admin)');
+    const prop = read('assets/js/admin-propietarios.js');
+    expect(prop).toContain('data-persona-unified');
+    expect(prop).toContain('Ver persona unificada');
+    const html = read('admin.html');
+    expect(html).toContain('data-view="persona"');
+    expect(html).not.toMatch(/Persona única · trial/);
+  });
+
   test('README y AGENTS documentan el trial, su RLS y su reversibilidad', () => {
     const md = read('README.md');
     expect(md).toContain('personas_resumen');

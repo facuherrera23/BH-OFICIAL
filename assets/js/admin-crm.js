@@ -935,9 +935,12 @@ function renderPersonasV2(c, k) {
   el = $id('crmKpiGanados'); if (el) el.textContent = k.conDni;
   el = $id('crmKpiPerdidos'); if (el) el.textContent = k.ambos;
   if (!_personas2.length) {
+    var roleNow = ((window.currentProfile || window._bhCurrentProfile || {}).role) || '';
     c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);">' +
       (k.filtro ? 'Ninguna persona coincide con el filtro.'
-        : 'Todavía no hay personas. El backfill 1:1 corre con la migración 20261227000001; si ves esto con la migración aplicada, revisá el trial.') +
+        : roleNow !== 'super_admin'
+          ? 'La vista "Persona única" es de gestión (super_admin). Tu acceso a estas personas sigue por las fichas de lead y de propietario (con sus chips de identidad).'
+          : 'Todavía no hay personas. El backfill 1:1 corre con la migración 20261227000001; si ves esto con la migración aplicada, revisá la capa Idea 2.') +
       '</div>' + buildPagination();
     bindPersonasV2Paging(c);
     return;
@@ -2620,6 +2623,11 @@ function contactSectionHtml(lead, firstProp, props) {
   if (lead.source === 'tasacion') {
     row += '<button class="crm-contact-btn" id="crmTasacionBtn" type="button" title="Abrir el tasacionero con los datos precargados de este lead"><i class="fas fa-file-signature"></i> Iniciar tasación</button>';
   }
+  /* Idea 2 (28/12/2026): enlace inverso — el lead ya tiene su persona madre
+     (la siembra el trigger al nacer); este botón abre su ficha unificada. */
+  if (lead.persona_id) {
+    row += '<button class="crm-contact-btn" id="crmPersonaBtn" type="button" title="Abrir la ficha unificada de esta persona (Idea 2)"><i class="fas fa-id-card"></i> Ver persona</button>';
+  }
   if (!lead.assigned_to) {
     row += '<button class="crm-contact-btn crm-contact-btn--assign" id="crmAssignMe" type="button" title="Asignarme este lead"><i class="fas fa-user-check"></i> Asignarme</button>';
   } else if ((window.currentProfile || window._bhCurrentProfile || {}).role === 'super_admin') {
@@ -2763,6 +2771,12 @@ function bindContactActions(panel, lead, firstProp, props, visits) {
   if (tasacionBtn) {
     tasacionBtn.addEventListener('click', function () {
       window.open('/tasacion.html?lead=' + encodeURIComponent(String(lead.id || '')), '_blank', 'noopener');
+    });
+  }
+  var personaBtn = panel.querySelector('#crmPersonaBtn');
+  if (personaBtn) {
+    personaBtn.addEventListener('click', function () {
+      if (window.BH_CRM && window.BH_CRM.openPerson) window.BH_CRM.openPerson(lead.persona_id);
     });
   }
 }
@@ -6527,7 +6541,7 @@ async function openDuplicados() {
    de tareas de admin-crm-tasks.js crea tareas y debe recalcular
    `leads.next_followup_at` (si no, el lead queda fuera de la cola de
    seguimientos: caso medido con el lead "Lucrecia"). */
-window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, refreshOwners: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView,
+window.BH_CRM = { init: init, refresh: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadLeads(); }, close: closeDetailPanel, open: openDetailPanel, openPerson: function (id) { _viewMode = 'persona'; try { localStorage.setItem('bh_crm_viewmode', _viewMode); } catch (_) {} _syncHeader(); _loadCurrentView(); openPersonV2Modal(id); }, refreshOwners: function () { return _viewMode === 'persona' ? loadPersonasV2() : _viewMode === 'personas' ? loadPersonas() : loadOwners(); }, openOwners: openOwners, handleSubView: handleSubView,
   /* Idea 1, paso 3 (22/12/2026): el detector/vínculo lo consume admin-app.js
      (alta manual de lead) y admin-propietarios.js (chips del expediente). */
   suggestOwnerLinkForLead: suggestOwnerLinkForLead, personaLinksFor: _getPersonaLinks, stageLabel: function (s) { var st = normalizeStage(s || 'nuevo'); return STATUS_LABELS[st] || st; }, normalizeArPhone: normalizeArPhone, waNumber: waNumber, telNumber: telNumber, sendSurvey: sendSurveyForProperty, refreshTasksInPanel: refreshTasksInPanel, markLeadContacted: markLeadContacted, syncLeadFollowup: syncLeadFollowup, openBandeja: openBandeja, pintarBadgeBandeja: pintarBadgeBandeja, openDuplicados: openDuplicados, openConversion: openConversion, cerrarVisitaRapido: cerrarVisitaRapido, trasCerrarVisita: trasCerrarVisita, reprogramarVisitaRapido: reprogramarVisitaRapido, leadPasarAEspera: leadPasarAEspera, leadReactivar: leadReactivar, openMiDia: openMiDia, openSiguienteAccion: openSiguienteAccion, mountMiDiaPanel: mountMiDiaPanel, openCierreDia: openCierreDia, mountCierreDiaPanel: mountCierreDiaPanel, showLostReasonModal: showLostReasonModal, setLostReason: setLostReason, openLostReasonBackfill: openLostReasonBackfill, batchSetAgent: batchSetAgent, batchSetStage: batchSetStage, batchToEspera: batchToEspera, batchExportCsv: batchExportCsv, batchSelClear: batchSelClear };

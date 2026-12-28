@@ -383,36 +383,51 @@ closeModal('ownerModal');
      vinculados a este propietario (persona_links status vinculado). El clic
      abre el panel lateral del lead (BH_CRM.open) — la misma persona, la misma
      ficha de siempre, sin mover dato alguno. */
-  async function _paintOwnerPersonaRow(row, ownerId) {
+  async function _paintOwnerPersonaRow(row, ownerId, personaId) {
     if (!row) return;
     row.style.display = 'none';
     row.innerHTML = '';
     try {
+      let chips = '';
       const { data: links, error } = await window.supabaseClient
         .from('persona_links')
         .select('lead_id, status')
         .eq('owner_id', ownerId)
         .eq('status', 'vinculado');
-      if (error || !links || !links.length) return;
-      const leadIds = links.map((l) => l.lead_id).filter(Boolean);
-      const { data: leads } = await window.supabaseClient
-        .from('leads')
-        .select('id, full_name, stage')
-        .in('id', leadIds);
-      const byId = {};
-      (leads || []).forEach((l) => { byId[l.id] = l; });
-      const chips = links.map((l) => byId[l.lead_id]).filter(Boolean).map((l) => {
-        const stageLbl = (window.BH_CRM && window.BH_CRM.stageLabel) ? window.BH_CRM.stageLabel(l.stage) : (l.stage || '');
-        return '<button type="button" class="crm-contact-btn crm-persona-ownerchip" data-persona-lead="' + esc(l.id) + '" title="Abrir el panel del lead">' +
-          '<i class="fas fa-user-clock"></i> También es interesado: ' + esc(l.full_name || 'Lead') +
-          (stageLbl ? ' (' + esc(stageLbl) + ')' : '') + '</button>';
-      }).join('');
-      if (!chips) return;
-      row.innerHTML = chips;
+      if (!error && links && links.length) {
+        const leadIds = links.map((l) => l.lead_id).filter(Boolean);
+        const { data: leads } = await window.supabaseClient
+          .from('leads')
+          .select('id, full_name, stage')
+          .in('id', leadIds);
+        const byId = {};
+        (leads || []).forEach((l) => { byId[l.id] = l; });
+        chips = links.map((l) => byId[l.lead_id]).filter(Boolean).map((l) => {
+          const stageLbl = (window.BH_CRM && window.BH_CRM.stageLabel) ? window.BH_CRM.stageLabel(l.stage) : (l.stage || '');
+          return '<button type="button" class="crm-contact-btn crm-persona-ownerchip" data-persona-lead="' + esc(l.id) + '" title="Abrir el panel del lead">' +
+            '<i class="fas fa-user-clock"></i> También es interesado: ' + esc(l.full_name || 'Lead') +
+            (stageLbl ? ' (' + esc(stageLbl) + ')' : '') + '</button>';
+        }).join('');
+      }
+      /* Idea 2 (28/12/2026): enlace inverso a la ficha unificada (el owner ya
+         tiene su persona madre — la siembra el trigger al nacer). */
+      const personaChip = personaId
+        ? '<button type="button" class="crm-contact-btn crm-persona-ownerchip" data-persona-unified="1" title="Abrir la ficha unificada de esta persona (Idea 2)"><i class="fas fa-id-card"></i> Ver persona unificada</button>'
+        : '';
+      const html = personaChip + chips;
+      if (!html) return;
+      row.innerHTML = html;
       row.style.display = 'flex';
       row.querySelectorAll('[data-persona-lead]').forEach((b) => {
         b.addEventListener('click', () => {
           if (window.BH_CRM && window.BH_CRM.open) window.BH_CRM.open(b.dataset.personaLead);
+        });
+      });
+      row.querySelectorAll('[data-persona-unified]').forEach((b) => {
+        b.addEventListener('click', () => {
+          var x = document.querySelector('#ownerModal .modal-x-close');
+          if (x) x.click();
+          if (window.BH_CRM && window.BH_CRM.openPerson) window.BH_CRM.openPerson(personaId);
         });
       });
     } catch (e) { console.warn('[owner-persona]', e && e.message); }
@@ -490,7 +505,7 @@ closeModal('ownerModal');
           personaRow.style.cssText = 'display:none; gap:8px; margin:-6px 0 14px; flex-wrap:wrap;';
           title.parentElement.insertBefore(personaRow, title.nextSibling);
         }
-        _paintOwnerPersonaRow(personaRow, id);
+        _paintOwnerPersonaRow(personaRow, id, data.persona_id);
       }
 
       /* Reset tabs to first */
