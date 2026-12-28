@@ -78,6 +78,16 @@ test.describe('CMS — guards estáticos (auditoría 28/12/2026)', () => {
     expect((js.match(/function cmsPopulateNested\(/g) || []).length).toBe(1);
   });
 
+  test('el CMS no es visible para roles sin permiso de escritura: la pestaña está gateada a super_admin', () => {
+    /* RLS de site_content y app_settings exigen role='super_admin' para
+       INSERT/UPDATE/DELETE (verificado 28/12/2026 contra pg_policies de
+       producción). Sin este gate, brokers/agents veían fields editables
+       que daban 403 al guardar. Mismo patrón que tab-usuarios/tab-supervision. */
+    const app = read('assets/js/admin-app.js');
+    expect(app).toContain("['tab-usuarios', 'tab-supervision', 'tab-sitio-web']");
+    expect(app).toContain("target === 'tab-sitio-web'");
+  });
+
   test('admin.html tiene la pestaña del CMS y sus controles', async ({ request }) => {
     const html = await (await request.get('/admin.html')).text();
     for (const id of ['tab-sitio-web', 'cmsSaveBtn', 'cmsResetBtn', 'cmsPreviewBtn', 'cmsHeroBgFile', 'cmsHeroBgPreview', 'cms_hero_bg']) {

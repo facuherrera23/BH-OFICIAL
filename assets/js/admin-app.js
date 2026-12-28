@@ -1534,10 +1534,13 @@ function esc(s) {
   window.addEventListener('scroll', hideHoverCard, true);
   window.addEventListener('resize', hideHoverCard);
 
-  /* #25: ítems de sistema solo para super_admin. */
+  /* #25: ítems de sistema solo para super_admin.
+     28/12/2026: + tab-sitio-web — el CMS es solo-escritura para super_admin
+     (RLS de site_content y app_settings exigen role='super_admin'); mostrarlo
+     a brokers/agents los llevaba a fields editables que daban 403 al guardar. */
   function applyRoleVisibility() {
     const isAdmin = window.currentProfile && window.currentProfile.role === 'super_admin';
-    ['tab-usuarios', 'tab-supervision'].forEach(tab => {
+    ['tab-usuarios', 'tab-supervision', 'tab-sitio-web'].forEach(tab => {
       const item = document.querySelector('#sidebar .nav-item[data-tab="' + tab + '"]');
       if (item) item.style.display = isAdmin ? '' : 'none';
     });
@@ -1844,7 +1847,7 @@ function esc(s) {
         if (!(/^tab-[a-z-]+$/.test(target) && tEl && tEl.classList.contains('tab-module'))) target = 'tab-dashboard';
         sub = '';
       }
-      if ((target === 'tab-usuarios' || target === 'tab-supervision' ) && currentProfile?.role !== 'super_admin') { target = 'tab-dashboard'; sub = ''; }
+      if ((target === 'tab-usuarios' || target === 'tab-supervision' || target === 'tab-sitio-web') && currentProfile?.role !== 'super_admin') { target = 'tab-dashboard'; sub = ''; }
       navigateTo(target, sub ? { subview: sub } : undefined);
     }
   }
