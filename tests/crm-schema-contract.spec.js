@@ -44,6 +44,18 @@ const ALLOW = {
   persona_links: [
     'id', 'lead_id', 'owner_id', 'status', 'note', 'created_by', 'created_at', 'updated_at',
   ],
+  /* Idea 2 (tabla + vista): verificado contra information_schema el 28/12/2026.
+     La vista expone conteos/etapas/ids de dedup (lead_id/owner_id) que el
+     contrato de búsqueda usa — si se agrega una columna, actualizar acá. */
+  personas: [
+    'id', 'full_name', 'email', 'phone', 'whatsapp', 'dni_cuit', 'preferred_contact',
+    'notes', 'origin_ref', 'created_at', 'updated_at', 'deleted_at',
+  ],
+  personas_resumen: [
+    'id', 'full_name', 'email', 'phone', 'whatsapp', 'dni_cuit', 'preferred_contact',
+    'notes', 'origin_ref', 'created_at', 'updated_at', 'n_leads', 'n_owners',
+    'lead_stages', 'lead_id', 'owner_id',
+  ],
 };
 
 /* Parser del select: remueve los embeds balanceados INCLUDING el alias que

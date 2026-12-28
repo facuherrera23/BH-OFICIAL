@@ -19,12 +19,13 @@ test.describe('CRM — fixes auditoría 2026-12-19 (C1-C10)', () => {
     // OJO: los paréntesis del character class van ESCAPADOS en el regex del guard
     // (sin escape serían grupos de captura y el match daría falso 0).
     const hits = crmSrc.match(/replace\(\/\[,\(\)\]\/g, ' '\)/g) || [];
-    // 5 búsquedas: leads + owners + propiedades del panel + la unificada de
+    // 6 búsquedas: leads + owners + propiedades del panel + la unificada de
     // personas (Idea 1, 22/12/2026 — PERSONA_SEARCH_FIELDS) + la del modo
-    // persona del trial Idea 2 (27/12/2026 — PERSONA2_SEARCH_FIELDS, misma
-    // regla C1). Cada búsqueda nueva que sanitice SUBE este pin con
-    // comentario; una búsqueda que NO sanitice no entra acá.
-    expect(hits.length).toBe(5);
+    // persona Idea 2 (27/12/2026 — PERSONA2_SEARCH_FIELDS) + la búsqueda del
+    // merge manual de personas (28/12/2026 — runMergeSearch, misma regla C1:
+    // faltaba [,()] y lo encontró la pasada de auditoría). Cada búsqueda nueva
+    // que sanitice SUBE este pin con comentario; una que NO sanitice no entra.
+    expect(hits.length).toBe(6);
     // La decisión documentada de CONSERVAR `_` (wildcard de emails con guión bajo,
     // FIX 2026-10-21) se mantiene: solo se agregaron , ( ).
     expect(crmSrc).toContain("replace(/[%]/g, ' ')");

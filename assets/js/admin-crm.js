@@ -1233,7 +1233,10 @@ async function runMergeSearch(sourceId, q, res) {
   if (!q || q.length < 2) { res.innerHTML = '<span class="crm-meta">Escribí al menos 2 caracteres.</span>'; return; }
   res.innerHTML = '<span class="crm-meta">Buscando…</span>';
   try {
-    var clean = q.replace(/[%]/g, ' ');
+    /* C1 (auditoría 19/12): el texto de búsqueda NO puede formar/romper el
+       or() de PostgREST → se sanitizan % y [,()] igual que las otras 5 búsquedas
+       del CRM (hallazgo de la pasada de auditoría 28/12: acá faltaba [,()]). */
+    var clean = q.replace(/[%]/g, ' ').replace(/[,()]/g, ' ');
     var r = await db().from('personas_resumen')
       .select('id, full_name, dni_cuit, n_leads, n_owners')
       .or('full_name.ilike.%' + clean + '%,dni_cuit.ilike.%' + clean + '%,phone.ilike.%' + clean + '%')
