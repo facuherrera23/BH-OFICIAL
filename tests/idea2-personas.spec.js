@@ -255,6 +255,30 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(prop).toContain('validated.dni_cuit || null');
   });
 
+  test('migración 20261227000002: los triggers de ingesta siembran persona en ambas ramas', () => {
+    const sql = read('supabase/migrations/20261227000002_idea2_ingesta_persona.sql');
+    expect(sql).toContain('CREATE TRIGGER trg_leads_persona_assign');
+    expect(sql).toContain('CREATE TRIGGER trg_owners_persona_assign');
+    expect(sql).toContain('BEFORE INSERT ON public.leads');
+    expect(sql).toContain('BEFORE INSERT ON public.owners');
+    expect(sql).toContain('personas_assign_on_insert');
+  });
+
+  test('la caché de búsqueda global se invalida tras merge/vínculo/fusión', () => {
+    const js = read('assets/js/admin-crm.js');
+    expect(js).toContain('function bhInvalidateSearchCache()');
+    /* El slice de runMergeSearch termina en el PRÓXIMO header de función
+       (closePersonMergeModal se define ANTES, no después). */
+    const mStart = js.indexOf('async function runMergeSearch');
+    const cand = [js.indexOf('\nfunction ', mStart), js.indexOf('\nasync function ', mStart)].filter((i) => i > mStart);
+    const merge = js.slice(mStart, cand.length ? Math.min.apply(null, cand) : js.length);
+    expect(merge).toContain('bhInvalidateSearchCache();');
+    const link = js.slice(js.indexOf('async function _setPersonaLink'), js.indexOf('/* Alta manual del lead'));
+    expect(link).toContain('bhInvalidateSearchCache();');
+    const fusion = js.slice(js.indexOf("rpc('fusionar_leads'"), js.indexOf("toast('Leads fusionados"));
+    expect(fusion).toContain('bhInvalidateSearchCache();');
+  });
+
   test('migración 20261228000003: la vista sin huérfanas + la fusión absorbe la persona', () => {
     const sql = read('supabase/migrations/20261228000003_idea2_huerfanas_y_fusion_absorbe.sql');
     // La vista exige al menos UNA rama viva (sin personas de 0/0 en lista/búsqueda)

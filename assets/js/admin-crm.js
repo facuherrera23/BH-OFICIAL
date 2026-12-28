@@ -1282,6 +1282,7 @@ async function runMergeSearch(sourceId, q, res) {
           var data = mg.data || {};
           if (data.ok === false) throw new Error(data.error || 'no se pudo unir');
           toast('Personas unidas (' + (data.leads || 0) + ' lead(s), ' + (data.owners || 0) + ' owner(s) repuntados).', 'success');
+          bhInvalidateSearchCache();
           closePersonMergeModal();
           closePersonV2Modal();
           loadPersonasV2();
@@ -1357,6 +1358,15 @@ async function _getPersonaLinks(leadId) {
    par nunca se duplica; 'descartado' silencia la propuesta futura. Al confirmar
    deja traza en AMBAS fichas (actividad del lead + timeline del propietario);
    las trazas son best-effort: el vínculo ya quedó guardado. */
+/* Invalida la caché de la búsqueda global (TTL 5 min en admin-app.js): tras un
+   merge, un vínculo o una fusión, las listas cacheadas seguirían mostrando la
+   persona vieja y el dedup de la búsqueda quedó desfasado hasta 5 min. La
+   función vive dentro del IIFE de admin-app.js (expuesta vía window.__BH).
+   Hallazgo de la pasada de auditoría 28/12 (Idea 2). */
+function bhInvalidateSearchCache() {
+  try { if (window.__BH && window.__BH.invalidateSearchCache) window.__BH.invalidateSearchCache(); } catch (_) {}
+}
+
 async function _setPersonaLink(leadId, ownerId, status, note, leadName) {
   var uid = null;
   try {
@@ -1368,6 +1378,7 @@ async function _setPersonaLink(leadId, ownerId, status, note, leadName) {
     { onConflict: 'lead_id,owner_id' }
   );
   if (r.error) throw new Error(r.error.message);
+  bhInvalidateSearchCache(); /* el vínculo (y el merge que dispara) cambia lo que la búsqueda debe mostrar */
   if (status === 'vinculado') {
     var ownerName = 'propietario';
     try {
@@ -6658,6 +6669,7 @@ async function openDuplicados() {
           var res = await db().rpc('fusionar_leads', { p_principal: principal, p_duplicado: duplicado[i].lead_id });
           if (res.error) throw new Error(res.error.message);
         }
+        bhInvalidateSearchCache(); /* la fusión repunta personas y borra el lead duplicado: la caché de búsqueda queda vieja */
         toast('Leads fusionados en ' + nombrePrincipal + '.', 'success');
         await loadLeads();
         await openDuplicados(); /* re-listar: los grupos fusionados desaparecen */
