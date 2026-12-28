@@ -2518,4 +2518,8 @@ try {
   if (!Object.prototype.hasOwnProperty.call(window, 'mlCheckStatus')) Object.defineProperty(window, 'mlCheckStatus', { get: () => mlCheckStatus, configurable: true });
   window.__BH.mlApiCall = mlApiCall;
   if (!Object.prototype.hasOwnProperty.call(window, 'mlApiCall')) Object.defineProperty(window, 'mlApiCall', { get: () => mlApiCall, configurable: true });
+  /* Puente para otros módulos (CMS): `ml_connected`/`ml_configured` viven en
+     este IIFE; leerlos "naked" fuera lanzaba ReferenceError (auditoría CMS
+     28/12/2026). Esta función es la fuente segura del estado de ML. */
+  window.__BH.mlStatus = function () { return { connected: !!ml_connected, configured: !!ml_configured }; };
 })();

@@ -82,8 +82,8 @@
 | Edge Functions **en el repo** | **67** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (66 del repo — `convert-image` está excluida del deploy — + 7 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback` y, desde el 20/12/2026, `zernio-webhook-test` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
 | Migraciones SQL | **243** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **120** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12** + **guard de personas unificadas 22/12** + **guard del contrato de columnas del CRM 25/12** + **guard del trial Idea 2 27/12**) (+ 8 unitarios `node --test` + 20 harnesses browser) | `tests/` |
-| Suite E2E | **1.517 passed · 3 skipped · 0 failed** (1.520 tests, corrida completa del 28/12/2026 — incluye caché de búsqueda invalidada tras merge/vínculo/fusión) + **108 unitarios** (`node --test`) | `npm test` |
+| Specs Playwright | **121** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12** + **guard de personas unificadas 22/12** + **guard del contrato de columnas del CRM 25/12** + **guard del trial Idea 2 27/12** + **guard del CMS 28/12**) (+ 8 unitarios `node --test` + 20 harnesses browser) | `tests/` |
+| Suite E2E | **1.524 passed · 3 skipped · 0 failed** (1.527 tests, corrida completa del 28/12/2026 — incluye los 7 guards del CMS) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -410,7 +410,7 @@ BH-OFICIAL/
 │   ├── functions/                # 68 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
 │   └── migrations/               # 243 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (120 specs + 8 unitarios + 20 harnesses browser)
+├── tests/                        # Suite E2E Playwright (121 specs + 8 unitarios + 20 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -461,7 +461,7 @@ El panel se modularizó (antes era un `admin-app.js` de ~14k líneas; hoy el cor
 | `admin-portales.js` | ~2.2k | ML / RELA / La Voz: OAuth, sync, preflight, importación, métricas del sitio, estado de captación |
 | `admin-propiedades.js` | ~2.2k | CRUD de propiedades, publicación, papelera, descarga de fotos en ZIP, salud del inventario |
 | `admin-supervision.js` | ~1.8k | UI del Centro de Supervisión (Equipo/Feed/Errores/Alertas) + salud de crons / Disk IO / captación |
-| `admin-cms.js` | ~0.8k | 11 sub-tabs del CMS |
+| `admin-cms.js` | ~0.9k | 11 sub-tabs del CMS + configuración general |
 | `alquileres-app.js` | ~0.8k | Controlador Supabase del módulo ALQUILERES (sync, conflicto, snapshots, adjuntos, KPIs) |
 | `admin-agentes.js` | ~0.8k | CRUD de agentes y matrícula |
 | `admin-usuarios.js` | ~0.8k | CRUD de usuarios y roles |
@@ -1928,7 +1928,17 @@ un **parser independiente** (lee EOCD + directorio central y recalcula el CRC bi
 
 ### 🧩 Módulo Sitio Web (CMS)
 
-11 sub-tabs (Hero, Catálogo, Servicios, Equipo, Stats, Proceso, Contacto, Formulario, Navbar, Footer, SEO). Guarda en `site_content` y `portal_settings`; el landing re-renderiza con `applySectionContent()` y caché invalidable (`invalidateCmsCache`, `getCachedCMS`).
+11 sub-tabs (Hero, Catálogo, Servicios, Equipo, Stats, Proceso, Contacto, Formulario, Navbar, Footer, SEO). Guarda en `site_content` (12 filas, una por sección) y `app_settings`/`zernio_config`; el landing re-renderiza con `applySectionContent()` y caché invalidable (`invalidateCmsCache`, `getCachedCMS`).
+
+**Auditoría del CMS (28/12/2026)** — el módulo no tenía NI UN test; la pasada encontró y corrigió:
+
+- **Globales rotas**: `ml_connected`/`ml_configured` (viven dentro del IIFE de `admin-portales.js`) y `currentUser`/`currentProfile` (no existen en `window`; el global documentado es `window._bhCurrentProfile`) se leían "naked" → ReferenceError que el catch de `loadConfig` tragaba como "Error al cargar configuración": los chips de estado, la sesión y el banner de completitud **nunca se renderizaban**. Fuentes seguras: `window.__BH.mlStatus()` (puente nuevo en `admin-portales.js`) y `cmsSession()`.
+- **Listas anidadas**: vaciar una lista no se podía guardar (`!items.length` la saltaba: los items viejos quedaban en el sitio para siempre) y se reescribían en CADA guardado aunque no se hubieran tocado. Ahora: dirty por contenedor (solo se guardan las listas tocadas; vaciarlas sí persiste).
+- **Reinicio global**: borraba LOS 12 registros de `site_content` y dejaba la tabla vacía hasta un guardado manual (sitio público sin contenido en el ínterin). Ahora: acotado a las 5 secciones con defaults (Hero, Servicios, Equipo, Stats, Proceso) con re-siembra inmediata; contacto/footer/navbar/formulario/SEO/catálogo NO se tocan.
+- **Validación**: `urlFields` validaba `hero_video_url` pero el data-key real es `hero_video` (ese campo nunca se validaba); al fallar la validación, el primer campo inválido recibe focus + anillo rojo (antes el error solo vivía en un toast).
+- **Configuración**: un formulario vacío ya no crea filas de sección vacías (una fila de contacto llena de `''` dejaría el sitio público sin datos de contacto).
+- Código muerto y glifos rotos fuera: `cmsPopulateNested` duplicada, `? CMS reiniciado`, `Cloudinary ?`, `? Ingresá…`.
+- **Guard**: `tests/cms.spec.js` (7 tests estáticos: sin referencias naked, puente `mlStatus`, dirty por contenedor, reset acotado, data-keys reales, glifos, definición única y markup del CMS en `admin.html`).
 
 ### 🧩 Módulo Ficha HTML
 
@@ -4008,6 +4018,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-28 | — | **Auditoría del módulo Sitio Web (CMS): 7 bugs corregidos + 7 guards (el módulo no tenía NI UN test)**. (1) Globales rotas: `ml_connected`/`ml_configured`/`currentUser`/`currentProfile` se leían naked → ReferenceError tragado por el catch de `loadConfig` (chips/sesión/completitud nunca renderizaban) → puente `window.__BH.mlStatus()` en `admin-portales.js` + `cmsSession()` sobre `window._bhCurrentProfile`. (2) Listas anidadas: vaciarlas no se podía guardar y se reescribían en cada guardado → dirty por contenedor. (3) Reinicio global: borraba los 12 registros y dejaba la tabla vacía hasta un guardado manual (sitio público sin contenido) → acotado a las 5 secciones con defaults + re-siembra inmediata. (4) `urlFields` validaba `hero_video_url` (inexistente; el real es `hero_video`) + focus/anillo en el primer campo inválido. (5) Config no crea filas de sección vacías. (6) Glifos rotos y `cmsPopulateNested` duplicada fuera. (7) Guard `tests/cms.spec.js` (7 tests). Suite **1524 passed / 0 failed**; CI verde. |
 | 2026-12-28 | — | **Pasada de auditoría 28/12 (d): la caché de búsqueda global (TTL 5 min) ya se invalida tras merge/vínculo/fusión**. Antes, `personas_merge`, `personas_link_merge` (vía `_setPersonaLink`) y `fusionar_leads` repuntaban personas y borraban leads, pero la caché de la búsqueda global (`getSearchCache` en admin-app.js, TTL 5 min) seguía mostrando la persona vieja y el dedup desfasado hasta 5 min. Helper `bhInvalidateSearchCache()` (la función vive en el IIFE de admin-app.js, expuesta vía `window.__BH`) invocado en los tres caminos. Guards: +2 tests (`idea2-personas.spec.js`: triggers de ingesta + invalidación). Suite verde. |
 | 2026-12-28 | — | **Pasada de auditoría 28/12 (b): dos bugs de la Idea 1 + dos de la Idea 2, todos con guard**. (1) **Idea 1**: la columna "Propiedades" de la lista unificada mostraba "—" en TODA fila de propietario — los ids de las propiedades de los owners nunca se sumaban a `allPropIds`, así que `propsById` no los resolvía (bug preexistente; lo cazó el guard conductual nuevo con el chip "Propietarios"). (2) **Idea 1**: el enriquecimiento leía `jr[0]/jr[1]/jr[2]` por posición fija pero los jobs se arman condicionalmente — con el chip "Propietarios" (sin leads en la página) `jr[2]` quedaba `undefined`; ahora índices dinámicos. (3) **Idea 2**: la búsqueda del merge manual de personas sanitizaba `%` pero no `[,()]` (misma clase que vetó el hallazgo C1) — pin de sanitizaciones 5→6. (4) **Guard de schema extendido** a `personas` y `personas_resumen` (columnas verificadas contra information_schema). Verificación: 176 personas con rama viva; simulación del detector de la Idea 1 con datos reales reproduce EXACTAMENTE los 2 cruces medidos (Gaston↔Gaston, Lucía↔Lucía) con `link=0`. Suite verde. |
 | 2026-12-28 | — | **Idea 2: etiquetado simétrico Idea 1 / Idea 2 para que el empleador compare con el mismo criterio**. Pedido del empleador: el modo Idea 2 se identificaba ("Personas · Idea 2 (trial)") pero el Idea 1 no tenía etiqueta equivalente. Ahora el switcher del CRM muestra `Personas · Idea 1` (default) y `Personas · Idea 2`; el título del módulo y el subtítulo identifican cada modo igual (`… (lista unificada)` / `… (registro madre)` + conteo). Sin cambios de lógica ni de datos. Guard: `idea2-personas.spec.js` (aserciones de labels). |

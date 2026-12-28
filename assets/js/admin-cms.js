@@ -6,6 +6,24 @@
   'use strict';
   const { logError, on, z, getAuthedClient, showToast, esc, showConfirmDialog, showInputPrompt } = window.__BH || {};
 
+  /* ── Fuentes seguras de estado externo (auditoría CMS 28/12/2026) ──
+     `ml_connected`/`ml_configured` viven DENTRO del IIFE de otros módulos y
+     `currentUser`/`currentProfile` no existen en window (el global documentado
+     es `window._bhCurrentProfile`). Leerlos "naked" acá lanzaba ReferenceError
+     y el catch de loadConfig lo tragaba como "Error al cargar configuración":
+     los chips de estado, la sesión y el banner de completitud NUNCA se
+     renderizaban. Ahora todo se lee de fuentes que sí existen. */
+  function cmsMlState() {
+    try {
+      if (window.__BH && typeof window.__BH.mlStatus === 'function') return window.__BH.mlStatus() || {};
+    } catch (_) {}
+    return {};
+  }
+  function cmsSession() {
+    var p = window._bhCurrentProfile || null;
+    return { email: (p && p.email) || '', role: (p && p.role) || '' };
+  }
+
   /* ------------------------------------------------
      9. CMS EDITOR
      ------------------------------------------------ */
@@ -96,27 +114,9 @@
     nosotros_valores: ['cmsNosotrosValores', [{ key: 'icon', label: 'Icono (clase FA)', placeholder: 'fas fa-scale-balanced' }, { key: 'title', label: 'Título', placeholder: 'Honestidad y Transparencia' }, { key: 'desc', label: 'Descripción', placeholder: 'Hablar siempre con la verdad...' }]],
   };
 
-  function cmsPopulateNested() {
-    for (const [key, [containerId, schema]] of Object.entries(CMS_NESTED_SCHEMAS)) {
-      const container = document.getElementById(containerId);
-      if (!container) continue;
-      container.innerHTML = '';
-      const SECTION_KEYS = {
-        services_items: 'services',
-        proceso_pasos: 'process',
-        navbar_items: 'navbar',
-        navbar_mobile_items: 'navbar',
-        form_options: 'form',
-        form_fields: 'form',
-        footer_nav_links: 'footer',
-        footer_service_links: 'footer',
-        nosotros_valores: 'nosotros',
-      };
-      const list = (cmsData[SECTION_KEYS[key]]?.content || {})[key];
-      if (Array.isArray(list)) list.forEach(v => cmsAddListItem(containerId, schema, v));
-    }
-  }
-
+  /* (la PRIMERA versión de cmsPopulateNested estaba duplicada y muerta: la
+     segunda gana en el scope y la primera nunca corría. Eliminar duplicados
+     evita que una edición futura toque la copia equivocada.) */
   function cmsPopulateNested() {
     for (const [key, [containerId, schema]] of Object.entries(CMS_NESTED_SCHEMAS)) {
       const container = document.getElementById(containerId);
@@ -308,18 +308,28 @@
       const fields = $$('.cms-field[data-key]');
       const updatesBySection = {};
 
-      const urlFields = ['og_url', 'og_image', 'twitter_image', 'hero_video_url', 'cta_url', 'instagram', 'facebook', 'tiktok', 'youtube', 'video_url'];
+      /* Los data-key reales del HTML: el video del hero es `hero_video`
+         (antes la lista decía `hero_video_url` y el campo nunca se validaba). */
+      const urlFields = ['og_url', 'og_image', 'twitter_image', 'hero_video', 'cta_url', 'instagram', 'facebook', 'tiktok', 'youtube', 'video_url'];
       const requiredFields = new Set(['title', 'meta_title', 'meta_description']);
       const urlFieldsSet = new Set(urlFields);
       const errors = [];
       fields.forEach(f => {
         const k = f.dataset.key;
         if (!_cmsDirtyFields.has(k)) return;
-        if (requiredFields.has(k) && !String(f.value).trim()) errors.push(`"${k}" está vacío pero es requerido`);
-        if (urlFieldsSet.has(k) && f.value && !/^(https?:\/\/|#|\/)/.test(f.value)) errors.push(`"${k}" no es una URL válida`);
+        if (requiredFields.has(k) && !String(f.value).trim()) errors.push({ msg: `"${k}" está vacío pero es requerido`, el: f });
+        if (urlFieldsSet.has(k) && f.value && !/^(https?:\/\/|#|\/)/.test(f.value)) errors.push({ msg: `"${k}" no es una URL válida`, el: f });
       });
       if (errors.length) {
-        showToast('Revisá antes de guardar: ' + errors.slice(0, 3).join(' | '), 'error');
+        showToast('Revisá antes de guardar: ' + errors.slice(0, 3).map((e) => e.msg).join(' | '), 'error');
+        /* Usabilidad: el primer campo inválido recibe focus + anillo rojo
+           (antes el error solo vivía en un toast y había que buscarlo). */
+        const first = errors[0] && errors[0].el;
+        if (first) {
+          first.focus();
+          first.style.outline = '2px solid var(--danger)';
+          setTimeout(() => { first.style.outline = ''; }, 4000);
+        }
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-floppy-disk"></i> Guardar Cambios Web'; }
         return;
       }
@@ -347,7 +357,12 @@
         nosotros_valores: 'nosotros',
       };
       for (const [k, items] of Object.entries(nested)) {
-        if (!items.length) continue;
+        /* Solo se reescriben las listas TOCADAS en esta sesión (dirty por
+           contenedor): así (a) un guardado que solo tocó texto no pisa las
+           listas y (b) VACIAR una lista sí se guarda — antes `!items.length`
+           la saltaba y los items viejos quedaban en el sitio para siempre. */
+        const container = (CMS_NESTED_SCHEMAS[k] || [])[0];
+        if (!container || !_cmsDirtyFields.has(container)) continue;
         const section = NESTED_TO_SECTION[k];
         if (!updatesBySection[section]) updatesBySection[section] = {};
         updatesBySection[section][k] = items;
@@ -452,7 +467,9 @@
 
     const doubleConfirmed = await showConfirmDialog({
       title: 'CONFIRMACIÓN FINAL',
-      message: 'Se borrarán TODOS los registros de site_content. Esta acción NO se puede deshacer.',
+      message: 'Hero, Servicios, Equipo, Stats y Proceso volverán a sus valores de fábrica. '
+        + 'El resto de las secciones (contacto, footer, navbar, formulario, SEO y catálogo) NO se toca. '
+        + 'Los cambios actuales de esas cinco secciones se pierden.',
       icon: 'fas fa-ban',
       danger: true,
       confirmText: 'Continuar'
@@ -474,14 +491,28 @@
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Reiniciando...'; }
 
     try {
+      /* Acotado a las secciones con defaults: antes se borraban LOS 12
+         registros (contacto, footer, navbar, formulario, SEO y catálogo
+         incluidos) y la tabla quedaba VACÍA hasta que alguien guardara a
+         mano — el sitio público se quedaba sin contenido en el ínterin.
+         Ahora: delete acotado + re-insert inmediato de los defaults. */
+      const RESETTABLE = Object.keys(DEFAULT_CMS_CONTENT);
       const { error } = await window.supabaseClient
         .from('site_content')
         .delete()
-        .neq('id', '00000000-0000-0000-0000-000000000000');
+        .in('section_key', RESETTABLE);
 
       if (error) throw error;
 
+      const { data: inserted, error: insErr } = await window.supabaseClient
+        .from('site_content')
+        .insert(RESETTABLE.map((k) => ({ section_key: k, content: DEFAULT_CMS_CONTENT[k] })))
+        .select();
+
+      if (insErr) throw insErr;
+
       cmsData = {};
+      (inserted || []).forEach((item) => { cmsData[item.section_key] = item; });
 
       $$('.cms-field[data-key]').forEach(input => {
         input.value = '';
@@ -494,10 +525,12 @@
       if (heroBgHidden) heroBgHidden.value = '';
 
       populateCMSFieldsWithDefaults();
+      cmsPopulateNested(); /* los contenedores anidados quedan vacíos con los defaults */
 
-      if (typeof invalidateRequestCache === 'function') invalidateRequestCache('site_content');
+      /* invalidateRequestCache() vive en landing-app.js (páginas públicas):
+         desde el admin no hay caché que invalidar — la línea muerta se quitó. */
 
-      showToast('? CMS reiniciado a valores de fábrica', 'success');
+      showToast('✔ CMS reiniciado a valores de fábrica', 'success');
     } catch (err) {
       logError('Global reset error:', err);
       showToast('Error en reinicio global: ' + err.message, 'error');
@@ -540,7 +573,7 @@
         if (!window.BH_Cloudinary) { showToast('Cloudinary no disponible', 'error'); return; }
         const url = await window.BH_Cloudinary.uploadImage(file, 'bienenhaus/hero');
         if (heroBgHidden) heroBgHidden.value = url;
-        heroBgPreview.innerHTML = '<img src="' + esc(url) + '" alt="Hero background" /><span style="position:absolute;bottom:2px;right:2px;font-size:9px;background:rgba(0,0,0,.7);padding:2px 5px;border-radius:3px;">Cloudinary ?</span>';
+        heroBgPreview.innerHTML = '<img src="' + esc(url) + '" alt="Hero background" /><span style="position:absolute;bottom:2px;right:2px;font-size:9px;background:rgba(0,0,0,.7);padding:2px 5px;border-radius:3px;">Cloudinary</span>';
         heroBgPreview.style.position = 'relative';
         showToast('Imagen subida a Cloudinary', 'success');
       } catch (err) {
@@ -697,7 +730,9 @@
             .from('site_content').update({ content: mergedContent }).eq('id', existing.id);
           if (error) throw error;
           existing.content = mergedContent;
-        } else {
+        } else if (Object.values(newFields).some((v) => String(v ?? '').trim() !== '')) {
+          /* No crear secciones nuevas con TODO vacío: una fila de contacto
+             llena de '' dejaría el sitio público sin datos de contacto. */
           const { data, error } = await client
             .from('site_content').insert([{ section_key: sectionKey, content: mergedContent }]).select().single();
           if (error) throw error;
@@ -745,17 +780,19 @@
           : statusChip('Zernio', false, `falló ${new Date(probe.at).toLocaleTimeString('es-AR')}`);
       }
     } catch (_) {}
+    var ml = cmsMlState();
     row.innerHTML = statusChip('Supabase', true, 'conectado')
       + statusChip('Cloudinary', !!window.BH_Cloudinary, window.BH_Cloudinary ? 'listo' : 'no disponible')
       + statusChip('Brevo SMTP', false, 'no verificado en esta sesión')
-      + statusChip('Mercado Libre', !!ml_connected, ml_configured ? 'credenciales OK' : 'sin configurar')
+      + statusChip('Mercado Libre', !!ml.connected, ml.configured ? 'credenciales OK' : 'sin configurar')
       + zernioChip;
   }
 
   function renderCfgSession() {
     const info = $('#cfgSessionInfo');
     if (!info) return;
-    info.innerHTML = '<strong style="color:#fff;">' + esc(currentUser?.email || '—') + '</strong> · rol: ' + esc(currentProfile?.role || '—');
+    var sess = cmsSession();
+    info.innerHTML = '<strong style="color:#fff;">' + esc(sess.email || '—') + '</strong> · rol: ' + esc(sess.role || '—');
   }
 
   on($('#cfgSignOutBtn'), 'click', async () => {
@@ -774,7 +811,7 @@
     if (!($('#cfg_zernio_api_key')?.value || '').trim()) missing.push('API key de Zernio (chat redes)');
     if (!($('#cfg_usd_rate')?.value || '').trim()) missing.push('Cotización USD/ARS');
     if (!window.BH_CONFIG?.CLOUDINARY_CLOUD_NAME) missing.push('Cloudinary (subida de imágenes)');
-    if (!ml_configured) missing.push('Credenciales Mercado Libre (Portales)');
+    if (!cmsMlState().configured) missing.push('Credenciales Mercado Libre (Portales)');
     if (!missing.length) { banner.style.display = 'none'; return; }
     banner.style.display = 'block';
     banner.innerHTML = '<i class="fas fa-triangle-exclamation" style="color:var(--warning); margin-right:8px;"></i><strong>Configuración incompleta:</strong> ' + missing.map(esc).join(' · ');
@@ -799,7 +836,7 @@
     const statusEl = $('#zernioTestStatus');
     const keyInput = $('#cfg_zernio_api_key');
     const apiKey = keyInput?.value?.trim();
-    if (!apiKey) { statusEl.textContent = '? Ingresá tu API Key primero'; statusEl.style.color = 'var(--warning)'; return; }
+    if (!apiKey) { statusEl.textContent = '⚠ Ingresá tu API Key primero'; statusEl.style.color = 'var(--warning)'; return; }
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Probando...';
     statusEl.textContent = 'Conectando...';
