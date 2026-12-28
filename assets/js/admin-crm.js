@@ -755,7 +755,7 @@ async function loadPersonas() {
     renderPersonaList(c);
     updatePersonaKpis(linksCount);
     var sub = $id('crmSubtitle');
-    if (sub) sub.textContent = _totalRows + ' personas' + (_personaRoleFilter !== 'todos' ? ' (' + (_personaRoleFilter === 'lead' ? 'interesados' : 'propietarios') + ')' : '') + (s ? ' · filtro' : '');
+    if (sub) sub.textContent = _totalRows + ' personas · Idea 1 (lista unificada)' + (_personaRoleFilter !== 'todos' ? ' (' + (_personaRoleFilter === 'lead' ? 'interesados' : 'propietarios') + ')' : '') + (s ? ' · filtro' : '');
   } catch (e) {
     if (window.__BH && window.__BH.logError) window.__BH.logError('CRM personas load failed:', e);
     c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--danger);">Error: ' + esc(e.message) + '</div>';
@@ -929,7 +929,7 @@ async function loadPersonasV2() {
       filtro: s,
     });
     var sub = $id('crmSubtitle');
-    if (sub) sub.textContent = _totalRows + ' personas (trial Idea 2)' + (s ? ' · filtro' : '');
+    if (sub) sub.textContent = _totalRows + ' personas · Idea 2 (registro madre)' + (s ? ' · filtro' : '');
   } catch (e) {
     if (window.__BH && window.__BH.logError) window.__BH.logError('CRM personas V2 load failed:', e);
     c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--danger);">Error: ' + esc(e.message) + '</div>';
@@ -951,7 +951,7 @@ function renderPersonasV2(c, k) {
     c.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-dim);">' +
       (k.filtro ? 'Ninguna persona coincide con el filtro.'
         : roleNow !== 'super_admin'
-          ? 'La vista "Persona única" es de gestión (super_admin). Tu acceso a estas personas sigue por las fichas de lead y de propietario (con sus chips de identidad).'
+          ? 'La vista "Personas · Idea 2" es de gestión (super_admin). Tu acceso a estas personas sigue por las fichas de lead y de propietario (con sus chips de identidad).'
           : 'Todavía no hay personas. El backfill 1:1 corre con la migración 20261227000001; si ves esto con la migración aplicada, revisá la capa Idea 2.') +
       '</div>' + buildPagination();
     bindPersonasV2Paging(c);
@@ -5063,7 +5063,11 @@ function _syncHeader() {
     if (el) el.style.display = ownersMode ? '' : 'none';
   });
   if (titleEl) {
-    titleEl.textContent = persona2Mode ? 'Personas · Idea 2 (trial)' : ownersMode ? 'Propietarios y Asignaciones' : 'Leads & CRM';
+    /* Etiquetado simétrico Idea 1 / Idea 2 (pedido del empleador 28/12/2026):
+       los DOS modos de personas se identifican igual para poder compararlos. */
+    titleEl.textContent = persona2Mode ? 'Personas · Idea 2 (registro madre)'
+      : personasMode ? 'Personas · Idea 1 (lista unificada)'
+      : ownersMode ? 'Propietarios y Asignaciones' : 'Leads & CRM';
   }
   /* #46: breadcrumb del modo en el topbar. */
   if (window.__BH && window.__BH.setContext && !document.getElementById('crmSidePanel')?.classList.contains('open')) {

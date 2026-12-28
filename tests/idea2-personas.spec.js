@@ -217,7 +217,12 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     const crm = read('assets/js/admin-crm.js');
     expect(crm).toContain('openPerson: function (id)');
     expect(crm).toContain('crmPersonaBtn');
-    expect(crm).toContain('La vista "Persona única" es de gestión (super_admin)');
+    expect(crm).toContain('La vista "Personas · Idea 2" es de gestión (super_admin)');
+    // Etiquetado simétrico Idea 1 / Idea 2 (pedido del empleador 28/12/2026)
+    expect(crm).toContain("'Personas · Idea 2 (registro madre)'");
+    expect(crm).toContain("'Personas · Idea 1 (lista unificada)'");
+    expect(read('admin.html')).toContain('Personas · Idea 1');
+    expect(read('admin.html')).toContain('Personas · Idea 2');
     const prop = read('assets/js/admin-propietarios.js');
     expect(prop).toContain('data-persona-unified');
     expect(prop).toContain('Ver persona unificada');
