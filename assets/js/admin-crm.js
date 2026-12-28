@@ -712,27 +712,44 @@ async function loadPersonas() {
     var leadIds = [];
     var ownerIds = [];
     _personas.forEach(function (p) { (p.tipo === 'lead' ? leadIds : ownerIds).push(p.id); });
+    /* Índices DINÁMICOS: los jobs se arman condicionalmente, así que leer por
+       posición fija (jr[0]/jr[1]/jr[2]) ROMPE el enriquecimiento cuando un
+       grupo viene vacío — con el chip "Propietarios" no hay leads en la
+       página, jr[2] quedaba undefined y las propiedades del owner se perdían
+       (la columna mostraba "—"). Hallazgo de la pasada de auditoría 28/12
+       (Idea 1); el harness del modo unificado lo cubre. */
     var jobs = [];
+    var jLeads = -1, jLink = -1, jOwner = -1;
     if (leadIds.length) {
+      jLeads = jobs.length;
       jobs.push(db().from('leads').select('id, property_id').in('id', leadIds));
+      jLink = jobs.length;
       jobs.push(db().from('lead_properties').select('lead_id, property_id').in('lead_id', leadIds));
     }
-    if (ownerIds.length) jobs.push(db().from('properties').select('id, owner_id, property_code, title').in('owner_id', ownerIds).is('deleted_at', null));
+    if (ownerIds.length) {
+      jOwner = jobs.length;
+      jobs.push(db().from('properties').select('id, owner_id, property_code, title').in('owner_id', ownerIds).is('deleted_at', null));
+    }
     var jr = await Promise.all(jobs);
     var directProp = {};
-    if (leadIds.length && jr[0] && jr[0].data) jr[0].data.forEach(function (l) { if (l.property_id) directProp[l.id] = l.property_id; });
+    if (jLeads > -1 && jr[jLeads] && jr[jLeads].data) jr[jLeads].data.forEach(function (l) { if (l.property_id) directProp[l.id] = l.property_id; });
     var linkProps = {};
-    if (leadIds.length && jr[1] && jr[1].data) jr[1].data.forEach(function (lp) {
+    if (jLink > -1 && jr[jLink] && jr[jLink].data) jr[jLink].data.forEach(function (lp) {
       if (!lp || !lp.property_id) return;
       (linkProps[lp.lead_id] = linkProps[lp.lead_id] || []).push(lp.property_id);
     });
     var ownerProps = {};
-    if (ownerIds.length && jr[2] && jr[2].data) jr[2].data.forEach(function (p) {
+    if (jOwner > -1 && jr[jOwner] && jr[jOwner].data) jr[jOwner].data.forEach(function (p) {
       (ownerProps[p.owner_id] = ownerProps[p.owner_id] || []).push(p);
     });
     var allPropIds = {};
     Object.keys(directProp).forEach(function (id) { allPropIds[directProp[id]] = true; });
     Object.keys(linkProps).forEach(function (lid) { linkProps[lid].forEach(function (pid) { allPropIds[pid] = true; }); });
+    /* Bug preexistente de la Idea 1 (cazado por el guard conductual el
+       28/12/2026): los ids de las propiedades de los OWNERS nunca se sumaban a
+       allPropIds → propsById no los resolvía → la columna "Propiedades" de la
+       lista unificada mostraba "—" en toda fila de propietario. */
+    Object.keys(ownerProps).forEach(function (oid) { ownerProps[oid].forEach(function (pr) { allPropIds[pr.id] = true; }); });
     var propsById = {};
     var pidList = Object.keys(allPropIds);
     if (pidList.length) {

@@ -282,4 +282,27 @@ test.describe('Personas unificadas — conductual (admin-crm.js REAL + fake-post
       (window.__HARNESS_LOG || []).some((e) => e.table === 'persona_links'));
     expect(linked).toBe(true);
   });
+
+  /* Hallazgo de la pasada de auditoría 28/12 (Idea 1): el enriquecimiento de
+     propiedades leía jr[0]/jr[1]/jr[2] por posición fija, pero los jobs se
+     arman condicionalmente — con el chip "Propietarios" no hay leads en la
+     página y jr[2] quedaba undefined: las propiedades del owner se perdían.
+     El fix usa índices dinámicos; este test con el harness REAL lo prueba
+     (con el código viejo fallaría: la columna quedaría en "—"). */
+  test('chip "Propietarios": las propiedades del owner NO se pierden', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
+    await page.goto('/tests/helpers/crm-personas-harness.html');
+    await page.waitForFunction(() => window.__HARNESS_READY === true);
+    await page.evaluate(() => { window.initCrm(); });
+    await page.waitForSelector('.crm-role-chip');
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 4);
+    await page.click('.crm-role-chip[data-role="propietario"]');
+    await page.waitForFunction(() => document.querySelectorAll('.crm-row').length === 1);
+    await page.waitForFunction(() => (document.querySelector('#crmLeadList')?.textContent || '').includes('ML-777'));
+    const html = await page.locator('#crmLeadList').innerHTML();
+    expect(html).toContain('ML-777');
+    expect(html).toContain('DA-P0001');
+    expect(errors).toEqual([]);
+  });
 });
