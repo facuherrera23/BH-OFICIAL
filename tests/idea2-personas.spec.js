@@ -250,6 +250,19 @@ test.describe('Idea 2 (trial) — registro madre por persona', () => {
     expect(prop).toContain('validated.dni_cuit || null');
   });
 
+  test('migración 20261228000003: la vista sin huérfanas + la fusión absorbe la persona', () => {
+    const sql = read('supabase/migrations/20261228000003_idea2_huerfanas_y_fusion_absorbe.sql');
+    // La vista exige al menos UNA rama viva (sin personas de 0/0 en lista/búsqueda)
+    expect(sql).toContain('EXISTS (SELECT 1 FROM public.leads l WHERE l.persona_id = p.id AND l.deleted_at IS NULL)');
+    expect(sql).toContain('EXISTS (SELECT 1 FROM public.owners o WHERE o.persona_id = p.id AND o.deleted_at IS NULL)');
+    // La fusión soft-deleta la persona absorbida y lo traza (reversible)
+    expect(sql).toContain('v_absorbida');
+    expect(sql).toContain("'persona_absorbida'");
+    expect(sql).toContain('UPDATE public.personas SET deleted_at = now() WHERE id = v_absorbida;');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION public.fusionar_leads');
+    expect(sql).toContain('IS DISTINCT FROM v_persona');
+  });
+
   test('README y AGENTS documentan el trial, su RLS y su reversibilidad', () => {
     const md = read('README.md');
     expect(md).toContain('personas_resumen');

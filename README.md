@@ -81,9 +81,9 @@
 | Tamaño físico de la base | **775 MB** (después del VACUUM FULL del 15/12; era 913 MB) | `pg_database_size('postgres')` |
 | Edge Functions **en el repo** | **67** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (66 del repo — `convert-image` está excluida del deploy — + 7 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback` y, desde el 20/12/2026, `zernio-webhook-test` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
-| Migraciones SQL | **242** archivos en `supabase/migrations/` | conteo de archivos |
+| Migraciones SQL | **243** archivos en `supabase/migrations/` | conteo de archivos |
 | Specs Playwright | **120** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12** + **guard de personas unificadas 22/12** + **guard del contrato de columnas del CRM 25/12** + **guard del trial Idea 2 27/12**) (+ 8 unitarios `node --test` + 20 harnesses browser) | `tests/` |
-| Suite E2E | **1.513 passed · 3 skipped · 0 failed** (1.516 tests, corrida completa del 28/12/2026 — incluye merge manual de personas e identidad incompleta) + **108 unitarios** (`node --test`) | `npm test` |
+| Suite E2E | **1.514 passed · 3 skipped · 0 failed** (1.517 tests, corrida completa del 28/12/2026 — incluye vista sin huérfanas y fusión que absorbe) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -408,7 +408,7 @@ BH-OFICIAL/
 │
 ├── supabase/
 │   ├── functions/                # 68 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
-│   └── migrations/               # 242 migraciones SQL versionadas
+│   └── migrations/               # 243 migraciones SQL versionadas
 │
 ├── tests/                        # Suite E2E Playwright (120 specs + 8 unitarios + 20 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
@@ -1382,6 +1382,12 @@ Un solo campo en el alta: **tipo de cliente**; la **operación se deriva** de é
   propietario "Ver persona unificada" (cierra el modal y abre la ficha unificada). El modo persona sacó la palabra
   "trial" del label (default del CRM sigue siendo la vista unificada de la Idea 1 hasta que el empleador decida) y
   su estado vacío explica el acceso super_admin a quien no lo tiene.
+- **Vista sin huérfanas + la fusión absorbe la persona (migración `20261228000003`)**: `personas_resumen`
+  exige al menos UNA rama viva (lead o owner no borrados) — una persona cuyo único lead/propietario pasó a la
+  papelera o fue absorbido ya no aparece como "0 lead · 0 prop" en la lista ni en la búsqueda. Y
+  `fusionar_leads` (paso 8.6) soft-deleta la persona que no quedó con las ramas: antes dejaba una huérfana viva
+  (la primera fusión en producción habría creado una); la traza `lead_merged` guarda `persona_absorbida`
+  (reversible). Medido: 0 huérfanas antes y después (176 personas con rama viva).
 - **Merge manual de personas + identidad sin vacíos (migración `20261228000002`)**: (a) los `''` de
   `owners.email`/`dni_cuit` se normalizan a NULL (medido: 1 fila) y un CHECK anti-regresión lo evita (el form del
   owner ya manda `null`); el predicado del filtro/KPI es SOLO NULL y casa con el dato normalizado. (b)
@@ -3998,6 +4004,7 @@ Es la red que evita que las cifras envejezcan otra vez.
 
 | Fecha | Versión | Cambios |
 |---|---|---|
+| 2026-12-28 | — | **Idea 2 para producción (ronda 3): vista sin personas huérfanas + la fusión absorbe la persona**. Migración `20261228000003`: (a) `personas_resumen` exige al menos UNA rama viva (lead o owner no borrados) — las personas cuyo único lead/propietario pasó a la papelera o fue absorbido ya no aparecen como "0 lead · 0 prop" en la lista ni en la búsqueda global; una persona nueva nunca nace huérfana (el trigger la crea con su rama en la misma sentencia). (b) `fusionar_leads` (paso 8.6) soft-deleta la persona que no quedó con las ramas (antes dejaba una huérfana viva: la primera fusión en producción habría creado una); la traza `lead_merged` guarda `persona_absorbida` (reversible). Verificado en producción: 0 huérfanas antes y después, 176 personas con rama viva, 1 sola firma de `fusionar_leads`, `anon` sin EXECUTE. Guard: `idea2-personas.spec.js` (+1 test). Suite verde. |
 | 2026-12-28 | — | **Idea 2 para producción (ronda 2): merge manual de personas + KPI "Identidad incompleta" + identidad sin cadenas vacías**. Migración `20261228000002`: (a) `owners.email`/`dni_cuit` con `''` normalizados a NULL (1 fila medida) + CHECKs `owners_no_empty_email`/`owners_no_empty_dni` anti-regresión (el form del owner manda `null` desde el cliente) — el predicado del filtro/KPI es SOLO NULL y ahora casa con el dato normalizado; (b) `personas_merge(p_source, p_target)` (RPC super_admin, idempotente, traza `persona_merge` reversible): une manualmente dos personas — cubre las personas partidas por leads SIN nombre (handoff de WhatsApp no casa por teléfono+nombre) y corrige identidades equivocadas; UI: "Unir con otra persona" en la ficha con búsqueda por nombre/DNI/teléfono + confirmación humana. (c) KPI 8° slot del padrón "Identidad incompleta" (owners activos sin email o DNI) clickeable → filtra el padrón: empuja el prerrequisito de captura desde la propia pantalla del padrón. Guards: `idea2-personas.spec.js` (+2 tests). Suite verde. |
 | 2026-12-28 | — | **Idea 2 lista para producción: búsqueda global con UNA fila por persona + enlaces inversos + modo sin "trial"**. Migración `20261228000001`: `personas_resumen` expone `lead_id`/`owner_id` y la búsqueda global suma el grupo **personas** con deduplicación (un hit de lead/owner cuya persona ya está en los resultados se omite; la fila de persona abre la ficha unificada vía `BH_CRM.openPerson`) — para brokers el grupo viene vacío por RLS y los grupos de siempre siguen igual. Enlaces inversos: panel del lead "Ver persona" y expediente del propietario "Ver persona unificada" (cierra el modal y abre la ficha unificada). El label del modo persona pierde la palabra "trial" (default del CRM sigue siendo la vista unificada de la Idea 1 hasta la decisión del empleador) y su estado vacío explica el acceso super_admin a quien no lo tiene. Verificado en producción: 176 personas (el trigger siguió sembrando: 1 lead nuevo el 28/12). Guards: `idea2-personas.spec.js` (+3 tests). |
 | 2026-12-27 | — | **Idea 2: confirmar un vínculo unifica las personas + bancarios enmascarados en la ficha**. Migración `20261227000006`: `personas_link_merge` (RPC `SECURITY DEFINER`, sólo super_admin/service_role, idempotente, gate `is_super_admin`): al confirmar "es la misma persona" (`persona_links = vinculado`) las ramas se repuntan a la persona más vieja, la absorbida se soft-deleta, se copian los campos de identidad vacíos y queda traza `persona_link_merge` en `audit_log` (reversible). Antes el modo persona mostraba DOS filas con el link como único puente. La ficha de persona ahora además muestra los datos bancarios del owner **enmascarados** (salvo últimos 4; el CBU completo vive en el expediente). **Límite documentado**: lead sin nombre (handoff WhatsApp) no casa por teléfono+nombre → nace persona nueva; la red es el banner de la Idea 1 + confirmación humana (que ahora sí une). Guards: `idea2-personas.spec.js` (+2 tests). |
