@@ -183,13 +183,14 @@ test.describe('Auditoría 31/12/2026 — correcciones', () => {
     expect(offenders, 'PII de terceros en docs versionados (anonimizar):\n' + offenders.join('\n')).toEqual([]);
   });
 
-  // ---------- T4: migración RLS preparada (NO aplicada) ----------
-  test('T4: la migración de hardening existe, está marcada NO APLICADA y no contiene el patrón permisivo', () => {
+  // ---------- T4: migración RLS de dinero (APLICADA el 31/12/2026) ----------
+  test('T4: la migración de hardening existe, está marcada APLICADA y no contiene el patrón permisivo', () => {
     const f = 'supabase/migrations/20261231000001_rls_hardening_money_tables.sql';
-    expect(fs.existsSync(path.join(ROOT, f)), 'falta la migración T4 preparada').toBe(true);
+    expect(fs.existsSync(path.join(ROOT, f)), 'falta la migración T4').toBe(true);
     const s = read(f);
-    expect(s).toContain('PENDIENTE DE APROBACIÓN DEL DUEÑO');
-    expect(s).toContain('NO APLICADA');
+    expect(s).toContain('APLICADA el 31/12/2026');
+    // Versión registrada en supabase_migrations.schema_migrations al aplicarla
+    expect(s).toContain('20261231100104');
     /* Sin comentarios SQL (`--`): el bloque de REVERSIÓN comentado
        nombra el patrón permisivo a propósito (es la reversión documentada)
        y el guard no debe castigarse a sí mismo — misma trampa que los

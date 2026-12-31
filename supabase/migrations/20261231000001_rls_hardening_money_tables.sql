@@ -2,9 +2,20 @@
 -- 20261231000001 — Endurecimiento RLS: tablas de dinero,
 --                  traza legal y documentos sensibles (auditoría T4)
 -- ============================================
--- ⚠️⚠️ ESTADO: PREPARADA — PENDIENTE DE APROBACIÓN DEL DUEÑO.
--- NO APLICADA al 31/12/2026. Se aplica vía MCP SOLO con OK explícito
--- (doctrina del repo: producción con datos reales, no hay staging).
+-- ✅ ESTADO: APLICADA el 31/12/2026 vía MCP (apply_migration), con OK del
+-- dueño ("arranca las correcciones mientras no rompas nada" ×2 + verificación
+-- previa completa: 0 triggers en las 8 tablas, las 5 funciones que las
+-- referencian son SECURITY DEFINER, ninguna vista las lee, grep exhaustivo
+-- del frontend = 28 accesos verificados).
+-- Bookkeeping: versión registrada en supabase_migrations.schema_migrations =
+-- 20261231100104 (el tool registra el timestamp de aplicación; el nombre del
+-- record se corrigió al stem completo de este archivo).
+-- Verificación POST-aplicación (31/12/2026): 13 políticas nuevas exactamente
+-- según la matriz (commissions/document_requirements SELECT-only; liquidations/
+-- payments/notifications SIN políticas authenticated; owner_tasks/
+-- property_documents CRUD+is_active; timeline SELECT/INSERT+DELETE sa/br;
+-- storage 3 políticas) y 13 crons sanos en los 15 min posteriores (0 fallos).
+-- Reversión: bloque REVERSIÓN más abajo (segundos, sin pérdida de datos).
 -- ============================================
 --
 -- ANTECEDENTE (verificado contra pg_policies de producción el 31/12/2026):
@@ -232,8 +243,7 @@ CREATE POLICY property_documents_storage_delete ON storage.objects
   );
 
 -- ============================================
--- Fin. Recordatorio: NO APLICADA — esperar OK del dueño.
--- Al aplicar: correr la consulta de VERIFICACIÓN de arriba y comparar
--- contra el pg_policies del 31/12/2026 (estado permisivo documentado en
--- tests/auditoria-20261231-correcciones.spec.js y AGENTS.md).
+-- Fin. APLICADA y verificada el 31/12/2026 (ver encabezado). Si algún flujo
+-- legítimo se rompe, el bloque REVERSIÓN reconstruye el estado anterior en
+-- segundos (sin pérdida de datos: sólo políticas).
 -- ============================================
