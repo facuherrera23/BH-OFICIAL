@@ -82,8 +82,8 @@
 | Edge Functions **en el repo** | **67** (`supabase/functions/*` con `index.ts`) | conteo de carpetas |
 | Edge Functions **desplegadas** | **73** (66 del repo — `convert-image` está excluida del deploy — + 7 legacy fuera del repo: `tmp-gen-jwt`, `cta-test`, `visits-reminders`, `ml-api`, `ml-auth`, `ml-callback` y, desde el 20/12/2026, `zernio-webhook-test` — su borrado en producción es **manual**, pendiente del dueño) | `list_edge_functions` |
 | Migraciones SQL | **243** archivos en `supabase/migrations/` | conteo de archivos |
-| Specs Playwright | **121** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12** + **guard de personas unificadas 22/12** + **guard del contrato de columnas del CRM 25/12** + **guard del trial Idea 2 27/12** + **guard del CMS 28/12**) (+ 8 unitarios `node --test` + 20 harnesses browser) | `tests/` |
-| Suite E2E | **1.526 passed · 3 skipped · 0 failed** (1.529 tests, corrida completa del 28/12/2026 — incluye los 8 guards del CMS) + **108 unitarios** (`node --test`) | `npm test` |
+| Specs Playwright | **122** (100 previos + el guard anti-drift de este README + 2 de Chat Redes + **guard de blindaje de captación** + **guard del corte del eco ML** + **guard del flujo único de visitas** + **guard del ciclo de actualización del alquiler** + **guard de la ingesta de logs** + **guard de la encuesta desde el lead** + **guard del follow vencido único** + **guard de la auditoría del CRM** + **guard de la auditoría global 19/12** + **guard de la auditoría de secretos 20/12** + **guard de personas unificadas 22/12** + **guard del contrato de columnas del CRM 25/12** + **guard del trial Idea 2 27/12** + **guard del CMS 28/12** + **guard del build público 31/12**) (+ 8 unitarios `node --test` + 20 harnesses browser) | `tests/` |
+| Suite E2E | **1.530 passed · 3 skipped · 0 failed** (1.533 tests, corrida completa del 31/12/2026 — incluye los 8 guards del CMS + los 4 del build público) + **108 unitarios** (`node --test`) | `npm test` |
 | Tabs del panel | **15** (14 módulos + **Alquileres**) | `data-tab` en `admin.html` |
 | Código (JS + TS + SQL + CSS + HTML) | **≈ 110.000 líneas** | conteo por extensión |
 
@@ -410,7 +410,7 @@ BH-OFICIAL/
 │   ├── functions/                # 68 Edge Functions (Deno) + _shared/ (17 helpers compartidos)
 │   └── migrations/               # 243 migraciones SQL versionadas
 │
-├── tests/                        # Suite E2E Playwright (121 specs + 8 unitarios + 20 harnesses browser)
+├── tests/                        # Suite E2E Playwright (122 specs + 8 unitarios + 20 harnesses browser)
 ├── scripts/                      # 9 scripts Node (ver tabla abajo)
 ├── fichas/                       # Fichas HTML de propiedades (generadas por CI)
 ├── docs/                         # Documentación: backups, integraciones, guías, auditorías
@@ -3807,15 +3807,20 @@ Solo en el admin, para formularios (ej. Agente con `commission_sale` / `commissi
 
 ## 🌥️ Deploy
 
-### Cloudflare Pages
+### Cloudflare Pages (configuración correcta — migración 31/12/2026)
 
 | Ajuste | Valor |
 |---|---|
-| Build command | *(vacío)* |
-| Output directory | `/` |
-| Dominio | `CNAME` → `bienenhaus.com.ar` |
+| Build command | `node scripts/build-public.mjs` |
+| Output directory | `dist` |
+| Production branch | `main` |
+| Dominios | `bienenhaus.com.ar` + `www.bienenhaus.com.ar` (custom domains del proyecto) |
 
-Guía detallada: [`docs/CLOUDFLARE_SETUP.md`](docs/CLOUDFLARE_SETUP.md).
+**⚠️ Motivo de la migración (descubierto el 31/12/2026):** el sitio estaba servido por **GitHub Pages** desde la raíz del repo (`build_type: legacy`, source `main:/`) — NO por Cloudflare Pages como decía esta documentación. GitHub Pages servía **el repo ENTERO**: `AGENTS.md`, `README.md`, `supabase/` (código de las edge functions), `docs/`, `scripts/` y `tests/` eran descargables por cualquiera desde el dominio (verificado: 7 URLs internas respondían 200). La migración a Cloudflare Pages + `scripts/build-public.mjs` **sirve SOLO la superficie pública** (lista blanca: 16 HTML raíz + `assets/` + `fichas/` + `.well-known/` + estáticos) y permite poner el repo en **privado** (Cloudflare Pages soporta repos privados; GitHub Pages en plan Free exige repos públicos).
+
+**`scripts/build-public.mjs`**: copia la lista blanca a `dist/` (gitignored). Regla: al agregar una página pública al repo, sumarla a `PUBLIC_ROOT_FILES` en el MISMO commit — el guard `tests/build-publico.spec.js` (4 tests) falla si un `*.html` versionado en la raíz no está en la lista, si el build publica algo interno o si `dist/` no está en `.gitignore`.
+
+**Estado de la migración**: script + guards listos; pendiente el cutover en el dashboard de Cloudflare (crear el proyecto Pages conectado al repo, build command/output de arriba, custom domains) y recién DESPUÉS de verificar el sitio poner el repo en privado. Guía detallada: [`docs/CLOUDFLARE_SETUP.md`](docs/CLOUDFLARE_SETUP.md).
 
 ### Cache busters
 
