@@ -183,6 +183,31 @@ test.describe('Auditoría 31/12/2026 — correcciones', () => {
     expect(offenders, 'PII de terceros en docs versionados (anonimizar):\n' + offenders.join('\n')).toEqual([]);
   });
 
+  // ---------- T4: migración RLS preparada (NO aplicada) ----------
+  test('T4: la migración de hardening existe, está marcada NO APLICADA y no contiene el patrón permisivo', () => {
+    const f = 'supabase/migrations/20261231000001_rls_hardening_money_tables.sql';
+    expect(fs.existsSync(path.join(ROOT, f)), 'falta la migración T4 preparada').toBe(true);
+    const s = read(f);
+    expect(s).toContain('PENDIENTE DE APROBACIÓN DEL DUEÑO');
+    expect(s).toContain('NO APLICADA');
+    /* Sin comentarios SQL (`--`): el bloque de REVERSIÓN comentado
+       nombra el patrón permisivo a propósito (es la reversión documentada)
+       y el guard no debe castigarse a sí mismo — misma trampa que los
+       comentarios de T3. El código SQL real (sin comentarios) no debe
+       contener el patrón. */
+    const code = s.replace(/--[^\n]*/g, '');
+    expect(code).not.toMatch(/USING \(true\) WITH CHECK \(true\)/);
+    // DROP de las 10 políticas permisivas de producción (31/12/2026)
+    for (const pol of ['"commissions_auth"', '"commission_liquidations_auth"', '"commission_payments_auth"',
+      'owner_notifications_select', 'owner_notifications_insert', '"document_requirements_auth"',
+      '"owner_tasks_auth"', '"owner_timeline_entries_auth"', 'property_documents_admin_all',
+      'property_documents_auth_all']) {
+      expect(s, 'falta DROP de ' + pol).toContain(pol);
+    }
+    // owner_portal_tokens NO se toca (ya está corregida desde septiembre)
+    expect(s).not.toContain('owner_portal_tokens_staff_all ON');
+  });
+
   // ---------- T8: escapes HTML ----------
   test('T8: las 8 copias de esc() escapan el apóstrofe o delegan en BHUtils', () => {
     const files = [
