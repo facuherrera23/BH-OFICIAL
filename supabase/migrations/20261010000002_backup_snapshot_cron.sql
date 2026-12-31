@@ -4,6 +4,14 @@
 -- es la red diaria de DATOS (el pg_dump del runbook sigue siendo el estructural).
 -- Aplicada a producción como backup_snapshot_cron.
 
+--
+-- ⚠️ SCRUBBED (auditoría T1, 31/12/2026): el header del cron contenía el
+-- `sync_secret` en texto plano (expuesto en el repo público + historial +
+-- servido por el dominio hasta la migración a Cloudflare Pages). Ahora se
+-- lee en runtime de zernio_config (patrón 20261128000005, ya vigente en
+-- producción). ROTAR el secret es la acción real del dueño; ver la nota del
+-- encabezado de 20261010000001_zernio_sync_cron.sql.
+
 CREATE OR REPLACE FUNCTION public.backup_build_snapshot()
 RETURNS jsonb
 LANGUAGE sql
@@ -50,8 +58,12 @@ SELECT cron.schedule(
   $$
   SELECT net.http_post(
     url := 'https://rnldqiwwzhjnurkguihu.supabase.co/functions/v1/backup-snapshot',
-    headers := '{"Content-Type": "application/json", "x-sync-secret": "caddb570b4ac4dc8f78fd5d43f2be24c8d1a29b57db59df75d1f4f2e6f564db37f7"}'::jsonb,
-    body := '{}'::jsonb
-  );
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-sync-secret', (SELECT value->>'secret' FROM public.zernio_config WHERE key = 'sync_secret' LIMIT 1)
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 30000
+  ) AS request_id;
   $$
 );

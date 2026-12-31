@@ -29,14 +29,22 @@ jobs:
       - name: Install Playwright chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Lint JavaScript (node --check)
+      - name: Lint JavaScript (node --check de TODO assets/js)
+        # AUDIT T10 #4 (31/12/2026): el lint cubría solo 6 archivos; ahora
+        # cubre TODO el JS de assets/js (raíz + pages/). Verificado local:
+        # los 47 archivos pasan node --check. Reporta TODOS los fallos.
         run: |
-          node --check assets/js/admin-app.js
-          node --check assets/js/landing-app.js
-          node --check assets/js/supabase-client.js
-          node --check assets/js/utils.js
-          node --check assets/js/cloudinary.js
-          node --check assets/js/config.js
+          fail=0
+          for f in assets/js/*.js assets/js/pages/*.js; do
+            node --check "$f" || { echo "SYNTAX FAIL: $f"; fail=1; }
+          done
+          exit $fail
+        working-directory: ${{ github.workspace }}
+
+      - name: Unit tests (node --test)
+        # AUDIT T10 (31/12/2026): los unitarios (tests/unit/*.test.*) NO
+        # corrían en CI — ahora son parte del gate junto con el E2E.
+        run: npm run test:unit
         working-directory: ${{ github.workspace }}
 
       - name: E2E tests (Playwright)
@@ -169,8 +177,12 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
-          # Sin token, la action resuelve "latest" con la API pública de
+          # AUDIT T10 #3 (31/12/2026): versión FIJADA — `version: latest`
+          # hacía el deploy no reproducible (una release nueva de la CLI
+          # podía cambiar el comportamiento sin cambios en el repo). Para
+          # actualizarla: commit revisado que cambie este valor.
+          version: v3.8.0
+          # Sin token, la action resuelve la versión con la API pública de
           # GitHub y el runner puede caer en `rate limit exceeded` (falló
           # el deploy del 28/11/2026: lint y tests verdes, functions sin
           # desplegar). El GITHUB_TOKEN del workflow ya tiene el permiso

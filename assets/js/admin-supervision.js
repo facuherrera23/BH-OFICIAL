@@ -65,9 +65,14 @@
   var _boardCache = null;
   var _feedCache = [];
 
+  /* AUDIT T8 (31/12/2026): esta copia NO escapaba el apóstrofe y no
+     delegaba en BHUtils — divergencia real de las 8 copias del repo
+     (una corrección en la canónica no llegaba acá). Ahora delega con el
+     mismo fallback completo que admin-crm-tasks/admin-crm/social-inbox. */
   function esc(s) {
+    if (window.BHUtils && typeof window.BHUtils.esc === 'function') return window.BHUtils.esc(s);
     if (s === null || s === undefined) return '';
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   function $(id) { return document.getElementById(id); }

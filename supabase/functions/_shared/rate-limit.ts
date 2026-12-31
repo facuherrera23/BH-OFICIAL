@@ -58,6 +58,7 @@ export const RATE_LIMIT_CONFIG = {
     'social-webhook-meta': { requests: 120, windowMs: 60_000 }, // 120/min - webhook Meta (ráfagas de página)
     'alquileres-portal-publish': { requests: 10, windowMs: 60_000 }, // 10/min - publicación de liquidaciones al portal (cierre de mes)
     'track-event': { requests: 60, windowMs: 60_000 }, // 60/min - eventos del sitio (first-party, sin cookies)
+    'notify-new-lead': { requests: 10, windowMs: 60_000 }, // 10/min - avisos de lead nuevo (AUDIT T5: disuasorio; la traba real es la idempotencia por lead en crm_envios)
 } as const;
 
 export type RateLimitFnName = keyof typeof RATE_LIMIT_CONFIG;
@@ -72,10 +73,17 @@ export interface RateLimitResult {
 /**
  * Verifica y consume un slot de rate limit para la función dada.
  * Usa sliding window log en tabla rate_limit_logs.
+ *
+ * @param failOpen AUDIT T5 (31/12/2026): por defecto FAIL-CLOSED (ante error
+ *   de DB se deniega — fail-safe). Las funciones de NOTIFICACIÓN crítica
+ *   (notify-new-lead) pasan `true`: perder el aviso de un lead por un problema
+ *   en rate_limit_logs es peor que un eventual duplicado. Los llamadores
+ *   existentes no cambian (default = comportamiento anterior exacto).
  */
 export async function checkRateLimit(
     fnName: RateLimitFnName,
     identifier: string, // IP, user_id, o API key
+    failOpen = false,
 ): Promise<RateLimitResult> {
     const config = RATE_LIMIT_CONFIG[fnName];
     const key = `ratelimit:${fnName}:${identifier}`;
@@ -93,8 +101,9 @@ export async function checkRateLimit(
         .gte('created_at', new Date(windowStart).toISOString());
 
     if (error) {
-        // FAIL-CLOSED: ante error de DB denegamos (fail-safe según §15 de la misión)
         console.error(`[rate-limit] DB error for ${fnName}:`, error);
+        if (failOpen) return { allowed: true, remaining: -1 };
+        // FAIL-CLOSED: ante error de DB denegamos (fail-safe según §15 de la misión)
         return { allowed: false, remaining: 0, retryAfter: 60 };
     }
 

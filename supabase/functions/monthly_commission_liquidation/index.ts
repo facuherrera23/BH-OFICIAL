@@ -55,13 +55,36 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(200, { success: true, message: "No hay comisiones pendientes en el período", count: 0 }, req);
     }
 
-    // USD rate desde preferencias
-    const { data: settings } = await supabase
-      .from("app_settings")
-      .select("value")
-      .eq("key", "preferences")
-      .single();
-    const usdRate = settings?.value?.usd_rate || 1000;
+    /* USD rate desde preferencias — AUDIT T3 #5 (31/12/2026): el fallback
+       silencioso `|| 1000` podía liquidar con una cotización FALSA. Ahora:
+       la cotización solo se exige si alguna fila necesita conversión
+       USD→ARS (si todas las filas ya traen importe en ARS, no hace falta).
+       Sin cotización válida → error claro, nunca un default inventado. */
+    /* Una fila necesita la cotización cuando NO trae importe ARS (≠0 tras
+       normalizar) pero sí USD (≠0) — el mismo criterio que grossRow abajo. */
+    const numOr0 = (v: unknown): number => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const needsRate = commissions.some((c: any) =>
+      numOr0(c.commission_amount_ars) === 0 && numOr0(c.commission_amount_usd) !== 0
+    );
+    let usdRate = 0;
+    if (needsRate) {
+      const { data: settings, error: settingsErr } = await supabase
+        .from("app_settings")
+        .select("value")
+        .eq("key", "preferences")
+        .single();
+      if (settingsErr) throw settingsErr;
+      usdRate = Number(settings?.value?.usd_rate);
+      if (!Number.isFinite(usdRate) || usdRate <= 0) {
+        return jsonResponse(400, {
+          success: false,
+          error: "Falta la cotización USD: configurá app_settings preferences.usd_rate antes de liquidar (no se usa una cotización inventada)"
+        }, req);
+      }
+    }
 
     // Agrupar por broker + owner
     const groups = new Map<string, typeof commissions>();
@@ -78,33 +101,81 @@ Deno.serve(async (req: Request) => {
       const brokerId = brokerKey === "no-broker" ? null : brokerKey;
       const ownerIdGroup = ownerKey === "no-owner" ? null : ownerKey;
 
-      // Totales: sumar columnas ARS de cada comisión (fallback USD * rate si la columna está en 0)
-      const grossUsd = groupCommissions.reduce((sum: number, c: any) => sum + (c.commission_amount_usd || 0), 0);
-      const grossArs = groupCommissions.reduce((sum: number, c: any) => sum + (c.commission_amount_ars || 0), 0)
-        || Math.round(grossUsd * usdRate);
-      const iibbArs = groupCommissions.reduce((sum: number, c: any) => sum + (c.iibb_amount_ars || 0), 0);
-      const gananciasArs = groupCommissions.reduce((sum: number, c: any) => sum + (c.ganancias_amount_ars || 0), 0);
-      const netArs = groupCommissions.reduce((sum: number, c: any) => sum + (c.net_amount_ars || 0), 0)
-        || (grossArs - iibbArs - gananciasArs);
+      /* Totales FILA POR FILA — AUDIT T3 #6 (31/12/2026): el patrón viejo
+         `suma || fallback` era todo-o-nada: si solo algunas filas traían
+         importe en ARS, las demás no se contaban (subcuento silencioso).
+         Ahora cada fila aporta su ARS si lo tiene, si no USD × cotización,
+         y el neto de cada fila es su net_amount_ars o (bruto - retenciones)
+         de esa MISMA fila. */
+      /* nz = "no-cero": NaN/null → 0, pero CONSERVA negativos (ajustes o
+         devoluciones): el código viejo sumaba los importes tal cual, y este
+         fix no debe cambiar esa semántica — solo la conversión por fila. */
+      const nz = (v: unknown): number => {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : 0;
+      };
+      const totals = groupCommissions.reduce((acc: any, c: any) => {
+        const ars = nz(c.commission_amount_ars);
+        const usd = nz(c.commission_amount_usd);
+        const grossRow = ars !== 0 ? ars : (usd !== 0 ? Math.round(usd * usdRate) : 0);
+        const iibb = nz(c.iibb_amount_ars);
+        const ganancias = nz(c.ganancias_amount_ars);
+        const netRow = nz(c.net_amount_ars) !== 0 ? nz(c.net_amount_ars) : (grossRow - iibb - ganancias);
+        acc.grossUsd += usd;
+        acc.grossArs += grossRow;
+        acc.iibbArs += iibb;
+        acc.gananciasArs += ganancias;
+        acc.netArs += netRow;
+        return acc;
+      }, { grossUsd: 0, grossArs: 0, iibbArs: 0, gananciasArs: 0, netArs: 0 });
+      const { grossUsd, grossArs, iibbArs, gananciasArs, netArs } = totals;
 
-      // Filtro de identidad de liquidación (sin UNIQUE constraint en la tabla: select→update/insert manual)
+      /* Filtro de identidad de liquidación (sin UNIQUE constraint en la tabla:
+         select→update/insert manual). AUDIT T3 #1 (31/12/2026): el owner_id
+         NULO ahora se filtra con .is() igual que broker_id — antes un grupo
+         sin propietario matcheaba las liquidaciones de TODOS los propietarios
+         de ese broker+período (podía actualizar una fila ajena y, con
+         force_regenerate, BORRARLAS todas). */
       const matchLiquidation = (q: any) => {
         q = q.eq("period_start", startStr).eq("period_end", endStr);
         q = brokerId ? q.eq("broker_id", brokerId) : q.is("broker_id", null);
-        if (ownerIdGroup) q = q.eq("owner_id", ownerIdGroup);
+        q = ownerIdGroup ? q.eq("owner_id", ownerIdGroup) : q.is("owner_id", null);
         return q;
       };
 
       let liquidationId: string;
 
       if (!force_regenerate) {
-        const { data: existing } = await matchLiquidation(supabase.from("commission_liquidations").select("id"))
-          .limit(1)
-          .maybeSingle();
+        /* AUDIT T3 #3/#4 (31/12/2026): errores chequeados en TODA operación,
+           detección de duplicados (antes `.limit(1).maybeSingle()` elegía una
+           al azar si había varias) y NO se pisan liquidaciones pagadas o con
+           un estado fuera de los editables (borrador/confirmada). */
+        const { data: existing, error: existingErr } = await matchLiquidation(
+          supabase.from("commission_liquidations").select("id, status")
+        ).limit(2);
+        if (existingErr) throw existingErr;
 
-        if (existing) {
-          // Actualizar existente
-          const { data: updated } = await supabase
+        if (existing && existing.length > 1) {
+          throw new Error(
+            `Hay ${existing.length} liquidaciones duplicadas para ${startStr}..${endStr} broker=${brokerId ?? "null"} owner=${ownerIdGroup ?? "null"} — resolver manualmente antes de re-ejecutar (no se elige una al azar)`
+          );
+        }
+
+        const row = existing?.[0];
+        if (row) {
+          if (!["borrador", "confirmada"].includes(row.status)) {
+            // Pagada (o cualquier estado no editable): NO se toca. Las comisiones
+            // pendientes de este grupo quedan reportadas para decisión del dueño.
+            results.push({
+              skipped: "liquidacion_no_editable",
+              status: row.status,
+              broker_id: brokerId,
+              owner_id: ownerIdGroup,
+              commission_count: groupCommissions.length
+            });
+            continue;
+          }
+          const { data: updated, error: updateErr } = await supabase
             .from("commission_liquidations")
             .update({
               gross_commission_usd: grossUsd,
@@ -115,13 +186,14 @@ Deno.serve(async (req: Request) => {
               status: "confirmada",
               updated_at: new Date().toISOString()
             })
-            .eq("id", existing.id)
+            .eq("id", row.id)
             .select()
             .single();
+          if (updateErr) throw updateErr;
           liquidationId = updated.id;
         } else {
           // Crear nueva
-          const { data: created } = await supabase
+          const { data: created, error: insertErr } = await supabase
             .from("commission_liquidations")
             .insert([{
               period_start: startStr,
@@ -137,12 +209,18 @@ Deno.serve(async (req: Request) => {
             }])
             .select()
             .single();
+          if (insertErr) throw insertErr;
           liquidationId = created.id;
         }
       } else {
-        // Forzar regeneración: eliminar existentes del período y crear
-        await matchLiquidation(supabase.from("commission_liquidations").delete());
-        const { data: created } = await supabase
+        /* Forzar regeneración: eliminar existentes del período y crear.
+           AUDIT T3 #1/#2: el delete filtra por identidad COMPLETA (incluido
+           owner NULL), chequea su error y NO borra liquidaciones pagadas. */
+        const { error: deleteErr } = await matchLiquidation(
+          supabase.from("commission_liquidations").delete().neq("status", "pagada")
+        );
+        if (deleteErr) throw deleteErr;
+        const { data: created, error: insertErr } = await supabase
           .from("commission_liquidations")
           .insert([{
             period_start: startStr,
@@ -158,14 +236,19 @@ Deno.serve(async (req: Request) => {
           }])
           .select()
           .single();
+        if (insertErr) throw insertErr;
         liquidationId = created.id;
       }
 
       // Actualizar comisiones vinculadas: liquidada + link a la liquidación
-      await supabase
+      // (AUDIT T3 #3: el error ahora se chequea — antes, si fallaba, la
+      // liquidación quedaba creada con las comisiones siga en 'pendiente' y
+      // la próxima corrida las contaba DOS veces).
+      const { error: linkErr } = await supabase
         .from("commissions")
         .update({ status: "liquidada", liquidation_id: liquidationId })
         .in("id", groupCommissions.map((c: any) => c.id));
+      if (linkErr) throw linkErr;
 
       results.push({
         liquidation_id: liquidationId,

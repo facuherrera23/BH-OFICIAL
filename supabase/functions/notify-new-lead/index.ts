@@ -11,6 +11,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { jsonResponse, optionsResponse } from '../_shared/http.ts';
 import { registrarEnvio } from '../_shared/envios.ts';
+import { checkRateLimit } from '../_shared/rate-limit.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SERVICE_ROLE_KEY') ?? '';
@@ -27,6 +28,20 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return optionsResponse(req);
   if (req.method !== 'POST') return jsonResponse(405, { error: 'Método no permitido' }, req);
 
+  /* AUDIT T5 (31/12/2026): la función corre SIN JWT (la llama el trigger vía
+     pg_net) y antes NO tenía límite de peticiones: con un lead_id válido se
+     reenviaba el correo cuantas veces se quisiera (spam a los admins + cuota
+     de Brevo agotada = avisos reales perdidos). Rate-limit por IP como
+     disincentivo — FAIL-OPEN a propósito: si rate_limit_logs falla, la
+     notificación de un lead NO puede perderse. La traba real es la
+     idempotencia por lead (crm_envios) más abajo. */
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? req.headers.get('x-real-ip') ?? 'unknown';
+  const rl = await checkRateLimit('notify-new-lead', clientIp, true);
+  if (!rl.allowed) {
+    return jsonResponse(429, { error: 'Demasiadas notificaciones; intentá en ' + (rl.retryAfter ?? 60) + 's' }, req);
+  }
+
   const body = await req.json().catch(() => ({})) as { lead_id?: string };
   const leadId = body.lead_id ?? '';
   if (!UUID_RE.test(leadId)) return jsonResponse(400, { error: 'lead_id inválido' }, req);
@@ -40,6 +55,51 @@ Deno.serve(async (req: Request) => {
     .is('deleted_at', null)
     .maybeSingle();
   if (error || !lead) return jsonResponse(404, { error: 'Lead no encontrado' }, req);
+
+  /* AUDIT T5 #idempotencia (31/12/2026): UN envío exitoso por lead. Si
+     crm_envios ya tiene un 'enviado' para este origen+lead, la llamada se
+     responde sin reenviar (el trigger dispara una vez por INSERT; cualquier
+     llamada repetida con el mismo lead_id es replay/spam). Los envíos
+     FALLIDOS ('error') SÍ pueden reintentarse. Fail-open: si la lectura
+     falla, se envía igual (perder el aviso es peor que un duplicado
+     eventual). Limitación conocida: dos llamadas simultáneas perfectas
+     podrían colarse ambas — cerrarla del todo requiere un índice único
+     parcial en crm_envios (migración, pendiente de aprobación del dueño). */
+  const { data: yaEnviado, error: enviosErr } = await supabase
+    .from('crm_envios')
+    .select('id')
+    .eq('origen', 'notify_new_lead')
+    .eq('lead_id', leadId)
+    .eq('estado', 'enviado')
+    .limit(1)
+    .maybeSingle();
+  if (!enviosErr && yaEnviado) {
+    return jsonResponse(200, { ok: true, skipped: 'ya_notificado', lead_id: leadId }, req);
+  }
+  if (enviosErr) {
+    console.error('[notify-new-lead] no se pudo chequear idempotencia (fail-open):', enviosErr.message);
+  }
+
+  /* AUDIT T5 #anti-replay (31/12/2026): rechazar leads ANTIGUOS. El trigger
+     dispara al INSERT (created_at ≈ now); una llamada con un lead de hace
+     más de 30 días es un replay o un disparo manual viejo. Umbral generoso
+     para no bloquear ningún flujo legítimo. */
+  const leadAgeMs = Date.now() - new Date(lead.created_at).getTime();
+  const MAX_LEAD_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  if (Number.isFinite(leadAgeMs) && leadAgeMs > MAX_LEAD_AGE_MS) {
+    const ageDays = Math.floor(leadAgeMs / 86400000);
+    await registrarEnvio(supabase, {
+      origen: 'notify_new_lead', /* MISMO origen (guion bajo) que el resto de
+                                    los registros de esta función y el que
+                                    busca el chequeo de idempotencia */
+      estado: 'omitido',
+      lead_id: leadId,
+      asunto: `Nuevo lead: ${lead.full_name} (${lead.source ?? 'web'})`,
+      error: 'lead demasiado antiguo (replay rechazado)',
+      metadata: { lead_age_days: ageDays, lead_stage: lead.stage, lead_source: lead.source },
+    });
+    return jsonResponse(200, { skipped: 'lead_antiguo', age_days: ageDays }, req);
+  }
 
   /* 2026-12-01: los leads de ZonaProp (RELA) NO generan email.
      Decisión del dueño: "no quiero mandar mas correos si no es necesario".

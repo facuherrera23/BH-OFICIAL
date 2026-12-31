@@ -99,8 +99,17 @@ En Zernio Dashboard → **Connections** debe mostrar:
 | Campo | Valor |
 |-------|-------|
 | **Webhook URL** | `https://rnldqiwwzhjnurkguihu.supabase.co/functions/v1/zernio-webhook` |
-| **Secret** | `73106e2e51b7e3a3be1d3b1aa9c1fad7c71dacd76403673ffa58414995382fde` |
+| **Secret** | `<ZERNIO_WEBHOOK_SECRET>` |
 | **Events to subscribe** | Seleccionar TODOS estos: |
+
+> ⚠️ **Auditoría T2 (31/12/2026)**: este documento contenía el secret del webhook
+> en texto plano (dos veces). Fue **remplazado por el marcador** `<ZERNIO_WEBHOOK_SECRET>`,
+> pero el valor viejo sigue en el **historial de git** y —hasta la migración a
+> Cloudflare Pages— era descargable desde el dominio. **El dueño DEBE rotarlo**:
+> generar un secret nuevo en el dashboard de Zernio, actualizarlo en
+> `zernio_config` (key `webhook_secret`) y en los Supabase Secrets, y usar ese
+> valor al (re)configurar el webhook. Hasta entonces, el valor viejo se considera
+> comprometido.
 
 ### Eventos a suscribir (checkboxes):
 | Categoría | Eventos |
@@ -228,7 +237,7 @@ En Zernio Dashboard → **Connections** debe mostrar:
 |-------|--------------|
 | Webhook no recibe | Zernio Dashboard → Webhook → Logs → ver si llegan requests |
 | Webhook URL incorrecta | Zernio → Webhooks → URL debe ser `https://rnldqiwwzhjnurkguihu.supabase.co/functions/v1/zernio-webhook` |
-| Secret mismatch | Zernio webhook secret = `73106e2e51b7e3a3be1d3b1aa9c1fad7c71dacd76403673ffa58414995382fde` |
+| Secret mismatch | Zernio webhook secret = `<ZERNIO_WEBHOOK_SECRET>` |
 | Verify JWT ON | Supabase Dashboard → Edge Functions → zernio-webhook → Settings → Verify JWT = **OFF** |
 
 ### 🔴 No puedo responder (botón enviar no funciona)

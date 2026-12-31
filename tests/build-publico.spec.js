@@ -98,6 +98,8 @@ test.describe('Build del sitio público (Cloudflare Pages)', () => {
   });
 
   test('dist/ está en .gitignore (el output nunca se commitea)', () => {
-    expect(read('.gitignore')).toMatch(/(^|\n)\/dist\/(\n|$)/);
+    /* \r?\n: git normaliza los finales de línea a CRLF en este repo (el
+       guard falló en blanco cuando eso pasó — no debe depender del EOL). */
+    expect(read('.gitignore')).toMatch(/(^|\n)\/dist\/(\r?\n|$)/);
   });
 });
