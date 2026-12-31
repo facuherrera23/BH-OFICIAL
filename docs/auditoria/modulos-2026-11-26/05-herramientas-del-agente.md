@@ -80,7 +80,7 @@ permisos con `has_function_privilege` sobre la lista completa de funciones nueva
      excluye lo que ya entra en la 2h, el texto 24h ya no afirma "mañana" y el
      email 2h conserva el link de confirmar/cancelar (que antes sólo iba en el 24h).
   2. **`waDigitsAr` no era el espejo del CRM**: ignoraba el marcador móvil
-     doméstico "15" (`15 3513-96-5289` → `wa.me/549153513965289`, número
+     doméstico "15" (`15 35**-**-**89` → `wa.me/549153513965289`, número
      inexistente). Ahora replica `normalizeArPhone` del CRM (00/54/0/9, "15",
      áreas 11/221/341/351 y largo válido) → `wa.me/5493513965289` ✅.
   3. De paso, un **TS2345** en el runner (`RemindersResult` no es

@@ -8,7 +8,7 @@
 
 ### Seguridad
 1. **Validación de email en alta de usuarios** — no se chequea formato en el cliente; un typo (`a@b`) genera invitación inválida.
-2. **Comparación de email case-sensitive y con espacios** — al editar, si escribís `" Leandro@Mail.com "` se guarda así; hay que normalizar a `lowercase+trim` antes de comparar contra `profiles`.
+2. **Comparación de email case-sensitive y con espacios** — al editar, si escribís `" Le***@Mail.com "` se guarda así; hay que normalizar a `lowercase+trim` antes de comparar contra `profiles`.
 3. **Sin bloqueo de dominio permitido** — cualquier email de cualquier dominio puede ser invitado (puede ser un alias comprometedor).
 4. **Sin rate limit en invitaciones** — podés abrir/cerrar el modal y armar spam de emails sin límites.
 5. **Sin log propio de cambios de rol** — si se le da/quita super_admin, queda en `audit_log` pero no se muestra en la UI; hay que crear vista de historial de seguridad por usuario.

@@ -21,7 +21,7 @@ El repo trae dos documentos de auditoría previos que **no son totalmente confia
 
 Estos son errores visibles **hoy mismo** en la web pública, no hipótesis.
 
-- [ ] **Teléfono falso publicado como si fuera real.** `+54 11 0000-0000` aparece como contenido visible (no como placeholder de un `<input>`) en:
+- [ ] **Teléfono falso publicado como si fuera real.** `+54 ** ****-**00` aparece como contenido visible (no como placeholder de un `<input>`) en:
   - `index.html` línea 532 (bloque de contacto)
   - `index.html` línea 717 (footer)
   - `index.html` línea 36 (JSON-LD `schema.org`, campo `telephone`)

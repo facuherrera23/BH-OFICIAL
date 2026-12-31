@@ -1006,9 +1006,9 @@ Los 3 pendientes (fuera de la ventana de 2 días del cron) eran:
 
 | Fecha | Nombre | Teléfono | Aviso |
 |---|---|---|---|
-| 30/11 16:54 | Alejandro Stay | 543512440065 | DA-P0021 |
-| 26/11 14:22 | Mariano | 543513403634 | DA-P0023 |
-| 26/11 12:23 | Romi | 3516456570 | 2460008 (HS-P0004) |
+| 30/11 16:54 | Alejandro Stay | 54********65 | DA-P0021 |
+| 26/11 14:22 | Mariano | 54********34 | DA-P0023 |
+| 26/11 12:23 | Romi | 35******70 | 2460008 (HS-P0004) |
 
 ("Mariano" y "Grupo PF" comparten teléfono → se consolidan en un solo lead.)
 

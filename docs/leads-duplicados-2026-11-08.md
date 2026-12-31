@@ -10,7 +10,7 @@ El bug está **corregido** (commit `757f64f`) y tiene guard de tests (`tests/sta
 
 ---
 
-## Email: `lic_waltercaiola@yahoo.com.ar` — 3 leads ⚠️ **ACTIVO**
+## Email: `li***@yahoo.com.ar` — 3 leads ⚠️ **ACTIVO**
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@ El bug está **corregido** (commit `757f64f`) y tiene guard de tests (`tests/sta
 | 26/10/26 | Walter Oscar Caiola | 19c0ef86… | cerrado_perdido | sí |
 | 26/10/26 | Walter Oscar Caiola | 7ad3180c… | cerrado_perdido | sí |
 
-## Teléfono: `1132043756` — 3 leads ⚠️ **ACTIVO**
+## Teléfono: `11******56` — 3 leads ⚠️ **ACTIVO**
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@ El bug está **corregido** (commit `757f64f`) y tiene guard de tests (`tests/sta
 | 26/10/26 | Walter Oscar Caiola | 19c0ef86… | cerrado_perdido | sí |
 | 26/10/26 | Walter Oscar Caiola | 7ad3180c… | cerrado_perdido | sí |
 
-## Teléfono: `1136581144` — 3 leads
+## Teléfono: `11******44` — 3 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
@@ -34,154 +34,154 @@ El bug está **corregido** (commit `757f64f`) y tiene guard de tests (`tests/sta
 | 08/10/26 | Adolfo Rafael Chame | 87a758af… | cerrado_perdido | — |
 | 08/10/26 | Adolfo Rafael Chame | 0f9e0ec2… | cerrado_perdido | — |
 
-## Email: `carina_518@hotmail.com` — 2 leads ⚠️ **ACTIVO**
+## Email: `ca***@hotmail.com` — 2 leads ⚠️ **ACTIVO**
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 21/10/26 | Maria del Carmen Retamar | 078074ff… | contactado | — |
 | 26/10/26 | Maria del Carmen Retamar | 97d54051… | cerrado_perdido | sí |
 
-## Email: `horaciogermancordoba@gmail.com` — 2 leads ⚠️ **ACTIVO**
+## Email: `ho***@gmail.com` — 2 leads ⚠️ **ACTIVO**
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 20/10/26 | Horacio German Cordoba | 94d0765d… | contactado | sí |
 | 26/10/26 | Horacio German Cordoba | 370cac60… | cerrado_perdido | sí |
 
-## Email: `molinapatricia382@gmail.com` — 2 leads
+## Email: `mo***@gmail.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Patricia Inés | 12a8add0… | cerrado_perdido | — |
 | 08/10/26 | Patricia Ines Molina | 413dca12… | cerrado_perdido | — |
 
-## Email: `raquel_cba25@hotmail.com` — 2 leads
+## Email: `ra***@hotmail.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 05/10/26 | Raquel Jorgelina Villca | 29f4eae6… | cerrado_perdido | — |
 | 08/10/26 | Raquel Jorgelina Villca | 568b4a02… | cerrado_perdido | sí |
 
-## Email: `rchame@yahoo.com` — 2 leads
+## Email: `rc***@yahoo.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 08/10/26 | Adolfo Rafael Chame | 87a758af… | cerrado_perdido | — |
 | 08/10/26 | Adolfo Rafael Chame | 0f9e0ec2… | cerrado_perdido | — |
 
-## Email: `segunqn@gmail.com` — 2 leads
+## Email: `se***@gmail.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Sergio Calvo | 719f70b8… | cerrado_perdido | — |
 | 08/10/26 | Sergio Omar Calvo | 9deccb43… | cerrado_perdido | — |
 
-## Email: `stefania.vilella25@gmail.com` — 2 leads
+## Email: `st***@gmail.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 20/09/26 | Stefania Soledad Vilella | 5e72c996… | cerrado_perdido | — |
 | 08/10/26 | Stefania Soledad Vilella | cd6fddf4… | cerrado_perdido | — |
 
-## Email: `yani_al2@hotmail.com` — 2 leads
+## Email: `ya***@hotmail.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Yanina Rosana Voto | b98ff29d… | cerrado_perdido | — |
 | 08/10/26 | Yanina Rosana Voto | cb70367d… | cerrado_perdido | — |
 
-## Email: `zaratekaren93@gmail.com` — 2 leads
+## Email: `za***@gmail.com` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Karen Zarate | aedcf78f… | cerrado_perdido | — |
 | 08/10/26 | Karen Amira Aguirre Zarate | 6d343a0e… | cerrado_perdido | — |
 
-## Teléfono: `1176292409` — 2 leads
+## Teléfono: `11******09` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 14/09/26 | Mayra Burgos | 94ec4ee2… | cerrado_perdido | — |
 | 08/10/26 | Mayra Romina Burgos | d1ef6a14… | cerrado_perdido | — |
 
-## Teléfono: `2477597999` — 2 leads
+## Teléfono: `24******99` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Yanina Rosana Voto | b98ff29d… | cerrado_perdido | — |
 | 08/10/26 | Yanina Rosana Voto | cb70367d… | cerrado_perdido | — |
 
-## Teléfono: `2665274067` — 2 leads ⚠️ **ACTIVO**
+## Teléfono: `26******67` — 2 leads ⚠️ **ACTIVO**
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 20/10/26 | Horacio German Cordoba | 94d0765d… | contactado | sí |
 | 26/10/26 | Horacio German Cordoba | 370cac60… | cerrado_perdido | sí |
 
-## Teléfono: `2995289099` — 2 leads
+## Teléfono: `29******99` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Sergio Calvo | 719f70b8… | cerrado_perdido | — |
 | 08/10/26 | Sergio Omar Calvo | 9deccb43… | cerrado_perdido | — |
 
-## Teléfono: `3434574056` — 2 leads ⚠️ **ACTIVO**
+## Teléfono: `34******56` — 2 leads ⚠️ **ACTIVO**
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 21/10/26 | Maria del Carmen Retamar | 078074ff… | contactado | — |
 | 26/10/26 | Maria del Carmen Retamar | 97d54051… | cerrado_perdido | sí |
 
-## Teléfono: `3465652493` — 2 leads
+## Teléfono: `34******93` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 29/09/26 | Roberto Martin Raviola | d9a0cf9c… | cerrado_perdido | — |
 | 08/10/26 | Roberto Martin Raviola | c76dc64b… | cerrado_perdido | — |
 
-## Teléfono: `3513098802` — 2 leads
+## Teléfono: `35******02` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 05/10/26 | Raquel Jorgelina Villca | 29f4eae6… | cerrado_perdido | — |
 | 08/10/26 | Raquel Jorgelina Villca | 568b4a02… | cerrado_perdido | sí |
 
-## Teléfono: `3516644125` — 2 leads
+## Teléfono: `35******25` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 20/09/26 | Stefania Soledad Vilella | 5e72c996… | cerrado_perdido | — |
 | 08/10/26 | Stefania Soledad Vilella | cd6fddf4… | cerrado_perdido | — |
 
-## Teléfono: `3516955441` — 2 leads
+## Teléfono: `35******41` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 25/09/26 | Tomi | 524519ad… | cerrado_perdido | — |
 | 08/10/26 | Tomas Agustin Peralta | 157710cd… | cerrado_perdido | — |
 
-## Teléfono: `3517683857` — 2 leads
+## Teléfono: `35******57` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Patricia Inés | 12a8add0… | cerrado_perdido | — |
 | 08/10/26 | Patricia Ines Molina | 413dca12… | cerrado_perdido | — |
 
-## Teléfono: `3541210309` — 2 leads
+## Teléfono: `35******09` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 17/09/26 | Karen Zarate | aedcf78f… | cerrado_perdido | — |
 | 08/10/26 | Karen Amira Aguirre Zarate | 6d343a0e… | cerrado_perdido | — |
 
-## Teléfono: `3541553655` — 2 leads
+## Teléfono: `35******55` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|
 | 29/09/26 | Jorge Mario Altamirano | 7b35fabd… | cerrado_perdido | — |
 | 08/10/26 | Jorge Mario Altamirano | 57c0192f… | cerrado_perdido | — |
 
-## Teléfono: `3541683369` — 2 leads
+## Teléfono: `35******69` — 2 leads
 
 | Fecha | Nombre | Lead (id) | Stage | ¿Con propiedad? |
 |---|---|---|---|---|

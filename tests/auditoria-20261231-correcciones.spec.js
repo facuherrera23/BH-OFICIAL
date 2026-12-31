@@ -144,6 +144,45 @@ test.describe('Auditoría 31/12/2026 — correcciones', () => {
     expect(html).not.toContain('ldngts');
   });
 
+  // ---------- T9: PII de terceros en docs versionados ----------
+  test('T9: ningún email personal ni teléfono neto en docs versionados', () => {
+    /* Solo archivos VERSIONADOS (git ls-files): docs/backups/ y los borradores
+       untracked son locales (gitignore) y no viajan al repo. Allowlist: emails
+       de la empresa y casillas departamentales de vendors públicos (la
+       integracion@ar.quintoandar.com de la doc de RELA es contacto B2B
+       publicado por el propio vendor — no es PII de clientes). */
+    const { execFileSync } = require('child_process');
+    const files = execFileSync('git', ['ls-files', 'docs'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n').map((s) => s.trim()).filter((f) => /\.(md|sql|json|txt)$/i.test(f));
+    expect(files.length, 'git ls-files docs no devolvió archivos').toBeGreaterThan(10);
+
+    const ALLOWED = /bienenhaus|osissdev|danilo\.arbo|hfacundo|navent|quintoandar|mercadolibre|zonaprop|roomix|noreply@|no-reply@|example\.com/i;
+    const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+    /* Teléfonos estrictos: 10 dígitos netos con prefijo argentino válido, o
+       internacional (54 + 10). Límites de dígitos: fechas (8), IDs de
+       migración (14), rangos de línea (4) y timestamps NO matchean
+       (verificado en la inspección estructural del 31/12). */
+    const PHONE_RE = /(?<!\d)(?:(?:\+|00)54[\s.-]?9[\s.-]?)?(?:11|2\d|3\d)(?:[\s.-]?\d{2,4}){2,3}(?!\d)/g;
+    const PHONE_INTL_RE = /(?<!\d)(?:\+?54)(?:[\s.-]?)?(?:11|2\d|3\d)(?:[\s.-]?\d{2,4}){2,4}(?!\d)/g;
+
+    const offenders = [];
+    for (const f of files) {
+      const s = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      for (const m of s.match(EMAIL_RE) || []) {
+        if (!ALLOWED.test(m)) offenders.push(f + ': email ' + m.split('@')[0].slice(0, 2) + '***@' + m.split('@')[1]);
+      }
+      for (const m of s.match(PHONE_RE) || []) {
+        const d = m.replace(/\D/g, '');
+        if (d.length === 10) offenders.push(f + ': teléfono ' + d.slice(0, 2) + '******' + d.slice(-2));
+      }
+      for (const m of s.match(PHONE_INTL_RE) || []) {
+        const d = m.replace(/\D/g, '').replace(/^54/, '');
+        if (d.length === 10) offenders.push(f + ': teléfono intl ' + d.slice(0, 2) + '******' + d.slice(-2));
+      }
+    }
+    expect(offenders, 'PII de terceros en docs versionados (anonimizar):\n' + offenders.join('\n')).toEqual([]);
+  });
+
   // ---------- T8: escapes HTML ----------
   test('T8: las 8 copias de esc() escapan el apóstrofe o delegan en BHUtils', () => {
     const files = [

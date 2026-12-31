@@ -56,7 +56,7 @@ El resto son observaciones P3 (crecimiento de `S.live`, firma no criptográfica,
 |---|---|---|---|---|---|
 | danilo.arbo@gmail.com | 10 | DANILO ARBO PROPIEDADES | 150.813 B | sí / sí / sí / sí | 2026-11-19 22:15 UTC |
 | hfacundo45@gmail.com | 1 (vacía) | **vacío** | 76.445 B | no / no / no / no | 2026-11-14 21:38 UTC |
-| helmutscheibengraf@yahoo.com.ar | 0 | **vacío** | 320 B | sí / no / no / no | 2026-11-16 23:02 UTC |
+| he***@yahoo.com.ar | 0 | **vacío** | 320 B | sí / no / no / no | 2026-11-16 23:02 UTC |
 
 - **16 snapshots** del usuario real, entre el 17/11 y el 18/11 (varios son "Antes de volver a…" y "Historial previo…" de los incidentes). El más reciente: "Cierre Octubre 2026" (149 KB). La retención con copia está operativa y no ha purgado nada todavía.
 - **`alquileres_portal_liquidaciones`: 6 filas, 2 propietarios, períodos 2026-08 a 2026-10.** Las liquidaciones publicadas son reales; el mail del edge `alquileres-portal-publish` se usó en algún momento (no se verificó el `audit_log` de esas filas en esta pasada).
