@@ -21,7 +21,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # 20 → 24 (31/12/2026): los unitarios (.test.mts) necesitan glob
+          # support en `node --test` (Node 22+) y type-stripping de TypeScript
+          # (Node 22.18+/24). Con Node 20 el step falló con "Could not find
+          # 'tests/unit/*.test.*'". Node 24 = la versión local de desarrollo
+          # (suite completa verde ahí). E2E/lint también corren en 24.
+          node-version: '24'
 
       - name: Install dependencies
         run: npm ci
