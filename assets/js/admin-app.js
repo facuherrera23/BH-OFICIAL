@@ -2269,17 +2269,22 @@ function esc(s) {
     try {
       const now = new Date();
       const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
-      const yearStart = new Date(now.getFullYear(), 0, 1).toISOString();
       const chartYear = _chartYear ?? now.getFullYear();
       const chartYearStart = new Date(chartYear, 0, 1).toISOString();
       const chartYearEnd = new Date(chartYear + 1, 0, 1).toISOString();
       /* OJO con .limit() acá: estas filas alimentan los KPIs (volumen de cartera
          = SUM(price_usd) de TODAS las props) y los widgets (renderDashLeads,
          renderZoneProgress). Un tope trunca en silencio los KPI y la lista.
-         La optimización es el select explícito de columnas, no el recorte. */
+         La optimización es el select explícito de columnas, no el recorte.
+         ⚠️ Leads: NO filtrar por año. El KPI "Leads en proceso" y la lista de
+         leads calientes deben reflejar la cartera REAL activa (no cerrados),
+         sin importar cuándo entraron. Filtrar por created_at >= inicio de año
+         hacía caer el KPI a 0 al cambiar de año (bug real 2027-01-01: 56 leads
+         activos en producción mostrados como 0). El chart sí es por año, pero
+         usa su propia query (chartLeadsRes). */
       const [propsRes, leadsRes, visitsRes, agentsRes, salesRes, chartLeadsRes] = await Promise.all([
         client.from('properties').select('price_usd, price_currency, zone, status, is_published, created_at, updated_at, agent_id').is('deleted_at', null),
-        client.from('leads').select('id, stage, created_at, full_name, budget_usd, assigned_to').is('deleted_at', null).gte('created_at', yearStart),
+        client.from('leads').select('id, stage, created_at, full_name, budget_usd, assigned_to').is('deleted_at', null),
         client.from('visits').select('id, visit_date, status, client_name, properties(id, title)').is('deleted_at', null).gte('visit_date', todayStart.toISOString()).order('visit_date', { ascending: true }).limit(8),
         client.from('agents').select('id, full_name, matricula').eq('status', 'activo').is('deleted_at', null),
         client.from('leads').select('assigned_to, estimated_value').eq('stage', 'cerrado_ganado').is('deleted_at', null).gte('updated_at', chartYearStart).lt('updated_at', chartYearEnd),
